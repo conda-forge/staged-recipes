@@ -1,0 +1,110 @@
+schema_version: 1
+
+context:
+  version: "1.10.16"
+
+package:
+  name: madanalysis5
+  version: ${{ version }}
+
+source:
+  url: https://github.com/MadAnalysis/madanalysis5/archive/v${{ version }}.tar.gz
+  sha256: abf178a16b6c0425022d912212a7037d217b1271454ad9da1fc8c2b484168ade
+  patches:
+    - patches/import-importlib.util-explicitly.patch
+    - patches/allow-configuring-the-C-compiler.patch
+    - patches/add-a-prebuilt-installation-mode.patch
+    - patches/honor-environment-flags-and-set-an-RPATH.patch
+    - patches/fix-invalid-escape-sequences-in-string-literals.patch
+
+build:
+  number: 0
+  skip:
+    - win
+  python:
+    # Without python in host the package serves every Python version, so do
+    # not ship byte code for the one Python that happens to be in host
+    skip_pyc_compilation:
+      - "**/*.py"
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - make
+    - which
+  host:
+    # python is deliberately not listed: MadAnalysis 5 is pure Python plus
+    # C++ libraries that do not link libpython, so one build serves all Python
+    # versions. root_base brings a python into the host environment, which
+    # runs bin/ma5 at build time.
+    - root_base
+    - root_cxx_standard
+    - fastjet-cxx-devel
+    - zlib
+    - six
+  run:
+    - python
+    - six
+    - numpy
+    - scipy >=1.7.1
+    - matplotlib-base >=3.4.2
+    - pyhf >=0.7.3,<0.8
+    - lxml >=4.6.2
+    # MadAnalysis 5 generates and compiles C++ for every analysis at runtime
+    - cxx-compiler
+    - make
+    - which
+    - root_base
+    - fastjet-cxx-devel
+    - zlib
+
+tests:
+  - package_contents:
+      bin:
+        - ma5
+      files:
+        # Not under lib: MadAnalysis 5 names its libraries .so on macOS too,
+        # and on macOS package_contents.lib only matches .dylib and .a files
+        - lib/madanalysis5/tools/SampleAnalyzer/Lib/libcommons_for_ma5.so
+        - lib/madanalysis5/tools/SampleAnalyzer/Lib/libprocess_for_ma5.so
+        - lib/madanalysis5/tools/SampleAnalyzer/Lib/libzlib_for_ma5.so
+        - lib/madanalysis5/tools/SampleAnalyzer/Lib/libfastjet_for_ma5.so
+        - lib/madanalysis5/tools/SampleAnalyzer/Lib/libroot_for_ma5.so
+        - lib/madanalysis5/bin/ma5
+        - lib/madanalysis5/version.txt
+        - lib/madanalysis5/madanalysis/input/installation_options.dat
+        - etc/conda/activate.d/madanalysis5-activate.sh
+        - etc/conda/activate.d/madanalysis5-activate.csh
+        - etc/conda/activate.d/madanalysis5-activate.fish
+        - etc/conda/deactivate.d/madanalysis5-deactivate.sh
+        - etc/conda/deactivate.d/madanalysis5-deactivate.csh
+        - etc/conda/deactivate.d/madanalysis5-deactivate.fish
+  - script:
+      file: run_test.sh
+    requirements:
+      run:
+        - grep
+    files:
+      recipe:
+        - run_test.sh
+        - test_mg5_interface.py
+        - example.ma5
+
+about:
+  homepage: https://github.com/MadAnalysis/madanalysis5
+  summary: A package for event file analysis and recasting of LHC results
+  description: |
+    MadAnalysis 5 is a framework for phenomenological investigations at
+    particle colliders. Based on a C++ kernel, this program allows to
+    efficiently perform, in a straightforward and user-friendly fashion,
+    sophisticated physics analyses of event files such as those generated
+    by a large class of Monte Carlo event generators.
+  license: GPL-3.0-or-later
+  license_file: COPYING
+  repository: https://github.com/MadAnalysis/madanalysis5
+  documentation: https://madanalysis.irmp.ucl.ac.be/
+
+extra:
+  recipe-maintainers:
+    - matthewfeickert

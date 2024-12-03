@@ -1,0 +1,169 @@
+From 71e51179ac567ca6f7643ed57488239442fa511e Mon Sep 17 00:00:00 2001
+From: Matthew Feickert <matthew.feickert@cern.ch>
+Date: Fri, 11 Dec 2026 11:50:44 -0700
+Subject: [PATCH] Add a prebuilt installation mode
+
+MadAnalysis 5 assumes that its installation directory is writable and that
+the SampleAnalyzer libraries were built on the machine and at the path where
+they are used. On every start BuildLibrary compares a pickled
+ArchitectureInfo (which includes the installation path, the kernel release,
+the number of cores and the modification time of external libraries) with
+the current session and rebuilds on any difference, and it runs
+TestSampleAnalyzer and writes its log into the installation. CheckUp
+re-creates the ExternalSymLink links on every start, and freeze_environment
+re-saves tools/architecture.ma5 after every MA5Interpreter call and raises if
+it cannot. So libraries shipped in a binary package are always rebuilt on
+the user's machine and a read-only installation cannot be used, in
+particular not through the MadGraph5_aMC@NLO interface.
+
+Add a "prebuilt" option to installation_options.dat. When it is set and the
+libraries exist, BuildLibrary uses them as they are (unless the rebuild is
+requested with --build), freeze_environment does not save the architecture
+file, and the GitHub update check, which writes .github_meta.log into the
+installation, is skipped, as the package manager that provides the
+installation handles updates. Independently of the option, CreateSymLink
+leaves a link alone when it already resolves to the right target.
+
+Not reported upstream yet. Drop this patch if upstream provides an
+equivalent mechanism.
+---
+ madanalysis/core/launcher.py               |  1 +
+ madanalysis/core/main.py                   | 10 ++++++++++
+ madanalysis/input/installation_options.dat |  1 +
+ madanalysis/misc/freeze_environment.py     |  4 +++-
+ madanalysis/system/checkup.py              | 13 +++++++++++++
+ madanalysis/system/session_info.py         |  1 +
+ madanalysis/system/user_info.py            |  3 +++
+ 7 files changed, 32 insertions(+), 1 deletion(-)
+
+diff --git a/madanalysis/core/launcher.py b/madanalysis/core/launcher.py
+index c94a787..56dad5b 100644
+--- a/madanalysis/core/launcher.py
++++ b/madanalysis/core/launcher.py
+@@ -65,6 +65,7 @@ def DefaultInstallCard():
+     output.write('# download_dir = /tmp/downloadma5/\n')
+     output.write('# webaccess_veto = 0 # 0=No, 1=Yes\n')
+     output.write('# cxx_compiler = /usr/bin/g++\n')
++    output.write('# prebuilt = 0 # 0=No, 1=Yes\n')
+     output.write('\n')
+     output.write('# -----ROOT-----\n')
+     output.write('# root_veto     = 0 # 0=No, 1=Yes\n')
+diff --git a/madanalysis/core/main.py b/madanalysis/core/main.py
+index 8d417c6..316d71f 100644
+--- a/madanalysis/core/main.py
++++ b/madanalysis/core/main.py
+@@ -496,6 +496,16 @@ class Main():
+ 
+ 
+     def BuildLibrary(self,forced=False):
++        # Pre-built mode: the libraries were built when MadAnalysis 5 was
++        # installed and the installation may be read-only, so neither compare
++        # nor save the architecture and do not run the test program
++        libdir = self.archi_info.ma5dir+'/tools/SampleAnalyzer/Lib/'
++        if self.session_info.prebuilt and not forced and \
++           os.path.isfile(libdir+'libprocess_for_ma5.so') and \
++           os.path.isfile(libdir+'libcommons_for_ma5.so'):
++            self.logger.info('  => Using the pre-built MadAnalysis libraries.')
++            return True
++
+         builder = LibraryBuilder(self.archi_info)
+         UpdateNeed=False
+         FirstUse, Missing = builder.checkMA5()
+diff --git a/madanalysis/input/installation_options.dat b/madanalysis/input/installation_options.dat
+index 3c6c507..670807c 100644
+--- a/madanalysis/input/installation_options.dat
++++ b/madanalysis/input/installation_options.dat
+@@ -7,6 +7,7 @@
+ # download_dir = /tmp/downloadma5/
+ # webaccess_veto = 0 # 0=No, 1=Yes
+ # cxx_compiler = /usr/bin/g++
++# prebuilt = 0 # 0=No, 1=Yes
+ 
+ # -----ROOT-----
+ # root_veto     = 0 # 0=No, 1=Yes
+diff --git a/madanalysis/misc/freeze_environment.py b/madanalysis/misc/freeze_environment.py
+index 5d5607c..185141e 100644
+--- a/madanalysis/misc/freeze_environment.py
++++ b/madanalysis/misc/freeze_environment.py
+@@ -42,7 +42,9 @@ def freeze_environment(func):
+ 
+         # restoring the environment and sving the architecture
+         self.ma5_environ.update(os.environ)
+-        if not self.main.archi_info.save(self.main.archi_info.ma5dir+'/tools/architecture.ma5'):
++        # (not in pre-built mode, where the installation may be read-only)
++        if not self.main.session_info.prebuilt and \
++           not self.main.archi_info.save(self.main.archi_info.ma5dir+'/tools/architecture.ma5'):
+             raise Architecture('Cannot save the architecture')
+         os.environ.clear()
+         os.environ.update(old_environ)
+diff --git a/madanalysis/system/checkup.py b/madanalysis/system/checkup.py
+index b12c7e9..ee15a89 100644
+--- a/madanalysis/system/checkup.py
++++ b/madanalysis/system/checkup.py
+@@ -145,6 +145,9 @@ class CheckUp():
+             self.session_info.has_web=True
+             self.logger.debug('  enable')
+         self.logger.debug('')
++
++        # Pre-built libraries (e.g. installed by a package manager)
++        self.session_info.prebuilt = bool(self.user_info.prebuilt)
+  
+         # Fill with tmp folder
+         import os
+@@ -355,6 +358,12 @@ class CheckUp():
+         if source=='':
+             self.logger.error('source empty for creating symbolic link: '+source)
+ 
++        # Is there already a correct link? (it may be relative, or the
++        # installation may be read-only)
++        if os.path.islink(destination) and \
++           os.path.realpath(destination) == os.path.realpath(source):
++            return True
++
+         # Is there a previous link?
+         if os.path.islink(destination):
+             try:
+@@ -544,6 +553,10 @@ class CheckUp():
+         return True
+ 
+     def check_updates(self):
++        # A prebuilt installation is updated by the package manager that
++        # provides it, and the installation directory may be read-only
++        if self.session_info.prebuilt:
++            return True
+         github_repo = "https://api.github.com/repos/MadAnalysis/madanalysis5/releases/latest"
+         theCommands=['curl', '-s', github_repo]
+         ok, out = ShellCommand.ExecuteWithLog(
+diff --git a/madanalysis/system/session_info.py b/madanalysis/system/session_info.py
+index e43adf2..e48d2b6 100644
+--- a/madanalysis/system/session_info.py
++++ b/madanalysis/system/session_info.py
+@@ -41,6 +41,7 @@ class SessionInfo():
+         self.has_latex          = False
+         self.has_dvipdf         = False
+         self.has_web            = True
++        self.prebuilt           = False
+         self.has_pad            = False
+         self.has_padsfs         = False
+         self.has_padma5         = False
+diff --git a/madanalysis/system/user_info.py b/madanalysis/system/user_info.py
+index 3713c70..c093ffd 100644
+--- a/madanalysis/system/user_info.py
++++ b/madanalysis/system/user_info.py
+@@ -32,6 +32,7 @@ class UserInfo:
+         self.download_dir   = None
+         self.webaccess_veto = None
+         self.cxx_compiler   = None
++        self.prebuilt       = None
+ 
+         # Root
+         self.root_veto = None
+@@ -186,6 +187,8 @@ class UserInfo:
+             self.webaccess_veto=self.ConvertToBool(option,value,filename)
+         elif option=='cxx_compiler':
+             self.cxx_compiler=value
++        elif option=='prebuilt':
++            self.prebuilt=self.ConvertToBool(option,value,filename)
+ 
+         # Root
+         elif   option=='root_bin_path':

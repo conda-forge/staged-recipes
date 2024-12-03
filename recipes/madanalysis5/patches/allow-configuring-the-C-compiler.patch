@@ -1,0 +1,214 @@
+From 843c466eabbb8a9b39e55dea586a70dfb3310597 Mon Sep 17 00:00:00 2001
+From: Matthew Feickert <matthew.feickert@cern.ch>
+Date: Fri, 11 Dec 2026 11:50:16 -0700
+Subject: [PATCH] Allow configuring the C++ compiler
+
+MadAnalysis 5 requires an executable named exactly "g++" and probes it by
+writing cxxtest.cc and cxxtest into its installation directory. Compilers
+with other names (for example the conda-forge cross-prefixed compilers, or
+clang++ on macOS, where no g++ exists) are not accepted, and a read-only
+installation reports the mandatory compiler as missing and refuses to start.
+
+Resolve the compiler from a new "cxx_compiler" option of
+installation_options.dat, else from the first word of $CXX, else "g++", use
+it for all detection commands and for the "CXX = g++" fallback of the
+generated Makefiles, and run the C++ standard probe in a temporary
+directory.
+
+Upstream: https://github.com/MadAnalysis/madanalysis5 Issue 280 (compiler
+name) and https://github.com/MadAnalysis/madanalysis5 Pull Request 309
+(temporary directory). Drop this patch once both are resolved upstream.
+---
+ madanalysis/build/makefile_writer.py       |  2 +-
+ madanalysis/core/launcher.py               |  1 +
+ madanalysis/input/installation_options.dat |  1 +
+ madanalysis/system/architecture_info.py    |  1 +
+ madanalysis/system/detect_gpp.py           | 51 +++++++++++++---------
+ madanalysis/system/user_info.py            |  3 ++
+ 6 files changed, 37 insertions(+), 22 deletions(-)
+
+diff --git a/madanalysis/build/makefile_writer.py b/madanalysis/build/makefile_writer.py
+index 1c1513b..0f6555b 100644
+--- a/madanalysis/build/makefile_writer.py
++++ b/madanalysis/build/makefile_writer.py
+@@ -210,7 +210,7 @@ class MakefileWriter():
+         if archi_info.has_root and archi_info.root_compiler!='':
+             file.write('CXX = '+archi_info.root_compiler+'\n')
+         else:
+-            file.write('CXX = g++\n')
++            file.write('CXX = '+(archi_info.cxx_compiler or 'g++')+'\n')
+         file.write('\n')
+ 
+         # Options for C++ compilation
+diff --git a/madanalysis/core/launcher.py b/madanalysis/core/launcher.py
+index 3d6aefc..c94a787 100644
+--- a/madanalysis/core/launcher.py
++++ b/madanalysis/core/launcher.py
+@@ -64,6 +64,7 @@ def DefaultInstallCard():
+     output.write('# tmp_dir = /tmp/ma5/\n')
+     output.write('# download_dir = /tmp/downloadma5/\n')
+     output.write('# webaccess_veto = 0 # 0=No, 1=Yes\n')
++    output.write('# cxx_compiler = /usr/bin/g++\n')
+     output.write('\n')
+     output.write('# -----ROOT-----\n')
+     output.write('# root_veto     = 0 # 0=No, 1=Yes\n')
+diff --git a/madanalysis/input/installation_options.dat b/madanalysis/input/installation_options.dat
+index c6350f2..3c6c507 100644
+--- a/madanalysis/input/installation_options.dat
++++ b/madanalysis/input/installation_options.dat
+@@ -6,6 +6,7 @@
+ # tmp_dir = /tmp/ma5/
+ # download_dir = /tmp/downloadma5/
+ # webaccess_veto = 0 # 0=No, 1=Yes
++# cxx_compiler = /usr/bin/g++
+ 
+ # -----ROOT-----
+ # root_veto     = 0 # 0=No, 1=Yes
+diff --git a/madanalysis/system/architecture_info.py b/madanalysis/system/architecture_info.py
+index 6106ad0..55fffe1 100644
+--- a/madanalysis/system/architecture_info.py
++++ b/madanalysis/system/architecture_info.py
+@@ -62,6 +62,7 @@ class ArchitectureInfo:
+         # Version
+         self.python_version   = ""
+         self.gcc_version      = ""
++        self.cxx_compiler     = ""
+         self.make_version     = ""
+         self.gfortran_version = ""
+         self.root_version     = ""
+diff --git a/madanalysis/system/detect_gpp.py b/madanalysis/system/detect_gpp.py
+index abae6cb..af08d01 100644
+--- a/madanalysis/system/detect_gpp.py
++++ b/madanalysis/system/detect_gpp.py
+@@ -29,6 +29,7 @@ import os
+ import sys
+ import re
+ import platform
++import tempfile
+ from shell_command  import ShellCommand
+ from madanalysis.enumeration.detect_status_type import DetectStatusType
+ 
+@@ -50,6 +51,13 @@ class DetectGpp:
+         self.header_paths  = []
+         self.library_paths = []
+         self.version      = ''
++        # Compiler from installation_options.dat, else $CXX, else g++
++        if self.user_info.cxx_compiler:
++            self.compiler = self.user_info.cxx_compiler
++        elif os.environ.get('CXX', '').split():
++            self.compiler = os.environ['CXX'].split()[0]
++        else:
++            self.compiler = 'g++'
+ 
+ 
+     def PrintDisableMessage(self):
+@@ -60,29 +68,29 @@ class DetectGpp:
+         msg=''
+         
+         # Which
+-        result = ShellCommand.Which('g++',all=False,mute=True)
++        result = ShellCommand.Which(self.compiler,all=False,mute=True)
+         if len(result)==0:
+-            msg = 'g++ compiler not found. ' +\
++            msg = self.compiler + ' compiler not found. ' +\
+                   'Please install it before using MadAnalysis 5.'
+             return DetectStatusType.UNFOUND, msg
+         if self.debug:
+             self.logger.debug("  which:         " + str(result[0]))
+ 
+         # Check C++ version
++        # (in a temporary directory, the installation may be read-only)
+         try:
+-            with open(os.path.join(self.archi_info.ma5dir, "cxxtest.cc"), 'w') as f:
+-                f.write("int main() { return 0; }\n")
+-            command = lambda cxx_version: [
+-                f"g++ -std=c++{cxx_version} "
+-                f"{os.path.join(self.archi_info.ma5dir, 'cxxtest.cc')} "
+-                f"-o {os.path.join(self.archi_info.ma5dir, 'cxxtest')}"
+-            ]
+-            for version in [11,14]: # ,17,20]: for the future
+-                result = ShellCommand.Execute(command(version), self.archi_info.ma5dir, shell=True)
+-                if result:
+-                    setattr(self.archi_info, "cpp"+str(version), True)
+-            os.remove(os.path.join(self.archi_info.ma5dir, "cxxtest.cc"))
+-            os.remove(os.path.join(self.archi_info.ma5dir, "cxxtest"))
++            with tempfile.TemporaryDirectory() as tmpdir:
++                with open(os.path.join(tmpdir, "cxxtest.cc"), 'w') as f:
++                    f.write("int main() { return 0; }\n")
++                command = lambda cxx_version: [
++                    self.compiler, f"-std=c++{cxx_version}",
++                    os.path.join(tmpdir, 'cxxtest.cc'),
++                    "-o", os.path.join(tmpdir, 'cxxtest'),
++                ]
++                for version in [11,14]: # ,17,20]: for the future
++                    result = ShellCommand.Execute(command(version), tmpdir)
++                    if result:
++                        setattr(self.archi_info, "cpp"+str(version), True)
+         except Exception as err:
+             self.logger.debug(f"Unexpected {err}, {type(err)}")
+ 
+@@ -98,9 +106,9 @@ class DetectGpp:
+ 
+         # Which all
+         if self.debug:
+-            result = ShellCommand.Which('g++',all=True,mute=True)
++            result = ShellCommand.Which(self.compiler,all=True,mute=True)
+             if len(result)==0:
+-                self.logger.error('g++ compiler not found. Please install it before ' + \
++                self.logger.error(self.compiler + ' compiler not found. Please install it before ' + \
+                                   'using MadAnalysis 5')
+                 return False
+             self.logger.debug("  which-all:     ")
+@@ -108,9 +116,9 @@ class DetectGpp:
+                 self.logger.debug("    - "+str(file))
+ 
+         # Getting the version
+-        ok, out, err = ShellCommand.ExecuteWithCapture(['g++','-dumpversion'],'./')
++        ok, out, err = ShellCommand.ExecuteWithCapture([self.compiler,'-dumpversion'],'./')
+         if not ok:
+-            self.logger.error('g++ compiler not found. Please install it before ' + \
++            self.logger.error(self.compiler + ' compiler not found. Please install it before ' + \
+                               'using MadAnalysis 5')
+             return False
+         out=out.lstrip()
+@@ -121,9 +129,9 @@ class DetectGpp:
+ 
+ 
+         # Getting include path
+-        ok, out, err = ShellCommand.ExecuteWithCapture(['g++','-E','-x','c++','-','-v'],'./',stdin=True)
++        ok, out, err = ShellCommand.ExecuteWithCapture([self.compiler,'-E','-x','c++','-','-v'],'./',stdin=True)
+         if not ok:
+-            self.logger.warning('unexpected error with g++')
++            self.logger.warning('unexpected error with ' + self.compiler)
+             return True
+         toKeep=False
+         self.header_paths  = []
+@@ -159,6 +167,7 @@ class DetectGpp:
+ 
+     def SaveInfo(self):
+         self.archi_info.gcc_version = self.version
++        self.archi_info.cxx_compiler = self.compiler
+         self.session_info.gcc_header_search_path  = self.header_paths
+         self.session_info.gcc_library_search_path = self.library_paths
+ 
+diff --git a/madanalysis/system/user_info.py b/madanalysis/system/user_info.py
+index 1ee5ec9..3713c70 100644
+--- a/madanalysis/system/user_info.py
++++ b/madanalysis/system/user_info.py
+@@ -31,6 +31,7 @@ class UserInfo:
+         self.tmp_dir        = None
+         self.download_dir   = None
+         self.webaccess_veto = None
++        self.cxx_compiler   = None
+ 
+         # Root
+         self.root_veto = None
+@@ -183,6 +184,8 @@ class UserInfo:
+             self.download_dir=value
+         elif option=='webaccess_veto':
+             self.webaccess_veto=self.ConvertToBool(option,value,filename)
++        elif option=='cxx_compiler':
++            self.cxx_compiler=value
+ 
+         # Root
+         elif   option=='root_bin_path':

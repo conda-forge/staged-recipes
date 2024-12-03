@@ -1,0 +1,59 @@
+From b5a06c906a414a289b0151c63821f183aebe1886 Mon Sep 17 00:00:00 2001
+From: Matthew Feickert <matthew.feickert@cern.ch>
+Date: Fri, 11 Dec 2026 11:51:14 -0700
+Subject: [PATCH] Honor environment flags and set an RPATH
+
+The Makefiles written by makefile_writer.py overwrite CXXFLAGS, ignore
+CPPFLAGS and LDFLAGS from the environment, and set no RPATH, so the
+SampleAnalyzer libraries and every analysis executable only run with the
+LD_LIBRARY_PATH/DYLD_LIBRARY_PATH that MadAnalysis 5 sets for its own child
+processes. On macOS the libraries also get a relative install name
+(../Lib/lib..._for_ma5.so). Package managers such as conda-forge pass
+required flags (sysroot, deployment target, RPATH to the environment's lib
+directory) through these variables.
+
+Append $(CPPFLAGS) and the environment's $(CXXFLAGS) after MadAnalysis 5's
+default compiler flags (ROOT's and FastJet's flags still come last), start
+LIBFLAGS with $(LDFLAGS) and an RPATH to tools/SampleAnalyzer/Lib, and give
+the libraries an @rpath install name on macOS. Nothing changes when the
+variables are unset.
+
+Not reported upstream yet.
+---
+ madanalysis/build/makefile_writer.py | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/madanalysis/build/makefile_writer.py b/madanalysis/build/makefile_writer.py
+index 0f6555b..0f3ffbe 100644
+--- a/madanalysis/build/makefile_writer.py
++++ b/madanalysis/build/makefile_writer.py
+@@ -219,6 +219,10 @@ class MakefileWriter():
+         # - general
+         cxxflags=[]
+         cxxflags.extend(['-Wall','-std=c++11','-O3','-fPIC', '-I$(MA5_BASE)/tools/']) # general
++        # flags from the environment (e.g. set by a package manager) come
++        # after the defaults and before ROOT's and FastJet's flags
++        cxxflags.extend(['$(CPPFLAGS)','$(ENV_CXXFLAGS)'])
++        file.write('ENV_CXXFLAGS := $(CXXFLAGS)\n')
+         file.write('CXXFLAGS  = '+' '.join(cxxflags)+'\n')
+         for item in moreIncludes:
+             file.write('CXXFLAGS += '+' -I'+item+'\n')
+@@ -332,7 +336,7 @@ class MakefileWriter():
+ 
+         # - general
+         libs=[]
+-        file.write('LIBFLAGS  = \n')
++        file.write('LIBFLAGS  = $(LDFLAGS) -Wl,-rpath,$(MA5_BASE)/tools/SampleAnalyzer/Lib\n')
+ 
+         # - commons
+         if options.has_commons:
+@@ -556,6 +560,9 @@ class MakefileWriter():
+             if options.isMac:
+                 file.write('\t$(CXX) -shared -flat_namespace -dynamiclib -undefined suppress -o '+\
+                            ProductPath+'$(LIBRARY) $(OBJS) $(LIBFLAGS)\n')
++            elif archi_info.isMac:
++                file.write('\t$(CXX) -shared -Wl,-install_name,@rpath/$(LIBRARY) -o '+\
++                           ProductPath+'$(LIBRARY) $(OBJS) $(LIBFLAGS)\n')
+             else:
+                 file.write('\t$(CXX) -shared -o '+ProductPath+'$(LIBRARY) $(OBJS) $(LIBFLAGS)\n')
+         else:
