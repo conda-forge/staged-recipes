@@ -8,6 +8,9 @@ set -euxo pipefail
 make build_shared -j"${CPU_COUNT}"
 make install prefix="${PREFIX}"
 
+# Don't ship the static archive (CFEP-18).
+rm -f "${PREFIX}/lib/libpg_query.a"
+
 # Upstream's `make install` only exposes the public API, but downstream
 # consumers that wrap libpg_query's internals (e.g. pglast) compile against its
 # internal header, the generated protobuf header, and the vendored PostgreSQL
