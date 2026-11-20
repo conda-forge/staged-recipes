@@ -1,0 +1,77 @@
+schema_version: 1
+
+context:
+  version: "26.8.1"
+
+package:
+  name: flake8-async
+  version: ${{ version }}
+
+source:
+  url: https://github.com/python-trio/flake8-async/archive/refs/tags/${{ version }}.tar.gz
+  sha256: 75c329702e1b89c932b8852d044329f348feb50c525640e10b9485268b167359
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv
+  python:
+    entry_points:
+      - flake8-async=flake8_async:main
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - setuptools
+  run:
+    - python >=${{ python_min }}
+    - libcst >=1.0.1
+
+tests:
+  - python:
+      imports:
+        - flake8_async
+      pip_check: true
+      python_version:
+        - '*'
+        - ${{ python_min }}.*
+  - requirements:
+      run:
+        - python ${{ python_min }}.*
+    script:
+      - flake8-async --help
+  # The test suite is very flaky on Windows, which upstream does not test: it expects
+  # "\n" line endings and "/" path separators in the output, so it is simpler to skip
+  # testing on Windows.
+  - if: not win
+    then:
+      requirements:
+        run:
+          - pytest
+          - flake8 >=6
+          - hypothesis
+          - hypothesmith >=0.3.3
+          - trio
+          - git
+      files:
+        source:
+          - tests/
+          - docs/
+          - pyproject.toml
+      script:
+        # test_all_visitors_imported inspects the package source tree, which is not part of the test files.
+        # The tests call ast.AST(), which is deprecated in newer Python and turned into an error by pyproject.toml.
+        - pytest -vv tests --deselect tests/test_all_visitors_imported.py::test_all_visitors_imported -Wdefault
+
+about:
+  summary: A linter for Trio code.
+  license: MIT
+  license_file: LICENSE
+  homepage: https://github.com/python-trio/flake8-async
+  repository: https://github.com/python-trio/flake8-async
+  documentation: https://flake8-async.readthedocs.io/
+
+extra:
+  recipe-maintainers:
+    - jsmolic
