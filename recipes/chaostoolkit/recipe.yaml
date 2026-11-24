@@ -1,0 +1,89 @@
+
+schema_version: 1
+
+context:
+  version: "1.21.4"
+  python_min: "3.12"
+
+package:
+  name: chaostoolkit
+  version: ${{ version }}
+
+source:
+  url: https://github.com/chaostoolkit/chaostoolkit/archive/refs/tags/${{ version }}.tar.gz
+  sha256: 7b68af1ed7b605fc769b38d5947e8d09128146842836acce226c6a43b78addfd
+
+build:
+  number: 0
+  noarch: python
+  script:
+    content:
+      - ${{ PYTHON }} -m pip install . -vv
+    env:
+      PDM_BUILD_SCM_VERSION: ${{ version }}
+  python:
+    entry_points:
+      - chaos = chaostoolkit.__main__:cli
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pdm-backend
+    - pip
+  run:
+    - python >=${{ python_min }}
+    - click >=8.0
+    - click-plugins >=1.1
+    - chaostoolkit-lib >=1.45.1
+    - importlib-metadata >=6.0
+    - pyyaml >=6.0.1
+
+tests:
+  - python:
+      imports:
+        - chaostoolkit
+      pip_check: true
+      python_version:
+        - '*'
+        - ${{ python_min }}.*
+  - script:
+      - chaos --help
+  # Upstream only tests Linux and macOS. On Windows, test_runtime.py sends SIGTERM
+  # to the test process, which terminates pytest instead of being handled.
+  - if: not win
+    then:
+      requirements:
+        run:
+          - pytest
+          - semver >=3.0.2
+      files:
+        source:
+          - tests/
+      script:
+        # These tests run sample experiments calling os.path.basename with a keyword
+        # argument. It is positional-only since Python 3.15, so they fail there.
+        - >-
+          pytest -vv tests
+          --deselect tests/test_agent_output.py::test_run_passed
+          --deselect tests/test_agent_output.py::test_run_baseline_not_met_keeps_process_exit_code
+          --deselect tests/test_agent_output.py::test_run_rollbacks_not_played_and_failed
+          --deselect tests/test_agent_output.py::test_run_dry_and_no_hypothesis_are_inconclusive
+          --deselect tests/test_agent_output.py::test_run_large_probe_output_is_left_to_the_journal
+          --deselect tests/test_agent_output.py::test_run_events_file
+          --deselect tests/test_agent_output.py::test_run_events_file_works_with_text_output
+          --deselect tests/test_agent_output.py::test_validate_report_valid
+
+about:
+  homepage: https://chaostoolkit.org/
+  repository: https://github.com/chaostoolkit/chaostoolkit
+  documentation: https://chaostoolkit.org/reference/concepts/
+  license: Apache-2.0
+  license_file: LICENSE
+  summary: Chaos Engineering Toolkit for everyone
+  description: |
+    The Chaos Toolkit is a simple CLI-driven tool for
+    writing and running Chaos Engineering experiments.
+
+extra:
+  recipe-maintainers:
+    - jsmolic
