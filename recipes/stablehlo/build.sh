@@ -42,7 +42,14 @@ done
 
 # Source headers plus tablegen-generated headers, keeping the
 # "stablehlo/..." include paths used by the headers themselves.
-(cd "${SRC_DIR}" && find stablehlo -name '*.h' -not -path '*/tests/*' -print0 \
-  | xargs -0 -I{} install -D -m 644 {} "${PREFIX}/include/{}")
-(cd build && find stablehlo \( -name '*.h' -o -name '*.h.inc' \) -not -path '*/tests/*' -not -path '*/CMakeFiles/*' -print0 \
-  | xargs -0 -I{} install -D -m 644 {} "${PREFIX}/include/{}")
+# (Portable to macOS: BSD install has no -D and xargs -I limits line length.)
+copy_headers() {
+  local f
+  while IFS= read -r f; do
+    mkdir -p "${PREFIX}/include/$(dirname "${f}")"
+    cp "${f}" "${PREFIX}/include/${f}"
+    chmod 644 "${PREFIX}/include/${f}"
+  done
+}
+(cd "${SRC_DIR}" && find stablehlo -name '*.h' -not -path '*/tests/*' | copy_headers)
+(cd build && find stablehlo \( -name '*.h' -o -name '*.h.inc' \) -not -path '*/tests/*' -not -path '*/CMakeFiles/*' | copy_headers)
