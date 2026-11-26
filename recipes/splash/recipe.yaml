@@ -1,0 +1,91 @@
+schema_version: 1
+
+context:
+  name: splash
+  version: "1.7.3"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://github.com/incoai/splash/archive/${{ version }}.tar.gz
+  sha256: 9353ff8c9f7f6561a4fa74ad804b2faad6f4795e3a1d42192ed1cd51c23ce338
+  patches:
+    - 0001-Makefile-honor-CPPFLAGS-CXXFLAGS-and-LDFLAGS.patch
+    - 0002-paths-run-a-packaged-runtime-s-helpers-with-its-own-Python.patch
+
+build:
+  number: 0
+  skip:
+    - not (osx and arm64)
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - make
+    # Constrained, so that it adds no Python variant: the package holds no
+    # extension and no bytecode, and runs on any Python 3.12 or newer.
+    - python >=3.12
+  run:
+    - python
+    - attrs >=26.1.0
+    - cryptography >=50.0.1
+    - filelock >=4.2.4
+    - hf-xet >=1.6.0
+    - httpx >=0.28.1
+    - huggingface_hub >=1.28.0,<2
+    - jinja2 >=3.1.6
+    - jsonschema >=4.26.0
+    - llguidance >=1.8.0
+    - numpy >=2.5.2
+    - pillow >=13.0.0
+    - pypdfium2 >=5.13.0
+    - pyyaml >=6.0.3
+    - referencing >=0.37.0
+    - regex >=2026.7.19
+    - tokenizers >=0.22.2
+    - transformers >=5.15.1,<6
+
+tests:
+  - package_contents:
+      files:
+        - bin/splash
+        - libexec/splash/release.json
+        - libexec/splash/engine/splash
+        - libexec/splash/engine/splash.metallib
+        - libexec/splash/install/launcher.py
+        - libexec/splash/server/server.py
+        - share/zsh/site-functions/_splash
+        - share/bash-completion/completions/splash
+        - share/fish/vendor_completions.d/splash.fish
+  - script:
+      - splash --version | grep -F "Splash ${{ version }}"
+      - splash --help | grep -F serve
+      # The imports and the server's entry point as the launcher runs them.
+      - cd "${PREFIX}/libexec/splash"
+      - python -I -B -c "import sys; sys.path.insert(0, '.'); import tokenizers, llguidance, numpy, PIL, transformers, huggingface_hub, pypdfium2; import server.server, install.launcher"
+      - PYTHONPATH="${PREFIX}/libexec/splash" python -B -P -m server.server --help
+      # The launcher runs its helpers and server with this Python.
+      - python -B -P -c "import subprocess, sys; sys.path.insert(0, '.'); from install import paths; assert paths.PACKAGED; subprocess.run([paths.PYTHON, '-B', '-c', 'import transformers'], check=True)"
+
+about:
+  homepage: https://github.com/incoai/splash
+  summary: A local inference engine for Apple silicon, built around the model
+  description: |
+    Splash runs coding agents and OpenAI or Anthropic compatible applications
+    on one Mac. It combines DFlash 2 speculative decoding, specialized Metal
+    kernels, and automatic memory planning, with vision, tool calling, and a
+    built-in chat page. It requires an Apple M3 or newer on macOS 26.4 or
+    later.
+  license: Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause
+  license_file:
+    - LICENSE
+    - THIRD_PARTY_NOTICES
+  documentation: https://github.com/incoai/splash/blob/main/docs/README.md
+  repository: https://github.com/incoai/splash
+
+extra:
+  recipe-maintainers:
+    - cbourjau

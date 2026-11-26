@@ -1,0 +1,30 @@
+From: conda-forge <conda-forge@googlegroups.com>
+Subject: [PATCH] Makefile: honor CPPFLAGS, CXXFLAGS and LDFLAGS for the engine
+
+The engine is built with conda-forge's compiler, which takes the sysroot,
+include and library paths and the rpath from these variables. They precede
+Splash's own flags, so its -O3 and -mmacosx-version-min win.
+
+The engine drops -Werror: conda-forge's clang warns where Xcode's does not
+(-Wmissing-designated-field-initializers).
+---
+--- a/Makefile
++++ b/Makefile
+@@ -61,7 +61,7 @@
+ MACOS_TARGET_FLAG := -mmacosx-version-min=$(MACOS_MIN_VERSION)
+ PROD_METALFLAGS := -std=metal4.0 -O3 -Wall -Wextra -Werror -Iruntime \
+ 	$(MACOS_TARGET_FLAG)
+-ENGINE_CXXFLAGS := -std=c++20 -O3 -Wall -Wextra -Werror -Iruntime \
++ENGINE_CXXFLAGS := $(CPPFLAGS) $(CXXFLAGS) -std=c++20 -O3 -Wall -Wextra -Iruntime \
+ 	$(MACOS_TARGET_FLAG)
+ ENGINE_OBJCXXFLAGS := $(ENGINE_CXXFLAGS) -fobjc-arc
+ LIB := $(BUILD)/splash.metallib
+@@ -204,7 +204,7 @@
+ 
+ ENGINE_BUILD := $(BUILD)/engine
+ ENGINE_LIBRARY := $(ENGINE_BUILD)/libsplash.a
+-ENGINE_LINKFLAGS := -framework Foundation -framework Metal -framework IOKit \
++ENGINE_LINKFLAGS := $(LDFLAGS) -framework Foundation -framework Metal -framework IOKit \
+ 	-framework IOSurface
+ ENGINE_DEPFLAGS := -MMD -MP
+ # Configuration belongs to each successful output, not to a shared timestamp:
