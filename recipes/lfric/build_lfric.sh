@@ -41,8 +41,20 @@ case "${target_platform}" in
     ;;
 esac
 
-# Only used by PSyclone's transmute step (the meto-ex1a transformation set).
-export FPP="${CPP:-cpp} -traditional-cpp"
+# The C preprocessor in traditional mode is LFRic's Fortran preprocessor: the
+# dependency analyser runs it on every .F90, and the .X90 algorithm files and
+# the transmuted physics are preprocessed with it. GNU cpp takes Fortran as
+# is; clang's (macOS) needs the small wrapper in fpp-clang.sh.
+case "${target_platform}" in
+  osx-*)
+    export LFRIC_CLANG_CPP=${CPP}
+    install -m 755 "${RECIPE_DIR}/fpp-clang.sh" "${SRC_DIR}/fpp-clang"
+    export FPP="${SRC_DIR}/fpp-clang"
+    ;;
+  *)
+    export FPP="${CPP:-cpp} -traditional-cpp"
+    ;;
+esac
 
 # conda's FFLAGS (sysroot, PIC, hardening, -march) come first on every compile
 # line; LFRic appends its profile's own flags (-Og for fast-debug) after them.
@@ -62,6 +74,14 @@ export SHUMLIB_ROOT=${PREFIX}
 
 # The build writes .pyc files into the source tree otherwise.
 export PYTHONDONTWRITEBYTECODE=1
+
+# lfric_core 2026.07.2's persistent PSyclone server (what upstream's own
+# rose-stem suites use): PSyclone is imported once per make rather than once
+# per file, which takes about 40% off the CPU time of an application build.
+# It falls back to plain psyclone if the server cannot start. One worker per
+# make job; the default (nproc) is unavailable on macOS.
+export PSYCLONE_MODE=server
+export PSYCLONE_WORKERS=${CPU_COUNT}
 
 # PROFILE=fast-debug is upstream's default and what most of its rose-stem
 # testing uses (-Og -g). Precision is left at upstream's defaults: 64-bit r_def,

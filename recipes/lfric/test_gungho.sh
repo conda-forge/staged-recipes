@@ -10,6 +10,10 @@ set -euxo pipefail
 
 export OMP_NUM_THREADS=1
 export HDF5_USE_FILE_LOCKING=FALSE
+# Single-rank runs need only shared memory. Probing network interfaces in
+# mpich's UCX netmod can divide by zero on CI runners, which becomes a
+# SIGFPE once an LFRic app has enabled floating-point traps.
+export UCX_TLS=self,sm
 
 run=$(mktemp -d)
 cp -R "${PREFIX}/share/lfric/applications" "${run}/"
