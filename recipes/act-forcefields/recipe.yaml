@@ -1,0 +1,64 @@
+context:
+  version: "1.0.1"
+
+package:
+  name: act-forcefields
+  version: ${{ version }}
+
+source:
+  url: https://github.com/AlexandriaChemistry/ForceFields/archive/v${{ version }}.tar.gz
+  sha256: e29897fd48bf649d540eba1022173c834e3c38705a86b847e571840886e8a358
+
+build:
+  number: 0
+  noarch: generic
+  # The force field files in share/act/forcefields of the prefix, in the same
+  # directory tree as in the repository, where ACT and ACT-GUI look for them
+  script:
+    - if: unix
+      then:
+        - dest="${PREFIX}/share/act/forcefields"
+        - mkdir -p "${dest}"
+        - |
+          find . -name '*.xml' | while read -r f; do
+              mkdir -p "${dest}/$(dirname "${f}")"
+              cp "${f}" "${dest}/${f}"
+          done
+        - cp LICENSE README.md "${dest}/"
+      else:
+        # The noarch package is built on Linux, but staged-recipes also
+        # builds it on Windows
+        - xcopy *.xml "%PREFIX%\share\act\forcefields\" /s /i /y
+        - if errorlevel 1 exit 1
+        - copy LICENSE "%PREFIX%\share\act\forcefields\"
+        - copy README.md "%PREFIX%\share\act\forcefields\"
+
+tests:
+  - package_contents:
+      files:
+        - share/act/forcefields/LICENSE
+        - share/act/forcefields/README.md
+        # One file of each directory, in the same tree as in the repository
+        - share/act/forcefields/Alexandria/ACS-pg1.xml
+        - share/act/forcefields/HF/Orabi2020a.xml
+        - share/act/forcefields/Inorganic/N2-Cheung1975a.xml
+        - share/act/forcefields/Water/SPC-Fw.xml
+        - share/act/forcefields/Water/q-SPC-Fw.xml
+
+about:
+  homepage: https://github.com/AlexandriaChemistry/ForceFields
+  repository: https://github.com/AlexandriaChemistry/ForceFields
+  license: MIT
+  license_file: LICENSE
+  summary: Force field files for the Alexandria Chemistry Toolkit (ACT)
+  description: |
+    Force field files in the XML format of the Alexandria Chemistry Toolkit,
+    each with a checksum that ACT verifies: force fields made with ACT, water
+    models and force fields from the literature. They are installed in
+    share/act/forcefields, where the programs of ACT and ACT-GUI find them.
+
+extra:
+  recipe-maintainers:
+    - dspoel
+    - JulianKoengeter
+    - MansRosenbaum

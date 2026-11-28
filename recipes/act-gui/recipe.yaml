@@ -1,0 +1,89 @@
+context:
+  version: "1.95"
+
+package:
+  name: act-gui
+  version: ${{ version }}
+
+source:
+  url: https://github.com/AlexandriaChemistry/ACT-GUI/archive/v${{ version }}.tar.gz
+  sha256: 0000000000000000000000000000000000000000000000000000000000000000
+
+# The interface of ACT in the browser. It is pure Python, but not noarch
+# since it needs alexandria-python and alexandria, which are only built for
+# some platforms; with nothing to compile, a build per Python version takes
+# seconds.
+build:
+  number: 0
+  # The platforms of the package alexandria
+  skip:
+    - not ((osx and arm64) or (linux and (x86_64 or aarch64)))
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    entry_points:
+      - act-gui = act_gui.__main__:main
+      # The name of the program of ACT-utilities that this one replaces
+      - actgui = act_gui.__main__:main
+
+requirements:
+  host:
+    - python
+    - pip
+    - setuptools >=61.0
+    - wheel
+  run:
+    - python
+    - fastapi
+    - uvicorn
+    # The Python package act and the program alexandria
+    - alexandria-python >=1.95
+    # To save plots as PDF files; 1.3.1 does not import tkinter, which needs
+    # X11 on Linux
+    - plotxvg >=1.3.1
+    # The force fields that can be chosen, in share/act/forcefields
+    - act-forcefields
+
+tests:
+  - python:
+      imports:
+        - act_gui
+        - act_gui.app
+      pip_check: true
+  - files:
+      source:
+        - conda/check-package.py
+    requirements:
+      run:
+        # For the test client of FastAPI
+        - httpx
+    script:
+      # MPICH may fail to open the network devices of the test machine, see
+      # build.sh of the recipe alexandria
+      - export UCX_TLS=self,sm,tcp
+      - act-gui --version
+      - actgui --version
+      - act-gui --help
+      # The page, its files and the charges of water with the alexandria of
+      # the environment and the default force field
+      - python conda/check-package.py
+
+about:
+  homepage: https://github.com/AlexandriaChemistry/ACT-GUI
+  repository: https://github.com/AlexandriaChemistry/ACT-GUI
+  documentation: https://github.com/AlexandriaChemistry/ACT-GUI#readme
+  license: GPL-2.0-or-later
+  license_file: LICENSE
+  summary: Graphical user interface of the Alexandria Chemistry Toolkit, in the browser
+  description: |
+    ACT-GUI is a user interface for the Alexandria Chemistry Toolkit that
+    runs in a web browser. A small server on your own computer runs the
+    commands of alexandria, and the page shows molecules with their
+    charges, spectra, force fields and how well a force field reproduces
+    reference data. Long calculations can be sent to a Slurm cluster on
+    which you have an account. Start it with act-gui.
+
+extra:
+  recipe-maintainers:
+    - dspoel
+    - JulianKoengeter
+    - MansRosenbaum
