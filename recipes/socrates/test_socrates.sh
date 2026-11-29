@@ -30,9 +30,11 @@ fi
 
 # On macOS the output of two sections differs from the known-good files in the
 # last digits (they are compared bit for bit), so those only have to run.
-# The CDL scripts section is left out: macOS's BSD getopt does not permute
-# arguments, so the wrappers fail when options follow file names (as cdl/run_me
-# passes them). Everything else is the same as quick_tests.
+# Everything else is the same as quick_tests. The CDL scripts need GNU getopt,
+# which the util-linux run dependency provides.
+rc=0
+getopt -T || rc=$?
+test "${rc}" -eq 4  # GNU getopt
 err=0
 run() { (cd "$(dirname "$1")" && "./$(basename "$1")") || err=1; }
 run_lenient() { (cd "$(dirname "$1")" && "./$(basename "$1")") || true; }
@@ -51,4 +53,5 @@ run prsc/run_me
 run rc3/run_rc3
 run_lenient corr_k/run_me
 run flexchem/run_me
+run cdl/run_me
 exit "${err}"
