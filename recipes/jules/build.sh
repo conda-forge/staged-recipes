@@ -52,7 +52,14 @@ export JULES_LDFLAGS_EXTRA="${LDFLAGS}"
 # the build tool's pipe (the same hang hit fcm's own test). So write the output
 # to a file, with stdin detached, run it in the background, and fail after a
 # deadline instead of running into the CI timeout.
-fcm make -j "${CPU_COUNT:-2}" -f etc/fcm-make/make.cfg --new \
+#
+# The hang is in fcm's parallel job pool: with -j 4 on macOS the forked workers
+# and the parent deadlock during the analyse step, so macOS builds serially.
+jobs="${CPU_COUNT:-2}"
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  jobs=1
+fi
+fcm make -j "${jobs}" -f etc/fcm-make/make.cfg --new \
   "preprocess.prop{fpp}=${CPP:-cpp}" > fcm-make.log 2>&1 < /dev/null &
 pid=$!
 for _ in $(seq 1 600); do
