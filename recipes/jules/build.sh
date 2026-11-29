@@ -56,11 +56,21 @@ export JULES_LDFLAGS_EXTRA="${LDFLAGS}"
 # The hang is in fcm's parallel job pool: with -j 4 on macOS the forked workers
 # and the parent deadlock during the analyse step, so macOS builds serially.
 jobs="${CPU_COUNT:-2}"
+fpp="${CPP:-cpp}"
 if [[ "$(uname -s)" == "Darwin" ]]; then
   jobs=1
+  # macOS's CPP is clang's, which rejects the `-x f95` that fcm passes to its
+  # Fortran preprocessor. Preprocess through gfortran instead, which takes the
+  # same options.
+  cat > "${SRC_DIR}/fpp-gfortran" <<EOF
+#!/bin/sh
+exec "${FC}" -E -cpp "\$@"
+EOF
+  chmod +x "${SRC_DIR}/fpp-gfortran"
+  fpp="${SRC_DIR}/fpp-gfortran"
 fi
 fcm make -j "${jobs}" -f etc/fcm-make/make.cfg --new \
-  "preprocess.prop{fpp}=${CPP:-cpp}" > fcm-make.log 2>&1 < /dev/null &
+  "preprocess.prop{fpp}=${fpp}" > fcm-make.log 2>&1 < /dev/null &
 pid=$!
 for _ in $(seq 1 600); do
   kill -0 "${pid}" 2> /dev/null || break
