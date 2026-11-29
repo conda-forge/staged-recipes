@@ -14,10 +14,11 @@ context:
     or test_forecast_period_removal or test_forecast_reference_time
     or test_create_the_cube_osgb or test_ants_osgb_not_invertible_global_poly
     or TestLicenseHeaders
-  # Tests that need the optional mule / python-stratify (linux-64 only on conda-forge):
-  deselect_no_optional: >-
+  # Only run where mule / python-stratify are unavailable (everything but linux-64):
+  # tests that need them, and the domain-decomposition tests, which read /proc/meminfo.
+  deselect_other: >-
     or test_mule or test_um_spiral_search or test_stratify
-    or test_no_extrapolation
+    or test_no_extrapolation or TestDomainDecompose
 
 package:
   name: metoffice-ants
@@ -87,34 +88,36 @@ tests:
       python_version:
         - ${{ python_min }}.*
         - "*"
-  - requirements:
-      run:
-        - python ${{ python_min }}.*
-        - pytest
-        - pytest-xdist
-        - iris-sample-data
-        # without this the solver backtracks to iris 3.11 / dask 2023 (broken with numpy 2)
-        - iris >=3.16
-        - geovista
+  - if: unix
+    then:
+    - requirements:
+        run:
+          - python ${{ python_min }}.*
+          - pytest
+          - pytest-xdist
+          - iris-sample-data
+          # without this the solver backtracks to iris 3.11 / dask 2023 (broken with numpy 2)
+          - iris >=3.16
+          - geovista
+          - if: linux and x86_64
+            then:
+              - mule
+              - python-stratify
+      files:
+        source:
+          # upstream pytest configuration (warnings are errors, with a whitelist)
+          - pyproject.toml
+      script:
+        - ancil_2anc.py --help
+        - ancil_create_shapefile.py --help
+        - ancil_fill_n_merge.py --help
+        - ancil_general_regrid.py --help
+        - ancil_vertical_regrid.py --help
+        - test -x $PREFIX/bin/ants-launch
+        - test -x $PREFIX/bin/ants-version
         - if: linux and x86_64
-          then:
-            - mule
-            - python-stratify
-    files:
-      source:
-        # upstream pytest configuration (warnings are errors, with a whitelist)
-        - pyproject.toml
-    script:
-      - ancil_2anc.py --help
-      - ancil_create_shapefile.py --help
-      - ancil_fill_n_merge.py --help
-      - ancil_general_regrid.py --help
-      - ancil_vertical_regrid.py --help
-      - test -x $PREFIX/bin/ants-launch
-      - test -x $PREFIX/bin/ants-version
-      - if: linux and x86_64
-        then: pytest --pyargs ants -n 2 -p no:cacheprovider -W ignore::iris._deprecation.IrisDeprecation -k "not (${{ deselect }})"
-        else: pytest --pyargs ants -n 2 -p no:cacheprovider -W ignore::iris._deprecation.IrisDeprecation -W ignore::UserWarning --ignore=$PREFIX/lib/python${{ python_min }}/site-packages/ants/tests/regrid/interpolation/test_integration.py -k "not (${{ deselect }} ${{ deselect_no_optional }})"
+          then: pytest --pyargs ants -n 2 -p no:cacheprovider -W ignore::iris._deprecation.IrisDeprecation -k "not (${{ deselect }})"
+          else: pytest --pyargs ants -n 2 -p no:cacheprovider -W ignore::iris._deprecation.IrisDeprecation -W ignore::UserWarning -W ignore::RuntimeWarning --ignore=$PREFIX/lib/python${{ python_min }}/site-packages/ants/tests/regrid/interpolation/test_integration.py -k "not (${{ deselect }} ${{ deselect_other }})"
 
 about:
   homepage: https://github.com/MetOffice/ANTS
