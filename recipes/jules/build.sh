@@ -48,7 +48,32 @@ fi
 export JULES_FFLAGS_EXTRA="${FFLAGS} -O3 ${march}"
 export JULES_LDFLAGS_EXTRA="${LDFLAGS}"
 
-fcm make -j "${CPU_COUNT:-2}" -f etc/fcm-make/make.cfg --new "preprocess.prop{fpp}=${CPP:-cpp}" < /dev/null
+# On macOS CI, fcm hung forever in its "preprocess" step when its output went to
+# the build tool's pipe (the same hang hit fcm's own test). So write the output
+# to a file, with stdin detached, run it in the background, and fail after a
+# deadline instead of running into the CI timeout.
+fcm make -j "${CPU_COUNT:-2}" -f etc/fcm-make/make.cfg --new \
+  "preprocess.prop{fpp}=${CPP:-cpp}" > fcm-make.log 2>&1 < /dev/null &
+pid=$!
+for _ in $(seq 1 600); do
+  kill -0 "${pid}" 2> /dev/null || break
+  sleep 3
+done
+if kill -0 "${pid}" 2> /dev/null; then
+  echo "fcm make still running after 30 minutes"
+  tail -n 40 fcm-make.log
+  ps -ef | grep -E "fcm|perl|cpp|gfortran|make" | grep -v grep || true
+  pkill -P "${pid}" || true
+  kill "${pid}" || true
+  exit 1
+fi
+status=0
+wait "${pid}" || status=$?
+tail -n 30 fcm-make.log
+if [[ ${status} -ne 0 ]]; then
+  cat fcm-make.log
+  exit "${status}"
+fi
 
 mkdir -p "${PREFIX}/bin"
 install -m 755 build/bin/jules.exe "${PREFIX}/bin/jules.exe"
