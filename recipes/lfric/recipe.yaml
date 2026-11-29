@@ -140,10 +140,9 @@ outputs:
       name: lfric-xios-metadata
     build:
       number: ${{ build }}
-      # Only lfric-gungho and lfric-atm read it, and they are linux-only.
+      # Only lfric-gungho and lfric-atm read it.
       skip:
         - win
-        - osx
       script:
         - mkdir -p ${{ PREFIX }}/share/lfric/applications/lfric_atm
         - cp -R lfric_apps/applications/lfric_atm/metadata ${{ PREFIX }}/share/lfric/applications/lfric_atm/
@@ -160,11 +159,12 @@ outputs:
     build:
       number: ${{ build + 100 * (microarch_level | default(1) | int - 1) }}
       string: mpi_${{ mpi }}_${{ hash }}_${{ build_number }}
-      # Builds on macOS, but every run segfaults at XIOS's first UGRID write
-      # (the same crash as xios-feedstock's own UGRID test on macOS).
+      # staged-recipes builds every output of every variant in one serial job
+      # per platform, and osx levels 2-3 of lfric-gungho and lfric-atm would
+      # not fit its time limit; they are enabled on the feedstock.
       skip:
         - win
-        - osx
+        - osx and microarch_level | default(1) | int > 1
       script:
         file: build_gungho.sh
         env:
@@ -195,10 +195,14 @@ outputs:
         # The static libxios.a calls the netCDF C library directly.
         - libnetcdf * mpi_${{ mpi }}_*
         # XIOS builds 0-2 corrupt UGRID edge/node output on aarch64
-        # (conda-forge/xios-feedstock#4). XIOS is a static library, so it is
-        # needed only here; its shared dependencies come in through the others.
+        # (conda-forge/xios-feedstock#4), and builds before 5 segfault at the
+        # first UGRID write on macOS (conda-forge/xios-feedstock#6). XIOS is a
+        # static library, so it is needed only here; its shared dependencies
+        # come in through the others.
         - xios >=2.2701 mpi_${{ mpi }}_*
-        - xios[build_number='>=3']
+        - if: osx
+          then: xios[build_number='>=5']
+          else: xios[build_number='>=3']
         - if: linux
           then: libgomp
         - if: osx
@@ -236,10 +240,10 @@ outputs:
     build:
       number: ${{ build + 100 * (microarch_level | default(1) | int - 1) }}
       string: mpi_${{ mpi }}_${{ hash }}_${{ build_number }}
-      # As lfric-gungho: XIOS's UGRID output segfaults on macOS.
+      # As lfric-gungho: osx levels 2-3 come on the feedstock.
       skip:
         - win
-        - osx
+        - osx and microarch_level | default(1) | int > 1
       script:
         file: build_atm.sh
         env:
@@ -267,7 +271,9 @@ outputs:
         - netcdf-fortran * mpi_${{ mpi }}_*
         - libnetcdf * mpi_${{ mpi }}_*
         - xios >=2.2701 mpi_${{ mpi }}_*
-        - xios[build_number='>=3']
+        - if: osx
+          then: xios[build_number='>=5']
+          else: xios[build_number='>=3']
         # lfric_atm's Makefile links -lshum, so the library has to exist, but
         # nothing in the 2026.07.1 sources calls it and --as-needed drops it;
         # hence ignore_run_exports below.
