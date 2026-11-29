@@ -1,0 +1,64 @@
+context:
+  version: "3.0.0"
+  python_min: "3.13"
+
+package:
+  name: jsondiffr
+  version: ${{ version }}
+
+source:
+  url: https://github.com/govenius/jsondiffr/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 16e0b3ee76bd39fe4fa8d9aae435970bba071612f7afb31a61551b351fbb0015
+
+build:
+  number: 0
+  script:
+    - pushd bindings/python && cargo-bundle-licenses --format yaml --output ../../THIRDPARTY.yml && popd
+    - ${{ PYTHON }} -m pip install bindings/python -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+    - ${{ compiler('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - maturin >=1.5,<2.0
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - jsondiffr
+      pip_check: true
+  - script:
+      interpreter: python
+      content: |
+        import json, jsondiffr
+        assert {"name": "Alice", "skills": ["Python", "Rust"]} == jsondiffr.patch(json.dumps({"name": "Alice", "skills": ["Python"]}), jsondiffr.diff(json.dumps({"name": "Alice", "skills": ["Python"]}), json.dumps({"name": "Alice", "skills": ["Python", "Rust"]}))).to_python()
+
+about:
+  homepage: https://github.com/govenius/jsondiffr
+  repository: https://github.com/govenius/jsondiffr
+  license: MIT
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+  summary: Robust and stable diffs of pure JSON files (Python bindings)
+  description: |
+    jsondiffr is a robust, stable differ and patcher for pure JSON files,
+    implemented in Rust with Python bindings (PyO3 + maturin). It produces a
+    compact, well-specified diff format suitable for long-term storage, and
+    returns immutable patch results so that nested patches are cheap. The
+    Python module exposes `diff`, `patch`, a `JsonValue` wrapper, and the
+    `ParseError`/`PatchError` exceptions.
+
+extra:
+  recipe-maintainers:
+    - govenius
