@@ -8,14 +8,18 @@ test -f "${RAD_DATA}/spectra/ga9/sp_sw_ga9"
 command -v l_run_cdf
 command -v Cl_run_cdf
 
-# Upstream's tools read file names into 80-character variables, and the
-# examples pass them $RAD_DIR/... and $RAD_DATA/..., so a long environment
-# prefix breaks them ("This file does not exist", then an endless prompt loop).
-# Point RAD_DIR and RAD_DATA at a short symlink.
-short=$(mktemp -d /tmp/socXXXXXX)
-ln -s "${RAD_DIR}" "${short}/r"
-export RAD_DIR="${short}/r"
+# Use a deliberately long RAD_DIR/RAD_DATA (over 200 characters; conda prefixes
+# on HPC systems are often this long). Upstream read file names into 80-character
+# variables; patch 0003 widens them.
+seg=$(printf 'a%.0s' $(seq 1 120))
+long="$(mktemp -d /tmp/socXXXXXX)/${seg}/${seg}"
+mkdir -p "${long}"
+ln -s "${RAD_DIR}" "${long}/rad"
+export RAD_DIR="${long}/rad"
+export RAD_BIN="${RAD_DIR}/bin"
+export RAD_SCRIPT="${RAD_DIR}/sbin"
 export RAD_DATA="${RAD_DIR}/data"
+test "${#RAD_DATA}" -gt 200
 
 cp -R examples work
 cd work
