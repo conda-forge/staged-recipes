@@ -1,0 +1,80 @@
+context:
+  version: "2.3.0"
+
+recipe:
+  name: hdf5-plugins
+  version: ${{ version }}
+
+source:
+  url: https://github.com/HDFGroup/hdf5_plugins/releases/download/${{ version }}/hdf5_plugins-${{ version }}.tar.gz
+  sha256: c10374a2f751b4407d560c75aeaf550c71e73493f0860ca663e2abd5c51d9540
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: hdf5-plugin-zstd
+    build:
+      script:
+        file: build
+        env:
+          H5PL_SUBDIR: ZSTD
+          H5PL_ID: ZSTD
+          H5PL_PACKAGE: zstd
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+      host:
+        - hdf5
+        - zstd
+    tests:
+      - package_contents:
+          files:
+            - if: linux
+              then: lib/hdf5/plugin/libh5zstd.so
+            - if: osx
+              then: lib/hdf5/plugin/libh5zstd.so
+            - if: win
+              then: Library/lib/hdf5/plugin/libh5zstd.dll
+      - files:
+          recipe:
+            - test_zstd.py
+          source:
+            - ZSTD/example/testfiles/h5ex_d_zstd.h5
+        requirements:
+          run:
+            - python
+            - h5py
+            - numpy
+        script:
+          # Until hdf5 sets HDF5_PLUGIN_PATH on Windows:
+          # https://github.com/conda-forge/hdf5-feedstock/pull/334 (hdf5 2.x)
+          - if: win
+            then: set "HDF5_PLUGIN_PATH=%PREFIX%\Library\lib\hdf5\plugin"
+          - python test_zstd.py
+
+about:
+  homepage: https://github.com/HDFGroup/hdf5_plugins
+  repository: https://github.com/HDFGroup/hdf5_plugins
+  documentation: https://github.com/HDFGroup/hdf5_plugins/blob/master/docs/RegisteredFilterPlugins.md
+  license: LicenseRef-HDF5 AND Apache-2.0 AND BSD-3-Clause
+  license_file:
+    - COPYING
+    - ZSTD/Additional_Legal/LICENSE
+    - ZSTD/Additional_Legal/PyTables_Copyrights_and_Licenses.txt
+  summary: HDF5 filter plugins maintained by The HDF Group, one package per filter
+  description: |
+    Dynamically loaded HDF5 filter plugins from The HDF Group's hdf5_plugins
+    repository. Each filter is its own package, linked against conda-forge's
+    hdf5 and compression library, and installed to lib/hdf5/plugin, the
+    directory HDF5 searches by default on Linux and macOS, and to
+    Library/lib/hdf5/plugin on Windows. hdf5-plugin-zstd provides the
+    Zstandard filter, registered as filter 32015.
+
+extra:
+  recipe-maintainers:
+    - hmaarrfk
