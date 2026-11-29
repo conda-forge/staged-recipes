@@ -20,5 +20,4 @@ export RAD_DATA="${short}/d"
 
 cp -R examples work
 cd work
-# (A wrapper that cannot read its input loops forever, hence the timeout.)
-timeout 1500 bash quick_tests
+bash quick_tests

@@ -39,15 +39,15 @@ mkdir -p "${PREFIX}/include/socrates" "${PREFIX}/lib/socrates"
 
 # Programs: every executable build_code leaves in bin/, except the build helpers
 # it copies there (mkdep, set_prog_env*, Mk_*) and the bash/perl scripts.
-find bin -maxdepth 1 -type f -perm -u+x ! -name 'mkdep' ! -name 'set_prog_env*' ! -name 'Mk_*' -print0 \
-  | xargs -0 -n1 install -m 755 -t "${rad}/bin"
+find bin -maxdepth 1 -type f -perm -u+x ! -name 'mkdep' ! -name 'set_prog_env*' ! -name 'Mk_*' \
+  -exec install -m 755 {} "${rad}/bin" \;
 
 # Sources the wrappers read at run time: sbin/set_param_mod greps the parameter
 # values (rad_pcf.f90, ...) out of $RAD_BIN.
 install -m 644 bin/*_pcf.f90 bin/dimensions_spec_ucf.f90 "${rad}/bin"
 
 # Wrappers and C utilities.
-find sbin -maxdepth 1 -type f -perm -u+x -print0 | xargs -0 -n1 install -m 755 -t "${rad}/sbin"
+find sbin -maxdepth 1 -type f -perm -u+x -exec install -m 755 {} "${rad}/sbin" \;
 cp -R python/. "${rad}/python/"
 cp -R man/. "${rad}/man/"
 
