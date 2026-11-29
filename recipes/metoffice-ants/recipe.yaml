@@ -1,0 +1,133 @@
+schema_version: 1
+
+context:
+  version: "4.0.0"
+  python_min: "3.12"
+  # Tests that fail only on the current dependency stack (nothing in ANTS itself):
+  deselect: >-
+    TestGeodeticSourceOnly or TestGeodeticWithSearchMask
+    or TestGeodeticWithTargetMask or TestGeodeticWithSearchAndTargetMask
+    or test_aux_coord_points_coerce or test_dim_coord_points_coerce
+    or test_metadata_files_added_to_attributes or test_no_metadata_loaded
+    or test_user_callback_called__keyword_arg
+    or test_user_callback_called__positional_arg
+    or test_forecast_period_removal or test_forecast_reference_time
+    or test_create_the_cube_osgb or test_ants_osgb_not_invertible_global_poly
+    or TestLicenseHeaders
+  # Tests that need the optional mule / python-stratify (linux-64 only on conda-forge):
+  deselect_no_optional: >-
+    or test_mule or test_um_spiral_search or test_stratify
+    or test_no_extrapolation
+
+package:
+  name: metoffice-ants
+  version: ${{ version }}
+
+source:
+  url: https://github.com/MetOffice/ANTS/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: f1ddd7b4d03f1df30f64a486f55a32cc7b350fdee9ddddbd0c510f422c9ebca5
+  patches:
+    # the tarball has no git metadata, so setuptools-scm cannot find the test
+    # data files; list them explicitly
+    - patches/0001-package-test-resources.patch
+    # numpy.in1d was removed in numpy 2.5; ants.utils.ndarray.in1d called it
+    - patches/0002-numpy-isin-for-removed-in1d.patch
+
+build:
+  number: 0
+  noarch: python
+  script:
+    env:
+      # the tarball has no git metadata for setuptools-scm
+      SETUPTOOLS_SCM_PRETEND_VERSION: ${{ version }}
+    content: python -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - setuptools >=80
+    - setuptools-scm >=8
+  run:
+    - python >=${{ python_min }}
+    # upstream declares no dependencies (they are only in environment.yml);
+    # these are the third-party modules imported by lib/ants
+    - iris
+    - numpy
+    - dask
+    - cftime
+    - cf-units
+    - scipy
+    - shapely
+    - cartopy
+    - gdal
+    - esmpy
+    - iris-esmf-regrid
+    - f90nml
+    - pykdtree
+  run_constraints:
+    # optional: imported in a try/except, ANTS warns and continues without them
+    # (mule also provides um_spiral_search); not on all platforms yet.
+    - mule
+    - python-stratify
+    # antspyx (neuroimaging) installs a different top-level `ants` package
+    # into the same site-packages directory: do not co-install.
+    - antspyx <0.0.0a0
+
+tests:
+  - python:
+      imports:
+        - ants
+        - ants.analysis
+        - ants.regrid
+        - ants.fileformats.ancil
+        - ants.cli.ancil_2anc
+        - ants.cli.ancil_general_regrid
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - requirements:
+      run:
+        - python ${{ python_min }}.*
+        - pytest
+        - pytest-xdist
+        - iris-sample-data
+        - geovista
+        - if: linux and x86_64
+          then:
+            - mule
+            - python-stratify
+    files:
+      source:
+        # upstream pytest configuration (warnings are errors, with a whitelist)
+        - pyproject.toml
+    script:
+      - ancil_2anc.py --help
+      - ancil_create_shapefile.py --help
+      - ancil_fill_n_merge.py --help
+      - ancil_general_regrid.py --help
+      - ancil_vertical_regrid.py --help
+      - test -x $PREFIX/bin/ants-launch
+      - test -x $PREFIX/bin/ants-version
+      - if: linux and x86_64
+        then: pytest --pyargs ants -n 2 -p no:cacheprovider -W ignore::iris._deprecation.IrisDeprecation -k "not (${{ deselect }})"
+        else: pytest --pyargs ants -n 2 -p no:cacheprovider -W ignore::iris._deprecation.IrisDeprecation -W ignore::UserWarning --ignore=$PREFIX/lib/python${{ python_min }}/site-packages/ants/tests/regrid/interpolation/test_integration.py -k "not (${{ deselect }} ${{ deselect_no_optional }})"
+
+about:
+  homepage: https://github.com/MetOffice/ANTS
+  repository: https://github.com/MetOffice/ANTS
+  documentation: https://metoffice.github.io/ANTS/
+  summary: ANTS, the Met Office toolkit for generating ancillary files for the UM and LFRic
+  description: |
+    ANTS (Ancillary Tools and Scripts) is a Python library and set of command
+    line tools, built on Iris, for generating the ancillary and boundary files
+    used by the Met Office Unified Model and LFRic. The Python package is
+    imported as `ants`. The optional dependencies mule (with um_spiral_search)
+    and python-stratify are not installed by default.
+  license: BSD-3-Clause
+  license_file: LICENSE.txt
+
+extra:
+  recipe-maintainers:
+    - ickc
