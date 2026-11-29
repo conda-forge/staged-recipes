@@ -1,0 +1,87 @@
+schema_version: 1
+
+context:
+  name: scikit-link
+  version: "0.1.0"
+  # scikit-link needs Python >=3.12, above the conda-forge wide default.
+  python_min: "3.12"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/scikit_link-${{ version }}.tar.gz
+  sha256: e6b4b2550daf70a8d08ed2ff707a2c61a3bcc738bc5d200b7fd934366b61375c
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - hatchling >=1.27
+    - hatch-vcs >=0.5
+    - pip
+  run:
+    - python >=${{ python_min }}
+    - python-duckdb >=1.4
+    - narwhals >=2.0
+    # On PyPI numba is skipped on Intel macOS and Python >=3.16 because there are
+    # no wheels. conda-forge builds numba for every platform, so it is a plain
+    # dependency here; the solver will pick a Python that numba supports.
+    - numba >=0.61
+    - numpy >=2.0
+    - scikit-learn >=1.8
+    - scipy >=1.13
+  run_constraints:
+    # Optional table formats (the pandas, polars and pyarrow extras on PyPI).
+    - pandas >=2.2
+    - polars >=1.30
+    - pyarrow >=18
+
+tests:
+  - python:
+      imports:
+        - sklink
+        - sklink.tree
+        - sklink.ensemble
+        - sklink.cluster
+        - sklink.feature_extraction
+      pip_check: true
+      python_version: ${{ python_min }}.*
+  - script:
+      interpreter: python
+      content: |
+        from sklink.datasets import make_relational_classification
+        from sklink.ensemble import RelationalGradientBoostingClassifier
+        from sklink.tree import RelationalDecisionTreeClassifier
+
+        db, X, y = make_relational_classification(200, random_state=0)
+        for est in (
+            RelationalDecisionTreeClassifier(db, entity="customers", key=0, max_depth=3, random_state=0),
+            RelationalGradientBoostingClassifier(db, entity="customers", key=0, n_estimators=5, random_state=0),
+        ):
+            est.fit(X, y)
+            assert len(est.predict(X)) == len(y)
+    requirements:
+      run:
+        - python ${{ python_min }}.*
+
+about:
+  homepage: https://scikit-link.rodrigo-arenas.com/
+  repository: https://github.com/rodrigo-arenas/scikit-link
+  documentation: https://scikit-link.rodrigo-arenas.com/stable/
+  summary: Machine learning on multiple related tables, with the scikit-learn API
+  description: |
+    scikit-link learns directly from several related tables (a database) with
+    the scikit-learn API: relational features, decision trees, random forests,
+    gradient boosting and clustering.
+  license: MIT
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - rodrigo-arenas
