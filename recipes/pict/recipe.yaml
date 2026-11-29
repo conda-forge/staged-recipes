@@ -1,0 +1,89 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json
+context:
+  version: "3.7.4"
+  ev: ${{ "${V}" if unix else "%V%"}}
+
+recipe:
+  name: pict-split
+  version: ${{ version }}
+
+source:
+  url: https://github.com/microsoft/pict/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 42af3ac7948d5dfed66525c4b6a58464dfd8f78a370b1fc03a8d35be2179928f
+
+outputs:
+  - package:
+      name: pict
+    build:
+      script:
+        - |-
+          cmake \
+            -B build \
+            -D BUILD_SHARED_LIBS=ON \
+            -D CMAKE_BUILD_TYPE=Release \
+            -D CMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+            -D CMAKE_CXX_COMPILER=${{ ev | replace("V", "CXX") }} \
+            -D CMAKE_CXX_FLAGS="${{ ev | replace("V", "CXXFLAGS") }}" \
+            -D CMAKE_INSTALL_PREFIX=${{ ev | replace("V", "PREFIX") }} \
+            -D CMAKE_PREFIX_PATH="${{ ev | replace("V", "PREFIX") }}" \
+            -G Ninja \
+            -S .
+        - cmake --build build --target install -j${{ ev | replace("V", "CPU_COUNT") }}
+        - if: unix
+          then:
+            - mkdir -p "${PREFIX}/lib"
+            - cp build/clidll/libpict.so "${PREFIX}/lib/"
+          else:
+            - md "%LIBRARY_LIB%"
+            - copy build/clidll/libpict.dll "%LIBRARY_LIB%"
+    requirements:
+      build:
+        - ${{ compiler("c") }}
+        - ${{ compiler("cxx") }}
+        - ${{ stdlib("c") }}
+        - cmake
+        - ninja
+    tests:
+      - package_contents:
+          strict: true
+          bin:
+            - pict
+          lib:
+            - libpict
+          files:
+            - etc/conda/test-files/pict/**
+            - if: unix
+              then:
+                - share/doc/PICT/**
+      - files:
+          source:
+            - test/**
+        requirements:
+          run:
+            - perl
+        script:
+          - pwd
+          - ls
+          - cd test
+          - perl test.pl "${PREFIX}/bin/pict" test.log
+
+about:
+  homepage: https://github.com/microsoft/pict
+  summary: Pairwise Independent Combinatorial Tool
+  description: |
+    PICT generates test cases and test configurations. With PICT, you can
+    generate tests that are more effective than manually generated tests and in
+    a fraction of the time required by hands-on test case design.
+
+    PICT runs as a command line tool. Prepare a model file detailing the
+    parameters of the interface (or set of configurations, or data) you want
+    to test. PICT generates a compact set of parameter value choices that
+    represent the test cases you should use to get comprehensive combinatorial
+    coverage of your parameters.
+  license: MIT
+  license_file: LICENSE.TXT
+
+extra:
+  feedstock-name: pict
+  recipe-maintainers:
+    - bollwyvl
