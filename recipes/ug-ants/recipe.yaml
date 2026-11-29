@@ -1,0 +1,103 @@
+schema_version: 1
+
+context:
+  version: "0.5.0"
+  python_min: "3.12"
+
+package:
+  name: ug-ants
+  version: ${{ version }}
+
+source:
+  url: https://github.com/MetOffice/UG-ANTS/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: ef271cace7f73cfb2b415c955d3479bdfbeadc5a0f17bf785fdb5591439cd008
+  patches:
+    # upstream pins requires-python ==3.10.13 (and iris 3.9, numpy 1.26 in
+    # environment.yml); patches 0003-0005 port it to the current stack.
+    - patches/0001-relax-requires-python.patch
+    # the tarball has no git metadata, so setuptools-scm cannot find the test
+    # data files; list them explicitly
+    - patches/0002-package-test-resources.patch
+    # iris.experimental.ugrid -> iris.mesh (iris >=3.10): MeshXY, load_meshes,
+    # save_mesh; UGRID is always parsed, so PARSE_UGRID_ON_LOAD is dropped
+    - patches/0003-port-to-iris-mesh.patch
+    # np.NINF (numpy 2), mesh detection in load.cf (iris >=3.10) and
+    # Regridder.method being an enum (iris-esmf-regrid >=0.10)
+    - patches/0004-fix-numpy2-iris-esmf-regrid-behaviour.patch
+    # test expectations for python 3.12, numpy 2, iris 3.16 and pytest 9
+    - patches/0005-update-tests-for-current-stack.patch
+
+build:
+  number: 0
+  noarch: python
+  script:
+    env:
+      # the tarball has no git metadata for setuptools-scm
+      SETUPTOOLS_SCM_PRETEND_VERSION: ${{ version }}
+    content: python -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - setuptools >=80
+    - setuptools-scm >=8
+  run:
+    - python >=${{ python_min }}
+    # upstream declares no dependencies (they are only in environment.yml);
+    # these are the third-party modules imported by lib/ugants and bin/
+    - iris >=3.10
+    - numpy
+    - dask
+    - iris-esmf-regrid >=0.11
+    - esmpy
+    - pykdtree
+
+tests:
+  - python:
+      imports:
+        - ugants
+        - ugants.io
+        - ugants.regrid
+        - ugants.analysis
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - requirements:
+      run:
+        - python ${{ python_min }}.*
+        - pytest
+        - pytest-xdist
+        - iris-sample-data
+        # without this the solver backtracks to iris 3.11 / dask 2023 (broken with numpy 2)
+        - iris >=3.16
+        - geovista
+        # imported by iris.tests
+        - filelock
+    files:
+      source:
+        # upstream pytest configuration (warnings are errors, with a whitelist)
+        - pyproject.toml
+    script:
+      - regrid_to_mesh.py --help
+      - regrid_to_grid.py --help
+      - test -x $PREFIX/bin/ug-ants-launch
+      - test -x $PREFIX/bin/ug-ants-version
+      - pytest --pyargs ugants -n 2 -p no:cacheprovider
+
+about:
+  homepage: https://github.com/MetOffice/UG-ANTS
+  repository: https://github.com/MetOffice/UG-ANTS
+  documentation: https://metoffice.github.io/UG-ANTS/
+  summary: UG-ANTS, the Met Office library for generating LFRic ancillary files on unstructured meshes
+  description: |
+    UG-ANTS is a Python library and set of command line tools, built on Iris
+    and iris-esmf-regrid, for generating ancillary files for LFRic on UGRID
+    meshes. The Python package is imported as `ugants`.
+  license: BSD-3-Clause
+  license_file: LICENSE.txt
+
+extra:
+  recipe-maintainers:
+    - ickc
