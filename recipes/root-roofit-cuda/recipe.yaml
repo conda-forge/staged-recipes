@@ -1,0 +1,79 @@
+schema_version: 1
+
+context:
+  version: "6.42.00"
+  tag_name: ${{ version | replace(".", "-") }}
+
+package:
+  name: root-roofit-cuda
+  version: ${{ version }}
+
+source:
+  url: https://github.com/root-project/root/archive/refs/tags/v${{ tag_name }}.tar.gz
+  sha256: 4eb3b685b606c8b33b9524af1f46d3291a6ab925162e148adc10833d109924cb
+  target_directory: root-source
+  filter:
+    - LICENSE
+    - LGPL2_1.txt
+    - roofit/batchcompute/*
+
+build:
+  number: 0
+  string: cuda${{ cuda_compiler_version | version_to_buildstring }}_cxx${{ root_cxx_standard }}_h${{ hash }}_${{ build_number }}
+  skip:
+    - not linux
+    - cuda_compiler_version == "None"
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ compiler('cuda') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+  host:
+    - cuda-version ==${{ cuda_compiler_version }}
+    - cuda-cudart-dev
+    - root_base
+    - root_cxx_standard
+  # The CUDA runtime is linked statically (CMake's default)
+  ignore_run_exports:
+    by_name:
+      - cuda-cudart
+  run:
+    # libRooBatchCompute_CUDA shares the RooBatchComputeInterface ABI with
+    # libRooBatchCompute, which is not stable across ROOT versions, and is built
+    # with the C++ standard of the ROOT installation.
+    - root_base ==${{ version }}
+    - root_cxx_standard ==${{ root_cxx_standard }}
+
+tests:
+  - package_contents:
+      strict: true
+      lib:
+        - RooBatchCompute_CUDA
+  - script:
+      # Loading needs no GPU; RooFit only initialises CUDA when it is used.
+      - python -c "import ROOT; assert ROOT.gSystem.Load('libRooBatchCompute_CUDA') >= 0"
+    requirements:
+      run:
+        - root ==${{ version }}
+
+about:
+  homepage: https://root.cern/
+  repository: https://github.com/root-project/root
+  documentation: https://root.cern/manual/roofit/
+  license: LGPL-2.1-only
+  license_file:
+    - root-source/LICENSE
+    - root-source/LGPL2_1.txt
+  summary: CUDA backend of RooFit's batched computations
+  description: |
+    libRooBatchCompute_CUDA is the CUDA backend that RooFit loads at runtime to
+    evaluate models on NVIDIA GPUs, for example with RooAbsPdf::fitTo(...,
+    RooFit::EvalBackend("cuda")). It is built separately from ROOT, against the
+    installed root_base, so that ROOT itself does not depend on CUDA.
+
+extra:
+  recipe-maintainers:
+    - chrisburr
