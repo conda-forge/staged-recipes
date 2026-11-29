@@ -2,7 +2,6 @@
 context:
   version: "3.7.4"
   ev: ${{ "${V}" if unix else "%V%" }}
-  osx_flags: -Wno-unqualified-std-cast-call -Wno-unused-but-set-variable
   win_flags: /EHsc
 
 recipe:
@@ -12,6 +11,10 @@ recipe:
 source:
   url: https://github.com/microsoft/pict/archive/refs/tags/v${{ version }}.tar.gz
   sha256: 42af3ac7948d5dfed66525c4b6a58464dfd8f78a370b1fc03a8d35be2179928f
+  patches:
+    - if: osx
+      then:
+        - 0000-osx-cflags.patch
 
 build:
   number: 0
@@ -21,14 +24,9 @@ outputs:
       name: pict
     build:
       script:
-        - if: osx
-          then:
-            - export CXXFLAGS="${CXXFLAGS} ${{ osx_flags }}"
-            - export CFLAGS="${CFLAGS} ${{ osx_flags }}"
         - if: win
           then:
             - set CXXFLAGS="%CXXFLAGS% ${{ win_flags }}"
-            - set CFLAGS="%CFLAGS% ${{ win_flags }}"
         - cmake
             -B build
             -D BUILD_SHARED_LIBS=ON
@@ -36,7 +34,6 @@ outputs:
             -D CMAKE_BUILD_WITH_INSTALL_RPATH=ON
             -D CMAKE_CXX_COMPILER=${{ ev | replace("V", "CXX") }}
             -D CMAKE_CXX_FLAGS="${{ ev | replace("V", "CXXFLAGS") }}"
-            -D CMAKE_C_FLAGS="${{ ev | replace("V", "CFLAGS") }}"
             -D CMAKE_INSTALL_PREFIX="${{ ev | replace("V", "PREFIX") }}"
             -D CMAKE_PREFIX_PATH="${{ ev | replace("V", "PREFIX") }}"
             -G Ninja
