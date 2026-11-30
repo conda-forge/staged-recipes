@@ -4,8 +4,9 @@ schema_version: 1
 
 context:
   name: kernelforge
-  version: "1.1.0"
-  sha256: 93e6c71b0209218a4205ed3c4a5a10011f9b0c029d303db12abf2cb9d0994eb4
+  version: "2.0.1"
+  # sha256 of the PyPI sdist (see conda/README.md, "Version bumps").
+  sha256: e500e3d1b6168d8d66d10cce118d48b9ac625e7bbc32460c8fa2845cfd4aa907
 
 package:
   name: ${{ name }}
@@ -14,14 +15,15 @@ package:
 source:
   url: https://pypi.org/packages/source/k/kernelforge/kernelforge-${{ version }}.tar.gz
   sha256: ${{ sha256 }}
-  patches:
-    - patches/0001-conda-apple-cmake.patch
 
 build:
   number: 0
   # Native extensions; no Windows support yet (matches PyPI wheels).
+  # CPython range matches PyPI: 3.11–3.15.
   skip:
     - win
+    - match(python, "<3.11")
+    - match(python, ">=3.16")
   script:
     file: build
     env:
@@ -48,14 +50,15 @@ requirements:
     - setuptools
     - pybind11
     - numpy
-    - libblas
-    - libcblas
-    - liblapack
     - if: osx
       then:
         - llvm-openmp
+    # macOS links Accelerate (cmake/KfBlas.cmake), so BLAS/LAPACK are Linux-only.
     - if: linux
       then:
+        - libblas
+        - libcblas
+        - liblapack
         - libgomp
   run:
     - python
@@ -71,18 +74,35 @@ tests:
   - python:
       imports:
         - kernelforge
-        - kernelforge.global_kernels
-        - kernelforge.fchl18_kernel
+        - kernelforge._ext.global_kernels
+        - kernelforge._ext.fchl18_kernel
+        - kernelforge.kernels
+        - kernelforge.models
       pip_check: true
   - script:
       - python -c "import kernelforge; print(kernelforge.__version__)"
+      - kernelcli --help
+      - kernelbench --help
+      - kernelmd --help
+      # The suite the PyPI wheels run. CUDA, qmllib and ASE tests skip themselves;
+      # test_no_v1_names lints the source tree (python/, docs/), which is not installed.
+      - pytest tests -m "not slow and not integration" -x -q --ignore=tests/test_no_v1_names.py
+    files:
+      source:
+        - tests/
+        - pyproject.toml
+        - packaging/
+    requirements:
+      run:
+        - pytest
+        - pytest-timeout
 
 about:
   homepage: https://github.com/andersx/kernelforge
   repository: https://github.com/andersx/kernelforge
   license: MIT
   license_file: LICENSE
-  summary: Optimized Kernels for ML
+  summary: Fast kernels and molecular representations for kernel-based ML (KRR, RFF, FCHL)
   description: |
     KernelForge provides high-performance CPU kernels and molecular
     representations (including FCHL18) with a Python API for kernel ridge

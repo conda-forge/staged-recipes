@@ -10,10 +10,10 @@ schema_version: 1
 
 context:
   name: kernelforge-cuda
-  version: "1.1.0"
+  version: "2.0.1"
   build_number: 0
   # Same upstream tarball as CPU kernelforge (includes packaging/ + src/*.cu).
-  sha256: 93e6c71b0209218a4205ed3c4a5a10011f9b0c029d303db12abf2cb9d0994eb4
+  sha256: e500e3d1b6168d8d66d10cce118d48b9ac625e7bbc32460c8fa2845cfd4aa907
   torch_proc_type: cuda
   build_string_prefix: cuda${{ cuda_compiler_version | replace('.', '') }}
 
@@ -24,8 +24,6 @@ package:
 source:
   url: https://pypi.org/packages/source/k/kernelforge/kernelforge-${{ version }}.tar.gz
   sha256: ${{ sha256 }}
-  patches:
-    - patches/0001-conda-apple-cmake.patch
 
 build:
   number: ${{ build_number }}
@@ -40,7 +38,7 @@ build:
     - cuda_compiler_version == "None"
     - cuda_compiler_version == "13.0"
     - match(python, "<3.11")
-    - match(python, ">=3.15")
+    - match(python, ">=3.16")
   script:
     file: build
     env:
@@ -112,7 +110,7 @@ requirements:
     - python
     - numpy >=2
     - libgomp
-    # CPU package must be present so cuda_*.so land beside kernelforge/.
+    # CPU package must be present so cuda_*.so land in kernelforge/_ext/.
     - kernelforge ==${{ version }}
     - pytorch * [build=${{ torch_proc_type }}*]
     - if: cuda_compiler_version != "None"
@@ -121,9 +119,10 @@ requirements:
 
 tests:
   - script:
-      # Forge builders typically have no GPU / driver; only check the companion
-      # modules were installed into site-packages/kernelforge/.
-      - python -c "from pathlib import Path; import kernelforge; root = Path(kernelforge.__file__).resolve().parent; so = sorted(root.glob('cuda_*.so')); print('cuda modules:', [p.name for p in so]); assert so, 'no cuda_*.so installed'"
+      # Builders have no GPU, but the extensions import without a driver. ext() also
+      # checks the companion's version equals kernelforge's and that each module was
+      # compiled against the installed torch minor version.
+      - python -c "from kernelforge import cuda; names = ['fchl18_kernel', 'fchl18_repr', 'fchl19_repr', 'global_kernels', 'invdist_repr', 'linalg', 'local_kernels', 'rff']; built = {cuda.ext('cuda_' + n).__torch_build_version__ for n in names}; print('loaded', len(names), 'CUDA modules built against torch', built)"
 
 about:
   homepage: https://github.com/andersx/kernelforge
@@ -133,7 +132,7 @@ about:
   summary: CUDA extensions for KernelForge (Linux)
   description: |
     Linux companion package that installs KernelForge CUDA extension modules
-    (cuda_*.so) into site-packages/kernelforge/. Requires the CPU kernelforge
+    (cuda_*.so) into site-packages/kernelforge/_ext/. Requires the CPU kernelforge
     package and a CUDA build of pytorch from conda-forge.
 
 extra:
