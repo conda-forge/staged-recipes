@@ -40,6 +40,79 @@ npm install -ddd \
 
 # === Remove non-target platform binaries ===
 NODE_MODULES="${PREFIX}/lib/node_modules/openclaw/node_modules"
+node "${RECIPE_DIR}/fix-esbuild.cjs" "${NODE_MODULES}/esbuild" "${SRC_DIR}/esbuild-local"
+rm -rf "${NODE_MODULES}/@esbuild"
+
+if [ "$(uname -s)" = Darwin ]; then
+    export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-headerpad_max_install_names"
+fi
+rust_target="${CARGO_BUILD_TARGET:-$(rustc -vV | awk '/^host: / {print $2}')}"
+for native_package in fs-safe proc-safe; do
+    (
+        cd "${SRC_DIR}/${native_package}-src"
+        cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+        cargo build --release --locked --target "${rust_target}" --lib -p "${native_package}-native"
+    )
+    native_name="${native_package//-/_}_native"
+    case "$(uname -s)" in
+        Linux) native_library="lib${native_name}.so" ;;
+        Darwin) native_library="lib${native_name}.dylib" ;;
+    esac
+    native_count=0
+    for native_target in "${NODE_MODULES}/@openclaw/${native_package}-"*/"${native_package}-native.node"; do
+        [ -f "${native_target}" ] || continue
+        cp "${SRC_DIR}/${native_package}-src/target/${rust_target}/release/${native_library}" "${native_target}"
+        native_count=$((native_count + 1))
+    done
+    [ "${native_count}" -eq 1 ]
+done
+
+(
+    cd "${SRC_DIR}/ubjs-src"
+    cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+    cargo build --release --locked --target "${rust_target}" --lib -p uniffi-runtime-napi
+)
+case "$(uname -s)" in
+    Linux) ubjs_library=libuniffi_runtime_napi.so ;;
+    Darwin) ubjs_library=libuniffi_runtime_napi.dylib ;;
+esac
+native_count=0
+for native_target in "${NODE_MODULES}"/@ubjs/node-*/uniffi-runtime-napi.*.node; do
+    [ -f "${native_target}" ] || continue
+    cp "${SRC_DIR}/ubjs-src/target/${rust_target}/release/${ubjs_library}" "${native_target}"
+    native_count=$((native_count + 1))
+done
+[ "${native_count}" -eq 1 ]
+
+# The upstream resvg-js release does not ship a lockfile.
+cp "${RECIPE_DIR}/resvg-Cargo.lock" "${SRC_DIR}/resvg-src/Cargo.lock"
+(
+    cd "${SRC_DIR}/resvg-src"
+    cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+    cargo build --release --locked --target "${rust_target}" --lib
+)
+case "$(uname -s)" in
+    Linux) resvg_library=libresvg_js.so ;;
+    Darwin) resvg_library=libresvg_js.dylib ;;
+esac
+native_count=0
+for native_target in "${NODE_MODULES}"/@resvg/resvg-js-*/resvgjs.*.node; do
+    [ -f "${native_target}" ] || continue
+    cp "${SRC_DIR}/resvg-src/target/${rust_target}/release/${resvg_library}" "${native_target}"
+    native_count=$((native_count + 1))
+done
+[ "${native_count}" -eq 1 ]
+
+# Cua patches its own copy of the UBRN runtime for Electron compatibility.
+cp "${RECIPE_DIR}/cua-Cargo.lock" "${SRC_DIR}/cua-src/cua-Cargo.lock"
+native_count=0
+for native_target in "${NODE_MODULES}"/@trycua/cua-driver-*/cua_driver_node_runtime.node; do
+    [ -f "${native_target}" ] || continue
+    node "${SRC_DIR}/cua-src/scripts/build-node-runtime.mjs" \
+        --target "${rust_target}" --output "${native_target}"
+    native_count=$((native_count + 1))
+done
+[ "${native_count}" -eq 1 ]
 
 case "$(uname -s)" in
     Linux)  OS="linux" ;;
@@ -55,6 +128,15 @@ esac
 
 KEEP_DASH="${OS}-${ARCH}"          # prebuilds: linux-x64, darwin-arm64
 KEEP_UNDERSCORE="${OS}_${ARCH}"    # koffi: linux_x64, darwin_arm64
+
+# The @lydell package repackages node-pty at the same version.
+(cd "${SRC_DIR}/node-pty-src" && node-gyp rebuild)
+PTY_PREBUILDS="${NODE_MODULES}/@lydell/node-pty-${KEEP_DASH}/prebuilds/${KEEP_DASH}"
+test -f "${PTY_PREBUILDS}/pty.node"
+cp "${SRC_DIR}/node-pty-src/build/Release/pty.node" "${PTY_PREBUILDS}/pty.node"
+if [ "${OS}" = darwin ]; then
+    cp "${SRC_DIR}/node-pty-src/build/Release/spawn-helper" "${PTY_PREBUILDS}/spawn-helper"
+fi
 
 echo "Pruning foreign binaries, keeping: ${KEEP_DASH} / ${KEEP_UNDERSCORE}"
 
@@ -77,10 +159,18 @@ find "${NODE_MODULES}" -type d -name prebuilds | while read -r prebuilds_dir; do
     prune_platform_dirs "${prebuilds_dir}" "${KEEP_DASH}"
 done
 
-# pi-tui ships optional native helpers. On macOS, rattler-build may fail to
-# relink darwin-modifiers.node because the prebuilt binary lacks header padding.
-# OpenClaw/pi-tui falls back when these helpers are absent.
-rm -rf "${NODE_MODULES}/@earendil-works/pi-tui/native/darwin/prebuilds"
+# Replace pi-tui's target-platform prebuild with a locally compiled helper.
+PI_TUI_NATIVE="${NODE_MODULES}/@earendil-works/pi-tui/native"
+if [ "${OS}" = linux ]; then
+    bash "${PI_TUI_NATIVE}/linux/build.sh"
+else
+    mkdir -p "${PI_TUI_NATIVE}/darwin/prebuilds/${KEEP_DASH}"
+    "${CC}" -fobjc-arc -std=c11 -O2 -fvisibility=hidden -bundle \
+        -undefined dynamic_lookup -Wl,-headerpad_max_install_names \
+        -framework AppKit -framework CoreGraphics -framework Foundation \
+        "${PI_TUI_NATIVE}/darwin/src/darwin-platform.m" \
+        -o "${PI_TUI_NATIVE}/darwin/prebuilds/${KEEP_DASH}/darwin-platform.node"
+fi
 
 # conda-forge should use the locally built tree-sitter-bash binding, not npm prebuilds.
 rm -rf "${NODE_MODULES}/tree-sitter-bash/prebuilds"
@@ -96,3 +186,5 @@ fi
 find "${NODE_MODULES}" -mindepth 1 -maxdepth 1 -type d \
     -name "sqlite-vec-*" ! -name "sqlite-vec-${KEEP_DASH}" \
     -exec rm -rf {} +
+
+node "${RECIPE_DIR}/audit-node-binaries.cjs" "${NODE_MODULES}"
