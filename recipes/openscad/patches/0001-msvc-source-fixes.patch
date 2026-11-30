@@ -1,0 +1,185 @@
+MSVC source fixes, taken from https://github.com/openscad/openscad/pull/6871
+
+diff -ru a/src/core/Expression.cc b/src/core/Expression.cc
+--- a/src/core/Expression.cc	2026-11-30 14:32:06.263498826 +0100
++++ b/src/core/Expression.cc	2026-11-30 14:32:07.547528879 +0100
+@@ -546,8 +546,8 @@
+     } else if (type == typeid(FunctionCall)) {
+       const auto *call = static_cast<const FunctionCall *>(expression);
+ 
+-      const Expression *function_body;
+-      const AssignmentList *required_parameters;
++      const Expression *function_body = nullptr;
++      const AssignmentList *required_parameters = nullptr;
+       std::shared_ptr<const Context> defining_context;
+ 
+       auto f = call->evaluate_function_expression(context);
+@@ -563,27 +563,37 @@
+           required_parameters = &callable.function->parameters;
+           defining_context = callable.defining_context;
+         } else {
+-          const FunctionType *function;
+           if (index == 2) {
+-            function = &std::get<Value>(*f).toFunction();
++            const FunctionType pfunction = std::get<Value>(*f).toFunction();
++            function_body = pfunction.getExpr().get();
++            required_parameters = pfunction.getParameters().get();
++            defining_context = pfunction.getContext();
++
+           } else if (index == 3) {
+-            function = &std::get<const Value *>(*f)->toFunction();
+-          } else {
+-            assert(false);
++            const FunctionType pfunction = std::get<const Value *>(*f)->toFunction();
++            function_body = pfunction.getExpr().get();
++            required_parameters = pfunction.getParameters().get();
++            defining_context = pfunction.getContext();
+           }
+-          function_body = function->getExpr().get();
+-          required_parameters = function->getParameters().get();
+-          defining_context = function->getContext();
+         }
+       }
+-      ContextHandle<Context> body_context{Context::create<Context>(defining_context)};
+-      body_context->apply_config_variables(*context);
+-      Arguments arguments{call->arguments, context};
+-      Parameters parameters = Parameters::parse(std::move(arguments), call->location(),
+-                                                *required_parameters, defining_context);
+-      body_context->apply_variables(std::move(parameters).to_context_frame());
+ 
+-      return SimplifiedExpression{function_body, std::move(body_context), call};
++      SimplifiedExpression result;
++
++      if (function_body && required_parameters && defining_context) {
++        ContextHandle<Context> body_context{Context::create<Context>(defining_context)};
++        body_context->apply_config_variables(*context);
++        Arguments arguments{call->arguments, context};
++        Parameters parameters = Parameters::parse(std::move(arguments), call->location(),
++                                                  *required_parameters, defining_context);
++        body_context->apply_variables(std::move(parameters).to_context_frame());
++
++        result = SimplifiedExpression{function_body, std::move(body_context), call};
++      } else {
++        assert(false);
++      }
++
++      return result;
+     } else {
+       return expression->evaluate(context);
+     }
+diff -ru a/src/core/Settings.h b/src/core/Settings.h
+--- a/src/core/Settings.h	2026-11-30 14:32:06.265518462 +0100
++++ b/src/core/Settings.h	2026-11-30 14:32:07.547796300 +0100
+@@ -360,6 +360,8 @@
+   operator bool() const { return type != LocalAppParameterType::invalid; }
+ };
+ 
++std::istream& operator>>(std::istream& stream, LocalAppParameter& param);
++
+ template <typename item_type>
+ class SettingsEntryList : public SettingsEntry<std::vector<item_type>>
+ {
+@@ -383,15 +385,15 @@
+   const std::vector<item_type> decode(const std::string& encoded) const override
+   {
+     std::vector<item_type> items;
+-    std::stringstream ss;
+-    ss << encoded;
+-    while (ss.good()) {
+-      item_type item;
+-      ss >> item;
++    std::stringstream ss(encoded);
++    item_type item{};
++
++    while (ss >> item) {
+       if (item) {
+         items.push_back(item);
+       }
+     }
++
+     return items;
+   }
+   void set(const std::string& encoded) override { setValue(decode(encoded)); }
+Only in b/src/core: Settings.h.orig
+diff -ru a/src/glview/system-gl.h b/src/glview/system-gl.h
+--- a/src/glview/system-gl.h	2026-11-30 14:32:06.297716818 +0100
++++ b/src/glview/system-gl.h	2026-11-30 14:32:07.547921314 +0100
+@@ -4,6 +4,9 @@
+ 
+ #if defined(USE_GLEW) || defined(OPENCSG_GLEW)
+ #include <GL/glew.h>
++#ifdef DIFFERENCE
++#undef DIFFERENCE
++#endif
+ #endif
+ #ifdef USE_GLAD
+ #ifdef _WIN32
+diff -ru a/src/libsvg/path.cc b/src/libsvg/path.cc
+--- a/src/libsvg/path.cc	2026-11-30 14:32:06.320455742 +0100
++++ b/src/libsvg/path.cc	2026-11-30 14:32:07.548004377 +0100
+@@ -129,12 +129,12 @@
+   if (!sweep) {
+     delta -= 360;
+   }
+-
+-  double rmax = std::max(rx, ry);
++  //(std::max) prevent macro max on msvc
++  double rmax = (std::max)(rx, ry);
+   unsigned int fn =
+     fValues->getCircularSegmentCount(rmax, delta)
+       .value_or(3);  // because we are creating a section of an ellipse, not the full ellipse
+-  unsigned int steps = std::max(fn, static_cast<unsigned int>((std::fabs(delta) * 10.0 / 180) + 4));
++  unsigned int steps = (std::max)(fn, static_cast<unsigned int>((std::fabs(delta) * 10.0 / 180) + 4));
+   for (unsigned int a = 0; a <= steps; ++a) {
+     double phi = theta + delta * a / steps;
+ 
+@@ -154,7 +154,7 @@
+   // Prior to https://github.com/openscad/openscad/commit/f5816258db263408a7aa2feec1fafffe77644662
+   // fn was set to a fixed value of 20 where this is now used.
+   // The author decided it should never be smaller than this original value.
+-  int fn = std::max(fValues->pathSegmentCount, 20);
++  int fn = (std::max)(fValues->pathSegmentCount, 20);
+   for (int idx = 1; idx <= fn; ++idx) {
+     const double a = idx * (1.0 / (double)fn);
+     const double xx = x * t(a, 2) + cx1 * 2 * t(a, 1) * a + x2 * a * a;
+@@ -172,7 +172,7 @@
+   // Prior to https://github.com/openscad/openscad/commit/f5816258db263408a7aa2feec1fafffe77644662
+   // fn was set to a fixed value of 20 where this is now used.
+   // The author decided it should never be smaller than this original value.
+-  int fn = std::max(fValues->pathSegmentCount, 20);
++  int fn = (std::max)(fValues->pathSegmentCount, 20);
+   for (int idx = 1; idx <= fn; ++idx) {
+     const double a = idx * (1.0 / (double)fn);
+     const double xx = x * t(a, 3) + cx1 * 3 * t(a, 2) * a + cx2 * 3 * t(a, 1) * a * a + x2 * a * a * a;
+diff -ru a/src/main_wrapper.cc b/src/main_wrapper.cc
+--- a/src/main_wrapper.cc	2026-11-30 14:32:06.321344584 +0100
++++ b/src/main_wrapper.cc	2026-11-30 14:32:07.548118747 +0100
+@@ -26,20 +26,21 @@
+ #include <boost/nowide/convert.hpp>
+ #include <cstddef>
+ #include <string>
+-
++#include <windows.h>
+ // wmain gets arguments as wide character strings, which is the way that Windows likes to provide
+ // non-ASCII arguments.  Convert them to UTF-8 strings and call the traditional main().
+ int wmain(int argc, wchar_t **argv)
+ {
+-  char *argv8[argc + 1];
+-  std::string argvString[argc];
+-
++  char **argv8 = new char *[argc + 1];
++  std::string *argvString = new std::string[argc];
+   for (int i = 0; i < argc; i++) {
+     argvString[i] = boost::nowide::narrow(argv[i]);
+     argv8[i] = argvString[i].data();
+   }
+-  argv8[argc] = NULL;
+-
+-  return (main(argc, argv8));
++  argv8[argc] = nullptr;
++  int result = main(argc, argv8);
++  delete[] argv8;
++  delete[] argvString;
++  return result;
+ }
+ #endif
