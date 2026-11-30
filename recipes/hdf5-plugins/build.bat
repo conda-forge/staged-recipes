@@ -8,7 +8,8 @@ cmake -S "%H5PL_SUBDIR%" -B "build-%H5PL_SUBDIR%" -G Ninja %CMAKE_ARGS% ^
   -DHDF5_PACKAGE_NAME=hdf5 ^
   -DHDF5_NAMESPACE=hdf5:: ^
   -D%H5PL_ID%_PACKAGE_NAME=%H5PL_PACKAGE% ^
-  -DH5%H5PL_ID%_INSTALL_LIB_DIR=lib/hdf5/plugin
+  -DH5%H5PL_ID%_INSTALL_LIB_DIR=lib/hdf5/plugin ^
+  %H5PL_EXTRA_ARGS%
 if errorlevel 1 exit 1
 cmake --build "build-%H5PL_SUBDIR%"
 if errorlevel 1 exit 1
