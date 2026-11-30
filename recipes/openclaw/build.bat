@@ -2,14 +2,14 @@
 setlocal enabledelayedexpansion
 
 @REM ============================================================
-@REM Patch minimumReleaseAge in pnpm-workspace.yaml
+@REM Use the conda-provided pnpm and disable the release age gate.
 @REM ============================================================
-sed -i.bak "s/^minimumReleaseAge: .*/minimumReleaseAge: 0/" pnpm-workspace.yaml
-if %ERRORLEVEL% neq 0 exit /b 1
+set npm_config_manage_package_manager_versions=false
+set npm_config_package_manager_strict_version=false
+set npm_config_minimum_release_age=0
 
 @REM ============================================================
-@REM License report for production dependencies. pnpm's license scanner
-@REM expects the isolated node_modules layout even though OpenClaw builds hoisted.
+@REM License report for production dependencies.
 @REM ============================================================
 call pnpm install --prod --frozen-lockfile --config.node-linker=isolated
 if %ERRORLEVEL% neq 0 exit /b 1
@@ -29,10 +29,7 @@ if %ERRORLEVEL% neq 0 exit /b 1
 call pnpm build
 if %ERRORLEVEL% neq 0 exit /b 1
 
-call pnpm ui:build
-if %ERRORLEVEL% neq 0 exit /b 1
-
-call pnpm pack --config.ignore-scripts=true
+node scripts/package-openclaw-for-docker.mjs --skip-build --output-dir "%SRC_DIR%\.artifacts\conda-package"
 if %ERRORLEVEL% neq 0 exit /b 1
 
 @REM ============================================================
@@ -51,7 +48,7 @@ call npm install -ddd ^
     --global ^
     --prefix "%PREFIX%" ^
     --build-from-source ^
-    "%PKG_NAME%-%PKG_VERSION%.tgz"
+    "%SRC_DIR%\.artifacts\conda-package\%PKG_NAME%-%PKG_VERSION%.tgz"
 if %ERRORLEVEL% neq 0 exit /b 1
 
 @REM ============================================================

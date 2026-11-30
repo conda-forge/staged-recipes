@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -exo pipefail
 
-sed -i.bak 's/^minimumReleaseAge: .*/minimumReleaseAge: 0/' pnpm-workspace.yaml
+export npm_config_manage_package_manager_versions=false
+export npm_config_package_manager_strict_version=false
+export npm_config_minimum_release_age=0
 
-# Create license report for production dependencies. pnpm's license scanner
-# expects the isolated node_modules layout even though OpenClaw builds hoisted.
+# Create a license report for production dependencies.
 pnpm install --prod --frozen-lockfile --config.node-linker=isolated
 pnpm-licenses generate-disclaimer --prod --output-file=third-party-licenses.txt
 rm -rf node_modules
@@ -12,8 +13,7 @@ rm -rf node_modules
 # Build and pack the package
 pnpm install --frozen-lockfile
 pnpm build
-pnpm ui:build
-pnpm pack --config.ignore-scripts=true
+node scripts/package-openclaw-for-docker.mjs --skip-build --output-dir "${SRC_DIR}/.artifacts/conda-package"
 
 # Build native Node addons from source where supported.
 export npm_config_build_from_source=true
@@ -30,7 +30,7 @@ npm install -ddd \
     --global \
     --prefix "${PREFIX}" \
     --build-from-source \
-    "${PKG_NAME}-${PKG_VERSION}.tgz"
+    "${SRC_DIR}/.artifacts/conda-package/${PKG_NAME}-${PKG_VERSION}.tgz"
 
 # === Remove non-target platform binaries ===
 NODE_MODULES="${PREFIX}/lib/node_modules/openclaw/node_modules"
