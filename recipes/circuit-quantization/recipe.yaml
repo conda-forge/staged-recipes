@@ -1,0 +1,84 @@
+schema_version: 1
+
+context:
+  version: "0.1.0"
+  python_min: "3.11"
+
+recipe:
+  name: circuit-quantization-split
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/c/circuit-quantization/circuit_quantization-${{ version }}.tar.gz
+  sha256: 2b1bc5de96b1843733edc269eb745575d9ee5d2c6d94367eccac0cba86e6aa03
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: circuit-quantization-base
+    build:
+      noarch: python
+      script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+    requirements:
+      host:
+        - python ${{ python_min }}.*
+        - pip
+        - setuptools >=69
+      run:
+        - python >=${{ python_min }}
+        - networkx >=3.4
+        - sympy >=1.13
+        - numpy >=1.26
+        - scipy >=1.10
+    tests:
+      - python:
+          imports:
+            - circuit_quantization
+          pip_check: true
+          python_version: ${{ python_min }}.*
+
+  # Singular is on conda-forge for Linux and macOS only.
+  - package:
+      name: circuit-quantization
+    build:
+      noarch: python
+    requirements:
+      run:
+        - __unix
+        - python >=${{ python_min }}
+        - ${{ pin_subpackage("circuit-quantization-base", exact=True) }}
+        - singular
+        - z3-solver 4.15.*
+        - func_timeout >=4.3
+        - schemdraw >=0.19
+        - matplotlib-base >=3.8
+        - scqubits >=4.2
+    tests:
+      - python:
+          imports:
+            - circuit_quantization
+            - circuit_quantization.optimize
+            - schemdraw
+            - scqubits
+          # scqubits' PyPI metadata caps scipy on macOS, which conda-forge's scqubits does not enforce.
+          pip_check: false
+          python_version: ${{ python_min }}.*
+      - script:
+          - Singular --version
+
+about:
+  homepage: https://github.com/eliweissler/circuit-quantization
+  repository: https://github.com/eliweissler/circuit-quantization
+  documentation: https://circuit-quantization.readthedocs.io
+  summary: Symbolic quantization of superconducting circuits
+  description: |
+    circuit-quantization builds symbolic Hamiltonians for lumped superconducting circuits
+    from capacitors, Josephson junctions, inductors, voltage sources, and loop fluxes.
+  license: GPL-3.0-only
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - eliweissler
