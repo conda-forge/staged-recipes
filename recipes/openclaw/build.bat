@@ -197,7 +197,7 @@ if %ERRORLEVEL% neq 0 exit /b 1
 
 @REM Replace the target pi-tui prebuild with a locally compiled helper.
 set PI_TUI_NATIVE=%NODE_MODULES%\@earendil-works\pi-tui\native\win32
-cl /nologo /TC /std:c11 /O2 /LD /Fo"%SRC_DIR%\pi-tui.obj" /Fe"%PI_TUI_NATIVE%\prebuilds\%KEEP_DASH%\win32-platform.node" "%PI_TUI_NATIVE%\src\win32-platform.c" /link /NOENTRY /NODEFAULTLIB kernel32.lib user32.lib
+cl /nologo /TC /std:c11 /O2 /LD /Fo"%SRC_DIR%\pi-tui.obj" /Fe"%PI_TUI_NATIVE%\prebuilds\%KEEP_DASH%\win32-platform.node" "%PI_TUI_NATIVE%\src\win32-platform.c" /link kernel32.lib user32.lib
 if %ERRORLEVEL% neq 0 exit /b 1
 
 @REM conda-forge should use the locally built tree-sitter-bash binding, not npm prebuilds.

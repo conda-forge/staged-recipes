@@ -162,7 +162,15 @@ done
 # Replace pi-tui's target-platform prebuild with a locally compiled helper.
 PI_TUI_NATIVE="${NODE_MODULES}/@earendil-works/pi-tui/native"
 if [ "${OS}" = linux ]; then
-    bash "${PI_TUI_NATIVE}/linux/build.sh"
+    # Upstream's script omits the conda host prefix from the include/library paths.
+    mkdir -p "${PI_TUI_NATIVE}/linux/prebuilds/${KEEP_DASH}"
+    "${CC}" -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
+        -Os -flto -fPIC -pthread -fvisibility=hidden -fno-stack-protector \
+        -shared -nostdlib -I"${PREFIX}/include" -L"${PREFIX}/lib" \
+        -Wl,--unresolved-symbols=ignore-all -Wl,--no-as-needed -Wl,-O2 \
+        -Wl,--gc-sections -Wl,-z,nodelete -Wl,-s \
+        "${PI_TUI_NATIVE}/linux/src/linux-platform-x11.c" -lxcb \
+        -o "${PI_TUI_NATIVE}/linux/prebuilds/${KEEP_DASH}/linux-platform-x11.node"
 else
     mkdir -p "${PI_TUI_NATIVE}/darwin/prebuilds/${KEEP_DASH}"
     "${CC}" -fobjc-arc -std=c11 -O2 -fvisibility=hidden -bundle \
