@@ -72,6 +72,10 @@ def test_blosc2(path):
     lossless(path, 32026, [(0, 0, 0, 0, 5, 1, 1), (0, 0, 0, 0, 5, 2, 5)], INTEGERS)
 
 
+def test_blosc(path):
+    lossless(path, 32001, [(0, 0, 0, 0, 5, 1, 0), (0, 0, 0, 0, 5, 1, 1)], INTEGERS)
+
+
 def test_lz4(path):
     lossless(path, 32004, [(0,), (1 << 14,)], INTEGERS)
 
