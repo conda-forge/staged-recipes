@@ -16,6 +16,12 @@ pnpm build
 node scripts/package-openclaw-for-docker.mjs --skip-build --output-dir "${SRC_DIR}/.artifacts/conda-package"
 
 # Build native Node addons from source where supported.
+(
+    cd "${SRC_DIR}/esbuild-src"
+    node scripts/esbuild.js --update-version-go
+    go mod edit -replace golang.org/x/sys=./go-sys
+    GOPROXY=off CGO_ENABLED=0 go build -trimpath -o "${SRC_DIR}/esbuild-local" ./cmd/esbuild
+)
 export npm_config_build_from_source=true
 export npm_config_node_gyp="${BUILD_PREFIX}/bin/node-gyp"
 # conda-forge's Node 26 currently reports an alpha-suffixed process version.
@@ -23,7 +29,7 @@ export npm_config_node_gyp="${BUILD_PREFIX}/bin/node-gyp"
 export npm_config_target="$("${PREFIX}/bin/node" -p 'process.versions.node.split("-")[0]')"
 export npm_config_nodedir="${PREFIX}"
 export NODE_PATH="${BUILD_PREFIX}/lib/node_modules:${NODE_PATH:-}"
-export ESBUILD_BINARY_PATH="${BUILD_PREFIX}/bin/esbuild"
+export ESBUILD_BINARY_PATH="${SRC_DIR}/esbuild-local"
 export PYTHON="${BUILD_PREFIX}/bin/python"
 
 npm install -ddd \
