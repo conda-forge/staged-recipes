@@ -13,7 +13,7 @@ from mcp import Client  # noqa: E402
 
 from gridpin_mcp import server  # noqa: E402
 
-EXPECTED = {"list_countries", "download_sheet", "geocode", "reverse", "batch"}
+EXPECTED = {"list_countries", "download_sheet", "geocode", "reverse", "batch", "extract_addresses"}
 
 
 async def main():
