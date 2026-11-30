@@ -17,6 +17,9 @@ source:
     # The interpreter's run_parallel deadlocks (rendezvous timeout) when there
     # are fewer hardware threads than simulated processes.
     - patches/0002-size-run-parallel-thread-pool-to-process-count.patch
+    # Adds STABLEHLO_LINK_MLIR_DYLIB to link libMLIR.so instead of the static
+    # MLIR libraries.
+    - patches/0003-link-mlir-dylib.patch
 
 build:
   number: 0
@@ -42,12 +45,20 @@ requirements:
     # v1.20.0 is known to build against the LLVM 23.1 release.
     - mlir 23.1.*
     - llvmdev 23.1.*
-    # The tools link libLLVM.so dynamically; llvmdev has no run_exports.
+    # The tools link libLLVM.so and libMLIR.so dynamically; llvmdev and mlir
+    # have no run_exports.
     - libllvm23
+    - libmlir23
     - zlib
     - zstd
+  ignore_run_exports:
+    by_name:
+      # Only needed for LLVMConfig.cmake. libLLVM.so carries the runtime deps.
+      - libzlib
+      - zstd
   run_constraints:
-    # The static libraries and headers must be used with the same MLIR.
+    # The static libraries and headers must be used with the same MLIR,
+    # linked through libMLIR.so.
     - ${{ pin_compatible('mlir', upper_bound='x.x') }}
 
 tests:
@@ -94,7 +105,8 @@ about:
     learning models. It is a portability layer between ML frameworks and ML
     compilers. This package provides the stablehlo-opt, stablehlo-translate
     and stablehlo-lsp-server tools, plus the static libraries and headers for
-    the StableHLO, CHLO and VHLO MLIR dialects.
+    the StableHLO, CHLO and VHLO MLIR dialects. The static libraries expect
+    to be linked against libMLIR.so rather than the static MLIR libraries.
 
 extra:
   recipe-maintainers:

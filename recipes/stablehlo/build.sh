@@ -26,6 +26,7 @@ cmake -S "${SRC_DIR}" -B build -G Ninja ${CMAKE_ARGS} \
   -DMLIR_DIR="${PREFIX}/lib/cmake/mlir" \
   -DLLVM_DIR="${PREFIX}/lib/cmake/llvm" \
   -DLLVM_ENABLE_ASSERTIONS=OFF \
+  -DSTABLEHLO_LINK_MLIR_DYLIB=ON \
   -DSTABLEHLO_ENABLE_BINDINGS_PYTHON=OFF
 
 cmake --build build
