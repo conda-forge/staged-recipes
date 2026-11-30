@@ -1,0 +1,130 @@
+diff --git a/pack/electron/electron-main.js b/pack/electron/electron-main.js
+index 3e6f5fa..24d9d75 100644
+--- a/pack/electron/electron-main.js
++++ b/pack/electron/electron-main.js
+@@ -50,8 +50,6 @@ function createWindow() {
+     autoHideMenuBar: true,
+     webPreferences: {
+       nodeIntegration: true,
+-      // add this to keep 'remote' module avaiable. Tips: it will be removed in electron 14
+-      enableRemoteModule: true,
+       contextIsolation: false,
+     },
+   });
+@@ -160,6 +158,13 @@ nativeTheme.on('updated', () => {
+ 
+ ipcMain.handle('getTempPath', (event, arg) => app.getPath('temp'));
+ 
++// replacement for remote.dialog.showOpenDialog, the remote module was removed
++// in electron 14
++ipcMain.handle('showOpenDialog', (event, options) => {
++  const win = BrowserWindow.fromWebContents(event.sender);
++  return win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options);
++});
++
+ // for mac copy paset shortcut
+ if (process.platform === 'darwin') {
+   const template = [
+diff --git a/src/components/ConnectionMenu.vue b/src/components/ConnectionMenu.vue
+index 6a05959..4d78c02 100644
+--- a/src/components/ConnectionMenu.vue
++++ b/src/components/ConnectionMenu.vue
+@@ -88,7 +88,7 @@
+ 
+ <script type="text/javascript">
+ import storage from '@/storage.js';
+-import { remote } from 'electron';
++import { ipcRenderer } from 'electron';
+ import NewConnectionDialog from '@/components/NewConnectionDialog';
+ import splitargs from '@qii404/redis-splitargs';
+ 
+@@ -240,7 +240,7 @@ export default {
+       this.$bus.$emit('slowLog', this.client, this.config.connectionName);
+     },
+     importKeys() {
+-      remote.dialog.showOpenDialog(remote.getCurrentWindow(), {
++      ipcRenderer.invoke('showOpenDialog', {
+         properties: ['openFile'],
+       }).then((reply) => {
+         if (reply.canceled) {
+@@ -305,7 +305,7 @@ export default {
+       });
+     },
+     execFileCMDS() {
+-      remote.dialog.showOpenDialog(remote.getCurrentWindow(), {
++      ipcRenderer.invoke('showOpenDialog', {
+         properties: ['openFile'],
+       }).then((reply) => {
+         if (reply.canceled) {
+diff --git a/src/components/FileInput.vue b/src/components/FileInput.vue
+index 68441d2..b0bd296 100644
+--- a/src/components/FileInput.vue
++++ b/src/components/FileInput.vue
+@@ -12,7 +12,7 @@
+ </template>
+ 
+ <script type="text/javascript">
+-import { remote } from 'electron';
++import { ipcRenderer } from 'electron';
+ 
+ export default {
+   props: {
+@@ -30,7 +30,7 @@ export default {
+       e.target.blur();
+     },
+     showFileSelector() {
+-      remote.dialog.showOpenDialog(remote.getCurrentWindow(), {
++      ipcRenderer.invoke('showOpenDialog', {
+         securityScopedBookmarks: true,
+         properties: ['openFile', 'showHiddenFiles'],
+       }).then((reply) => {
+diff --git a/src/components/viewers/ViewerProtobuf.vue b/src/components/viewers/ViewerProtobuf.vue
+index c7194db..c37c566 100644
+--- a/src/components/viewers/ViewerProtobuf.vue
++++ b/src/components/viewers/ViewerProtobuf.vue
+@@ -24,7 +24,7 @@ import JsonEditor from '@/components/JsonEditor';
+ import { getData } from 'rawproto';
+ // import * as protobuf from 'protobufjs';
+ const protobuf = require('protobufjs/minimal');
+-const { dialog } = require('electron').remote;
++const { ipcRenderer } = require('electron');
+ 
+ export default {
+   data() {
+@@ -63,7 +63,7 @@ export default {
+       }
+     },
+     selectProto() {
+-      dialog.showOpenDialog({
++      ipcRenderer.invoke('showOpenDialog', {
+         properties: ['openFile', 'multiSelections'],
+         filters: [
+           {
+diff --git a/src/redisClient.js b/src/redisClient.js
+index 03b5bd1..40c0544 100644
+--- a/src/redisClient.js
++++ b/src/redisClient.js
+@@ -1,7 +1,6 @@
+ import Redis from 'ioredis';
+ import { createTunnel } from 'tunnel-ssh';
+ import vue from '@/main.js';
+-import { remote } from 'electron';
+ import { writeCMD } from '@/commands.js';
+ 
+ const fs = require('fs');
+@@ -357,13 +356,9 @@ export default {
+     }
+ 
+     try {
+-      // mac app store version, read through bookmark
+-      if (bookmark) {
+-        const bookmarkClose = remote.app.startAccessingSecurityScopedResource(bookmark);
+-      }
+-
++      // security scoped bookmarks are only used by the mac app store build,
++      // which needs the electron `remote` module removed in electron 14
+       const content = fs.readFileSync(file);
+-      (typeof bookmarkClose === 'function') && bookmarkClose();
+ 
+       return content;
+     } catch (e) {
