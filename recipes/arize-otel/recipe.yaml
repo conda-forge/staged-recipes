@@ -6,8 +6,11 @@ package:
   version: ${{ version }}
 
 source:
-  url: https://files.pythonhosted.org/packages/source/a/arize-otel/arize_otel-${{ version }}.tar.gz
-  sha256: 1d609d35b21a2538307fe293a8193d876159d8f669cb76befee98f543db53875
+  - url: https://files.pythonhosted.org/packages/source/a/arize-otel/arize_otel-${{ version }}.tar.gz
+    sha256: 1d609d35b21a2538307fe293a8193d876159d8f669cb76befee98f543db53875
+  - url: https://github.com/Arize-ai/arize-otel-python/archive/refs/tags/v${{ version }}.tar.gz
+    sha256: 5a905003f18f58909ab4f27970f86624d0e8cbb3e3c44ef7eb4e38eba330694b
+    target_directory: upstream_tests
 
 build:
   noarch: python
@@ -36,6 +39,20 @@ tests:
       python_version:
         - ${{ python_min }}.*
         - "*"
+  - script:
+      # deselected tests poke at exporter._headers, removed in newer opentelemetry-exporter-otlp-proto-http
+      - |
+        pytest -v upstream_tests/tests \
+          --deselect "upstream_tests/tests/test_otel.py::test_http_exporter_includes_sdk_metadata_headers" \
+          --deselect "upstream_tests/tests/test_configuration.py::test_configuration_rotates_after_import[False-HTTPSpanExporter]" \
+          --deselect "upstream_tests/tests/test_configuration.py::test_configuration_rotates_after_import[True-HTTPSpanExporter]" \
+          --deselect "upstream_tests/tests/test_configuration.py::test_explicit_configuration_overrides_environment[HTTPSpanExporter]"
+    requirements:
+      run:
+        - pytest >=7.4,<9
+    files:
+      source:
+        - upstream_tests/tests/
 
 about:
   homepage: https://arize.com
