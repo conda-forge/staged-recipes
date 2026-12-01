@@ -1,6 +1,3 @@
-# v1 recipe for conda-forge staged-recipes / kernelforge-cuda-feedstock.
-# Copy this directory into staged-recipes/recipes/kernelforge-cuda/
-#
 # Builds the CUDA companion from the kernelforge sdist (no separate PyPI sdist)
 # via packaging/kernelforge-cuda, matching the PyPI companion layout.
 #
@@ -28,17 +25,13 @@ source:
 build:
   number: ${{ build_number }}
   string: ${{ build_string_prefix }}_py${{ python | version_to_buildstring }}_h${{ hash }}_${{ build_number }}
-  # Linux + CUDA only; CPython range matches PyPI companion wheels.
-  # Skip non-CUDA variants (flash-attn style). Do not hardcode 12.9/13.4 here —
-  # pinning/migrator supplies those. Azure staged-recipes still injects a 13.0
-  # label that is not in pinning; skip that orphan so 13.4 can build later.
+  # Linux + CUDA only; kernelforge requires CPython >=3.11. The CUDA versions
+  # come from conda-forge-pinning, so none are hardcoded here.
   skip:
     - win
     - osx
     - cuda_compiler_version == "None"
-    - cuda_compiler_version == "13.0"
     - match(python, "<3.11")
-    - match(python, ">=3.16")
   script:
     file: build
     env:
@@ -106,10 +99,22 @@ requirements:
         - libcusolver-dev
         - libcusparse-dev
         - libnvjitlink-dev
+  # The CUDA modules link only torch, cudart, cublas and cusolver. The packages below
+  # are needed to configure the build (torch's CMake config, KfBlas, OpenMP) but would
+  # otherwise add unused runtime dependencies through their run_exports.
+  ignore_run_exports:
+    by_name:
+      - libblas
+      - libcblas
+      - liblapack
+      - _openmp_mutex
+      - libcusparse
+      - libnvjitlink
+      - cuda-nvrtc
+      - cuda-nvtx
   run:
     - python
     - numpy >=2
-    - libgomp
     # CPU package must be present so cuda_*.so land in kernelforge/_ext/.
     - kernelforge ==${{ version }}
     - pytorch * [build=${{ torch_proc_type }}*]
