@@ -1,0 +1,94 @@
+schema_version: 1
+
+context:
+  name: vllm-metal
+  version: "0.34.0"
+  mlx_version: "0.32.4"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  url: https://github.com/vllm-project/vllm-metal/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: dbe4a17026cb0a2d7900c5f6cbd16eec1ff47f130e4fe1a00c163501f0133a2e
+  patches:
+    - patches/0001-unpin-git-dependencies.patch
+
+build:
+  number: 0
+  skip:
+    - not (osx and arm64)
+    - match(python, "<3.12") or match(python, ">=3.14")
+  script: build.sh
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake >=3.25
+    - ninja
+  host:
+    - python
+    - pip
+    - setuptools >=77
+    - wheel
+    - mlx ==${{ mlx_version }}
+    - nanobind ==3.1.0
+    - pytorch
+  run:
+    - python
+    # _paged_ops links MLX private headers and checks exact MLX version at runtime.
+    - mlx ==${{ mlx_version }}
+    # _mps_ops checks exact PyTorch version at runtime.
+    - ${{ pin_compatible('pytorch', upper_bound='x.x.x') }}
+    - mlx-lm >=0.32.0
+    - mlx-vlm >=0.6.17
+    - llguidance >=1.7.0,<1.8.0
+    - transformers >=5.16.1,<5.23.0
+    - accelerate >=0.26.0
+    - safetensors >=0.4.0
+    - gguf >=0.18.0
+    - librosa >=0.10.2
+    - numba >=0.59.0
+    - huggingface_hub >=2.0.0
+    - numpy >=1.24.0
+    - psutil >=5.9.0
+    - fastapi >=0.133.0,<0.137
+    - starlette >=1.0.1
+
+tests:
+  - python:
+      imports:
+        - vllm_metal
+        - vllm_metal.metal
+      pip_check: true
+  - script:
+      - |
+        VLLM_METAL_BUILD_FROM_SOURCE=0 python -c "
+        from vllm_metal.metal import get_ops
+        from vllm_metal.pytorch_backend.mps_ops import _load_mps_module
+        ops = get_ops()
+        mps = _load_mps_module()
+        print('Loaded _paged_ops:', ops.__file__)
+        print('Loaded _mps_ops:', mps.__file__)
+        print('Capabilities:', ops.paged_attention_capabilities())
+        print('GPU cores:', mps.gpu_core_count(), 'NAX:', mps.nax_supported())
+        "
+
+about:
+  homepage: https://github.com/vllm-project/vllm-metal
+  summary: vLLM hardware plugin for Apple Silicon using MLX and Metal
+  description: |
+    vLLM Metal is a hardware plugin that enables vLLM to run on Apple Silicon
+    Macs using MLX as the primary compute backend, unifying MLX and PyTorch
+    under a single lowering path with precompiled Metal kernels.
+  license: Apache-2.0
+  license_file: LICENSE
+  repository: https://github.com/vllm-project/vllm-metal
+  documentation: https://docs.vllm.ai/projects/vllm-metal/
+
+extra:
+  recipe-maintainers:
+    - flferretti
