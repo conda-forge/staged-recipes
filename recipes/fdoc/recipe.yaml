@@ -1,0 +1,86 @@
+schema_version: 1
+
+context:
+  name: fdoc
+  version: "0.1.2"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+# fpm fetches the dependencies (fdot, fformat, fregex, json-fortran, toml-f) during the build, at
+# the tags in fpm.toml, as cargo does for Rust packages; their licenses are included below
+source:
+  url: https://github.com/jacobwilliams/fdoc/archive/refs/tags/${{ version }}.tar.gz
+  sha256: 7414fc6605da272b8ac81d6b208713a1ae2fc224ac714e6225471f9eb022d99e
+
+build:
+  number: 0
+  script: build.py
+
+requirements:
+  build:
+    # gfortran: on Windows the MinGW one, as the fpm feedstock uses (the default Fortran compiler
+    # there is not gfortran)
+    - if: win
+      then:
+        - ${{ compiler('m2w64_fortran') }}
+        - ${{ stdlib('m2w64_c') }}
+      else:
+        - ${{ compiler('fortran') }}
+        - ${{ stdlib('c') }}
+    # llvm-ar: the archiver on macOS (see build.py)
+    - if: osx
+      then: llvm-tools
+    - fpm >=0.13.0,<0.14
+    - git
+    - python >=3.9
+
+tests:
+  - files:
+      recipe:
+        - test/
+    script:
+      # the executable reports the version of the package
+      - if: unix
+        then: test "$(fdoc --version)" = "fdoc version ${{ version }}"
+        else: fdoc --version | findstr /x /c:"fdoc version ${{ version }}"
+      - fdoc --help
+      # a small project, with the graphs, which use OpenMP threads
+      - cd test
+      - fdoc --quiet --graph
+      - if: unix
+        then:
+          - test -f doc/index.html
+          - test -f doc/module/greeting.html
+          - test -f doc/proc/greet.html
+        else:
+          - if not exist doc\index.html exit 1
+          - if not exist doc\module\greeting.html exit 1
+          - if not exist doc\proc\greet.html exit 1
+
+about:
+  homepage: https://github.com/jacobwilliams/fdoc
+  repository: https://github.com/jacobwilliams/fdoc
+  documentation: https://jacobwilliams.github.io/fdoc/
+  # fdoc is MIT; the dependencies compiled into the executable are EPL-2.0 (fdot), BSD-3-Clause
+  # (json-fortran), MIT (fformat, fregex) and MIT OR Apache-2.0 (toml-f)
+  license: MIT AND EPL-2.0 AND BSD-3-Clause AND (MIT OR Apache-2.0)
+  license_file:
+    - LICENSE
+    - build/dependencies/fdot/LICENSE
+    - build/dependencies/fformat/LICENSE
+    - build/dependencies/fregex/LICENSE
+    - build/dependencies/json-fortran/LICENSE
+    - build/dependencies/toml-f/LICENSE-MIT
+    - build/dependencies/toml-f/LICENSE-Apache
+  summary: Fortran documenter, written in Fortran
+  description: |
+    fdoc generates HTML documentation for programs and libraries written in modern Fortran. It
+    reads the same project files and doc comments as FORD, and is a fast replacement for it:
+    pages for every module, procedure, type and file, with graphs of calls, uses and
+    inheritance, source listings and a search index.
+
+extra:
+  recipe-maintainers:
+    - jacobwilliams
