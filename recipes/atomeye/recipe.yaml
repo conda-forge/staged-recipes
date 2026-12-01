@@ -11,13 +11,10 @@ source:
 
 build:
   number: 0
-  # Windows needs a MinGW build of the viewer and has no extension module
-  # yet; to be added in the feedstock.
-  skip:
-    - win
   script:
     # Xlib on Linux, as in the wheels on PyPI; native windows through SDL3
-    # on macOS. GSL (GPL) and LAPACK are optional and not needed by the viewer.
+    # on macOS and Windows. GSL (GPL) and LAPACK are optional and not
+    # needed by the viewer.
     - if: linux
       then: >-
         ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
@@ -34,14 +31,33 @@ build:
         -Csetup-args=-Dextxyz=enabled
         -Csetup-args=-Dgsl=disabled
         -Csetup-args=-Dlapack=disabled
+    # Windows: the viewer is C99 with GNU extensions and POSIX threads, so
+    # it is built with MinGW-w64, as upstream does for its wheel. That
+    # cannot make an extension module for this Python, so the package has
+    # the viewer program, run from Python as a separate process, and not
+    # the in-process module.
+    - if: win
+      then: >-
+        ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+        -Csetup-args=-Dwindow_system=sdl3
+        -Csetup-args=-Dline_editor=none
+        -Csetup-args=-Dextxyz=enabled
+        -Csetup-args=-Dgsl=disabled
+        -Csetup-args=-Dlapack=disabled
+        -Csetup-args=-Dpython_extension=false
   python:
     entry_points:
       - atomeye = atomeye:main
 
 requirements:
   build:
-    - ${{ compiler('c') }}
-    - ${{ stdlib('c') }}
+    - if: win
+      then:
+        - ${{ compiler('m2w64_c') }}
+        - ${{ stdlib('m2w64_c') }}
+      else:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
     - pkgconf
     - ninja
     - if: build_platform != target_platform
@@ -62,14 +78,16 @@ requirements:
     - libjpeg-turbo
     - zlib
     - pcre2
-    - libedit
+    - if: unix
+      then:
+        - libedit
     - if: linux
       then:
         - xorg-xorgproto
         - xorg-libx11
         - xorg-libxext
         - xorg-libxpm
-    - if: osx
+    - if: osx or win
       then:
         - sdl3
   run:
@@ -85,13 +103,23 @@ tests:
         - atomeye
       pip_check: true
   - script:
-      # the viewer itself, rendering offscreen: no display is needed
-      - printf '2\nLattice="5 0 0 0 5 0 0 0 5" Properties=species:S:1:pos:R:3\nSi 0 0 0\nSi 1.3 1.3 1.3\n' > test.xyz
-      - printf 'resize 200 200\ncapture_png test.png\nquit\n' > test.script
-      - atomeye -nowindow -f=test.script test.xyz < /dev/null
-      - test -s test.png
-      # the Python module finds the viewer it runs for the ASE plugin
-      - python -c "import atomeye, os; assert os.access(atomeye.find_binary(), os.X_OK)"
+      interpreter: python
+      content: |
+        import os, subprocess, atomeye
+        # the viewer itself, rendering offscreen: no display is needed
+        with open("test.xyz", "w", newline="\n") as f:
+            f.write('2\nLattice="5 0 0 0 5 0 0 0 5" Properties=species:S:1:pos:R:3\n'
+                    'Si 0 0 0\nSi 1.3 1.3 1.3\n')
+        with open("test.script", "w", newline="\n") as f:
+            f.write("resize 200 200\ncapture_png test.png\nquit\n")
+        subprocess.run(["atomeye", "-nowindow", "-f=test.script", "test.xyz"],
+                       stdin=subprocess.DEVNULL, check=True)
+        assert os.path.getsize("test.png") > 0
+        # the Python module finds the viewer it runs for the ASE plugin
+        assert os.access(atomeye.find_binary(), os.X_OK)
+    requirements:
+      run:
+        - python
 
 about:
   homepage: https://github.com/jameskermode/AtomEye
