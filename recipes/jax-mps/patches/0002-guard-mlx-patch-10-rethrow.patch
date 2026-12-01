@@ -1,0 +1,52 @@
+--- a/src/pjrt_plugin/mlx_executable.cc
++++ b/src/pjrt_plugin/mlx_executable.cc
+@@ -968,7 +968,6 @@
+                     // producing task died — i.e. never-written buffers. Also
+                     // consumes the parked exception so it cannot poison the
+                     // eager fallback run.
+-                    mlx::core::scheduler::rethrow_pending_exception();
+                     compile_succeeded_ = true;
+                     outputs = std::move(test_outputs);
+                     MPS_LOG_INFO("MLX compile() succeeded - using compiled execution path\n");
+@@ -1039,7 +1038,6 @@
+             // Execute "succeeds" with garbage. Async note: work still in
+             // flight after async_eval surfaces later parked exceptions at the
+             // buffer/event wait, which goes through array::wait().
+-            mlx::core::scheduler::rethrow_pending_exception();
+         } catch (const std::exception& e) {
+             MPS_LOG_ERROR("MLX evaluation failed: %s\n", e.what());
+             result.error_message = std::string("eval: ") + e.what();
+--- a/src/pjrt_plugin/ops/control_flow.cc
++++ b/src/pjrt_plugin/ops/control_flow.cc
+@@ -498,7 +498,6 @@
+                     // Surface exceptions parked by stream worker threads (MLX
+                     // patch 10): a failed body kernel otherwise feeds garbage
+                     // into subsequent iterations while the error stays hidden.
+-                    mlx::core::scheduler::rethrow_pending_exception();
+                 }
+             }
+         } else {
+@@ -525,7 +524,6 @@
+                 // Surface parked stream-thread exceptions before reading the
+                 // cond scalar: a failed body kernel would otherwise yield a
+                 // garbage condition and can spin the loop indefinitely.
+-                mlx::core::scheduler::rethrow_pending_exception();
+ 
+                 // Update loop vars from combined[1..nLoopVars]
+                 for (size_t j = 0; j < nLoopVars_; ++j)
+@@ -540,7 +538,6 @@
+         std::vector<mlx::core::array> finalVars(current.begin(),
+                                                 current.begin() + static_cast<Diff>(nLoopVars_));
+         mlx::core::eval(finalVars);
+-        mlx::core::scheduler::rethrow_pending_exception();
+ 
+         for (size_t i = 0; i < nLoopVars_; ++i)
+             outputs[i].copy_shared_buffer(current[i]);
+@@ -685,7 +682,6 @@
+         mlx::core::eval(branchResults);
+         // Surface parked stream-thread exceptions (MLX patch 10) instead of
+         // copying never-written buffers into the case outputs.
+-        mlx::core::scheduler::rethrow_pending_exception();
+ 
+         for (size_t i = 0; i < nOutputs_; ++i)
+             outputs[i].copy_shared_buffer(branchResults[i]);
