@@ -1,0 +1,66 @@
+context:
+  version: "5.1.0"
+
+package:
+  name: bshoshany-thread-pool
+  version: ${{ version }}
+
+source:
+  url: https://github.com/bshoshany/thread-pool/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 54378fb9cbeaee72996d3f8761469c43bb7dd2d4b07faec6d29a68277bd91a51
+
+build:
+  number: 0
+  script:
+    - if: unix
+      then:
+        - mkdir -p "$PREFIX/include" "$PREFIX/share/bshoshany-thread-pool/modules"
+        - cp include/BS_thread_pool.hpp "$PREFIX/include/"
+        - cp modules/BS.thread_pool.cppm "$PREFIX/share/bshoshany-thread-pool/modules/"
+    - if: win
+      then:
+        - if not exist "%LIBRARY_INC%" mkdir "%LIBRARY_INC%"
+        - copy include\BS_thread_pool.hpp "%LIBRARY_INC%"
+        - mkdir "%LIBRARY_PREFIX%\share\bshoshany-thread-pool\modules"
+        - copy modules\BS.thread_pool.cppm "%LIBRARY_PREFIX%\share\bshoshany-thread-pool\modules"
+
+tests:
+  - package_contents:
+      include:
+        - BS_thread_pool.hpp
+      files:
+        - ${{ "Library/" if win }}share/bshoshany-thread-pool/modules/BS.thread_pool.cppm
+  - script:
+      - if: linux
+        then: export CXX=g++
+      - if: osx
+        then:
+          - export CXX=clang++
+          - export SDKROOT="$(xcrun --show-sdk-path)"
+      - if: unix
+        then:
+          - $CXX -std=c++17 -pthread -I"$PREFIX/include" thread_pool_test.cpp -o thread_pool_test
+          - ./thread_pool_test
+      - if: win
+        then:
+          - cl /nologo /std:c++17 /EHsc /permissive- /I"%PREFIX%\Library\include" thread_pool_test.cpp
+          - .\thread_pool_test.exe
+    requirements:
+      run:
+        - cxx-compiler
+    files:
+      recipe:
+        - thread_pool_test.cpp
+
+about:
+  homepage: https://github.com/bshoshany/thread-pool
+  summary: A fast, lightweight, modern, and easy-to-use C++17 / C++20 / C++23 thread pool library
+  description: |
+    BS::thread_pool is a header-only C++ thread pool library, built with maximum performance in mind. It consists of a single header file, with no dependencies other than the C++ standard library. The library fully supports C++17, C++20, and C++23, can be imported as a C++20 module, and can import the C++23 standard library as a module. Tasks can be submitted to the pool with or without futures, optionally with a priority for each task, and loops can be automatically parallelized. Its optional native extensions provide a common interface to operating system features such as thread priority, processor affinity, and thread names on Windows, Linux, and macOS.
+  license: MIT
+  license_file: LICENSE.txt
+  repository: https://github.com/bshoshany/thread-pool
+
+extra:
+  recipe-maintainers:
+    - bshoshany
