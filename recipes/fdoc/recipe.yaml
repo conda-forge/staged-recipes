@@ -21,20 +21,37 @@ build:
 requirements:
   build:
     # gfortran: on Windows the MinGW one, as the fpm feedstock uses (the default Fortran compiler
-    # there is not gfortran)
+    # there is not gfortran). The C and C++ compilers too, as fpm checks every compiler with
+    # -fopenmp for the openmp dependency in fpm.toml, and stops if one is not there
     - if: win
       then:
         - ${{ compiler('m2w64_fortran') }}
+        - ${{ compiler('m2w64_c') }}
+        - ${{ compiler('m2w64_cxx') }}
         - ${{ stdlib('m2w64_c') }}
       else:
         - ${{ compiler('fortran') }}
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
         - ${{ stdlib('c') }}
     # llvm-ar: the archiver on macOS (see build.py)
     - if: osx
       then: llvm-tools
-    - fpm >=0.13.0,<0.14
+    # 0.14: with 0.13.0 the archiver on Windows gets every object file on its command line, which is
+    # then too long for cmd.exe
+    - fpm >=0.14.0,<0.15
     - git
     - python >=3.9
+  host:
+    # fdoc runs in threads with OpenMP on every platform; these are the runtimes gfortran links with
+    # -fopenmp, here so that the package depends on them: libgomp on Linux (through _openmp_mutex)
+    # and Windows, and LLVM's libomp on macOS
+    - if: linux
+      then: _openmp_mutex
+    - if: win
+      then: libgomp
+    - if: osx
+      then: llvm-openmp
 
 tests:
   - files:
