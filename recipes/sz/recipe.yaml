@@ -1,7 +1,8 @@
 context:
   version: "3.4.0"
+  build_number: 0
 
-package:
+recipe:
   name: sz
   version: ${{ version }}
 
@@ -10,88 +11,209 @@ source:
   sha256: 4e1559d291cd0b892350bd74ddb749ad4aa4d6fbba170e588eb54f325a529e0d
 
 build:
-  number: 0
+  number: ${{ build_number }}
 
-requirements:
-  build:
-    - ${{ compiler('c') }}
-    - ${{ compiler('cxx') }}
-    - ${{ stdlib('c') }}
-    - cmake
-    - ninja
-    - pkg-config
-    - if: osx
-      then: llvm-openmp
-  host:
-    - zstd
-    - hdf5
-    # OpenMP for the sz3 tools and libSZ3c (the HDF5 filter does not use it); on Linux, libgcc brings libgomp.
-    - if: osx
-      then: llvm-openmp
-  run_exports:
-    # libhdf5sz3 and libSZ3c carry a major.minor SOVERSION.
-    - ${{ pin_subpackage('sz', upper_bound='x.x') }}
-
-tests:
-  - package_contents:
-      include:
-        - SZ3/api/sz.hpp
-        - SZ3/version.hpp
-        - SZ3c/sz3c.h
-        - hdf5_sz3/H5Z_SZ3.hpp
-      lib:
-        - SZ3c
-        - hdf5sz3
-      bin:
-        - sz3
-        - sz3_smoke_test
-      files:
-        - if: unix
-          then:
-            - lib/cmake/SZ3/SZ3Config.cmake
-            - lib/cmake/SZ3/SZ3ConfigVersion.cmake
-            - lib/cmake/SZ3/HDF5SZ3.cmake
-            - lib/hdf5/plugin/libhdf5sz3${{ ".dylib" if osx else ".so" }}
-          else:
-            - Library/lib/cmake/SZ3/SZ3Config.cmake
-            - Library/lib/cmake/SZ3/SZ3ConfigVersion.cmake
-            - Library/lib/cmake/SZ3/HDF5SZ3.cmake
-            - lib/hdf5/plugin/hdf5sz3.dll
-  - files:
-      source:
-        - tools/sz3/testfloat_8_8_128.dat
-    script:
-      - sz3_smoke_test
-      - sz3 -v
-      - sz3 -f -i tools/sz3/testfloat_8_8_128.dat -z out.sz -o out.f32 -3 8 8 128 -M ABS 1e-3 -a
-      - if: unix
-        then:
-          # Built against conda-forge's zstd, not the copy bundled in tools/zstd.
-          - grep -q 'if(NOT "OFF")' "${PREFIX}/lib/cmake/SZ3/SZ3Config.cmake"
-  - files:
-      recipe:
-        - test/
+outputs:
+  # SZ3 is configured, built and installed once, with the HDF5 filter; the outputs below split the install.
+  - staging:
+      name: sz-build
     requirements:
-      run:
+      build:
         - ${{ compiler('c') }}
         - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
         - cmake
         - ninja
-    script:
-      - if: unix
-        then: bash test/run_test.sh
-        else: call test\run_test.bat
+        - pkg-config
+        - if: osx
+          then: llvm-openmp
+      host:
+        - zstd
+        - hdf5
+        - if: osx
+          then: llvm-openmp
+    build:
+      script:
+        file: build
+
+  - package:
+      name: sz
+    # Not hdf5's run_exports: only sz-hdf5-plugin links HDF5.
+    inherit:
+      from: sz-build
+      run_exports: false
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - if: osx
+          then: llvm-openmp
+      host:
+        - zstd
+        # OpenMP for the sz3 tools and libSZ3c; on Linux, libgcc brings libgomp.
+        - if: osx
+          then: llvm-openmp
+      run_exports:
+        # libSZ3c carries a major.minor SOVERSION.
+        - ${{ pin_subpackage('sz', upper_bound='x.x') }}
+    build:
+      files:
+        include:
+          - include/SZ3/**
+          - include/SZ3c/**
+          - lib/libSZ3c*
+          - lib/cmake/SZ3/**
+          - bin/sz3
+          - bin/sz3_smoke_test
+          - Library/include/SZ3/**
+          - Library/include/SZ3c/**
+          - Library/bin/SZ3c.dll
+          - Library/lib/SZ3c.lib
+          - Library/lib/cmake/SZ3/**
+          - Library/bin/sz3.exe
+          - Library/bin/sz3_smoke_test.exe
+        exclude:
+          - lib/cmake/SZ3/HDF5SZ3*
+          - Library/lib/cmake/SZ3/HDF5SZ3*
+    tests:
+      - package_contents:
+          include:
+            - SZ3/api/sz.hpp
+            - SZ3/version.hpp
+            - SZ3c/sz3c.h
+          lib:
+            - SZ3c
+          bin:
+            - sz3
+            - sz3_smoke_test
+          files:
+            exists:
+              - if: unix
+                then:
+                  - lib/cmake/SZ3/SZ3Config.cmake
+                  - lib/cmake/SZ3/SZ3ConfigVersion.cmake
+                  - lib/cmake/SZ3/SZ3Targets.cmake
+                  - lib/cmake/SZ3/SZ3c.cmake
+                else:
+                  - Library/lib/cmake/SZ3/SZ3Config.cmake
+                  - Library/lib/cmake/SZ3/SZ3ConfigVersion.cmake
+                  - Library/lib/cmake/SZ3/SZ3Targets.cmake
+                  - Library/lib/cmake/SZ3/SZ3c.cmake
+            # These belong to sz-hdf5-plugin.
+            not_exists:
+              - "**/HDF5SZ3*.cmake"
+              - "**/*hdf5sz3*"
+              - "**/hdf5_sz3/**"
+      - files:
+          source:
+            - tools/sz3/testfloat_8_8_128.dat
+        script:
+          - sz3_smoke_test
+          - sz3 -v
+          - sz3 -f -i tools/sz3/testfloat_8_8_128.dat -z out.sz -o out.f32 -3 8 8 128 -M ABS 1e-3 -a
+          - if: unix
+            then:
+              # Built against conda-forge's zstd, not the copy bundled in tools/zstd.
+              - grep -q 'if(NOT "OFF")' "${PREFIX}/lib/cmake/SZ3/SZ3Config.cmake"
+      - files:
+          recipe:
+            - test/sz/
+        requirements:
+          run:
+            - ${{ compiler('c') }}
+            - ${{ compiler('cxx') }}
+            - cmake
+            - ninja
+        script:
+          - if: unix
+            then: bash test/sz/run_test.sh
+            else: call test\sz\run_test.bat
+    about:
+      summary: SZ3, an error-bounded lossy compressor for scientific data, with its C API and CLI
+      description: |
+        SZ3 is a modular error-bounded lossy compressor for floating-point and
+        integer scientific data. This package provides the header-only C++17
+        library with its CMake package (SZ3::SZ3core, SZ3::SZ3, SZ3::SZ3c),
+        the C API library libSZ3c, and the sz3 command-line tool. It does not
+        depend on HDF5; the H5Z-SZ3 HDF5 filter is in sz-hdf5-plugin.
+
+  - package:
+      name: sz-hdf5-plugin
+    inherit:
+      from: sz-build
+      run_exports: false
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+      host:
+        - zstd
+        - hdf5
+      run:
+        # Its CMake targets use SZ3::SZ3core and its header includes SZ3's.
+        - ${{ pin_subpackage('sz', exact=True) }}
+      run_exports:
+        # libhdf5sz3 carries a major.minor SOVERSION.
+        - ${{ pin_subpackage('sz-hdf5-plugin', upper_bound='x.x') }}
+    build:
+      files:
+        include:
+          - lib/libhdf5sz3*
+          - include/hdf5_sz3/**
+          - lib/cmake/SZ3/HDF5SZ3*
+          - lib/hdf5/plugin/*hdf5sz3*
+          - Library/bin/hdf5sz3.dll
+          - Library/lib/hdf5sz3.lib
+          - Library/include/hdf5_sz3/**
+          - Library/lib/cmake/SZ3/HDF5SZ3*
+    tests:
+      - package_contents:
+          include:
+            - hdf5_sz3/H5Z_SZ3.hpp
+          lib:
+            - hdf5sz3
+          files:
+            exists:
+              - if: unix
+                then:
+                  - lib/cmake/SZ3/HDF5SZ3.cmake
+                  - lib/hdf5/plugin/libhdf5sz3${{ ".dylib" if osx else ".so" }}
+                else:
+                  - Library/lib/cmake/SZ3/HDF5SZ3.cmake
+                  - lib/hdf5/plugin/hdf5sz3.dll
+            # These belong to sz.
+            not_exists:
+              - "**/SZ3Config.cmake"
+              - "**/SZ3/api/sz.hpp"
+      - files:
+          recipe:
+            - test/hdf5-plugin/
+        requirements:
+          run:
+            - ${{ compiler('c') }}
+            - ${{ compiler('cxx') }}
+            - cmake
+            - ninja
+        script:
+          - if: unix
+            then: bash test/hdf5-plugin/run_test.sh
+            else: call test\hdf5-plugin\run_test.bat
+    about:
+      summary: H5Z-SZ3, the HDF5 filter (id 32024) for the SZ3 error-bounded lossy compressor
+      description: |
+        H5Z-SZ3 is the HDF5 filter (filter id 32024) for SZ3, a modular
+        error-bounded lossy compressor for scientific data. This package
+        provides the filter library libhdf5sz3 with its header and CMake
+        targets (find_package(SZ3 COMPONENTS hdf5sz3) gives SZ3::hdf5sz3),
+        and a copy of the filter in HDF5's default plugin directory, so HDF5
+        applications and tools read and write SZ3-compressed datasets with
+        no HDF5_PLUGIN_PATH set.
 
 about:
   homepage: https://github.com/szcompressor/SZ3
-  summary: SZ3, an error-bounded lossy compressor for scientific data, with its CLI and HDF5 filter
-  description: |
-    SZ3 is a modular error-bounded lossy compressor for floating-point and
-    integer scientific data. This package provides the header-only C++17
-    library with its CMake package (SZ3::SZ3core, SZ3::SZ3, SZ3::hdf5sz3),
-    the sz3 command-line tool, the C API library libSZ3c, and the H5Z-SZ3
-    HDF5 filter (filter id 32024), installed in HDF5's default plugin
-    directory.
+  summary: SZ3, an error-bounded lossy compressor for scientific data, and its HDF5 filter
   license: LicenseRef-SZ3-BSD
   license_file:
     - copyright-and-BSD-license.txt

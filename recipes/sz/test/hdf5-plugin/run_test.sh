@@ -2,10 +2,9 @@
 set -euxo pipefail
 
 # shellcheck disable=SC2086  # CMAKE_ARGS holds several arguments
-cmake -S test -B build-test -G Ninja ${CMAKE_ARGS:-} -DCMAKE_PREFIX_PATH="${PREFIX}"
+cmake -S test/hdf5-plugin -B build-test -G Ninja ${CMAKE_ARGS:-} -DCMAKE_PREFIX_PATH="${PREFIX}"
 cmake --build build-test
 cd build-test
-./test_sz3
 ./test_h5z
 
 # The plugin copy is in HDF5's default plugin directory, so HDF5 finds it with HDF5_PLUGIN_PATH unset.
