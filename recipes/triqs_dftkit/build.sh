@@ -4,7 +4,6 @@ mkdir build
 cd build
 
 export CXXFLAGS="$CXXFLAGS -D_LIBCPP_DISABLE_AVAILABILITY"
-source $PREFIX/share/triqs/triqsvars.sh
 
 cmake ${CMAKE_ARGS} \
     -DCMAKE_BUILD_TYPE=Release \

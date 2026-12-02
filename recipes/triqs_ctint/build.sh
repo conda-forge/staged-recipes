@@ -4,7 +4,6 @@ mkdir build
 cd build
 
 export CXXFLAGS="$CXXFLAGS -D_LIBCPP_DISABLE_AVAILABILITY"
-source $PREFIX/share/triqs/triqsvars.sh
 
 # Override the default Build_Deps=Always so that triqs_hartree_fock is taken from the host
 # environment rather than cloned. finufft is BUILD_ALWAYS in ctint's deps/, so it builds from
