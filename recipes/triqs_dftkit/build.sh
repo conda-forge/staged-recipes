@@ -7,10 +7,6 @@ export CXXFLAGS="$CXXFLAGS -D_LIBCPP_DISABLE_AVAILABILITY"
 source $PREFIX/share/triqs/triqsvars.sh
 
 cmake ${CMAKE_ARGS} \
-    -DCMAKE_CXX_COMPILER=${BUILD_PREFIX}/bin/$(basename ${CXX}) \
-    -DCMAKE_C_COMPILER=${BUILD_PREFIX}/bin/$(basename ${CC}) \
-    -DCMAKE_Fortran_COMPILER=${BUILD_PREFIX}/bin/$(basename ${FC}) \
-    -DCMAKE_INSTALL_PREFIX=$PREFIX \
     -DCMAKE_BUILD_TYPE=Release \
     -DBuild_Deps=Never \
     ..
