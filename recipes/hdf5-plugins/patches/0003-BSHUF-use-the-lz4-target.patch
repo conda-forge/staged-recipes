@@ -1,0 +1,22 @@
+Subject: [PATCH] BSHUF: use the lz4::lz4 target from lz4's CMake package
+
+With BUILD_BSHUF_LZ4_LIBRARY_SOURCE=OFF, find_package(LZ4 NAMES lz4)
+finds lz4's CMake package, which defines targets but no variables, so
+LZ4_LIBRARIES and LZ4_INCLUDE_DIR stay empty: nothing links liblz4 and
+the lz4.h copy step fails. Link the target, as LZ4/CMakeLists.txt
+already does, and look up the directory of lz4.h.
+
+--- a/BSHUF/CMakeLists.txt
++++ b/BSHUF/CMakeLists.txt
+@@ -109,6 +109,11 @@
+   #-----------------------------------------------------------------------------
+   if (NOT BSHUF_LZ4_USE_EXTERNAL)
+     find_package (LZ4 NAMES ${LZ4_PACKAGE_NAME})
++    if (LZ4_FOUND AND TARGET lz4::lz4)
++      # as in LZ4/CMakeLists.txt; lz4's CMake package sets targets, not variables
++      set (LZ4_LIBRARIES lz4::lz4)
++      find_path (LZ4_INCLUDE_DIR lz4.h)
++    endif ()
+     if (NOT LZ4_FOUND)
+       find_package (LZ4) # Legacy find
+       if (NOT LZ4_FOUND)
