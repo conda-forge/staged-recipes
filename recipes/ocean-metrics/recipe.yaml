@@ -1,0 +1,149 @@
+schema_version: 1
+
+context:
+  name: ocean-metrics
+  version: "0.1.0"
+  python_min: "3.12"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[:1] }}/${{ name }}/ocean_metrics-${{ version }}.tar.gz
+  sha256: db6528db93cd6936037e56a9ff956c21e417aca6b8e38b8d8b56ff9aec5825eb
+
+build:
+  number: 0
+  # Pure Python. Not solvable on Windows today: xesmf -> esmf and pyfes have no
+  # win-64 builds.
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    entry_points:
+      - ocean-metrics-run = ocean_metrics.suites.run:main
+      - ocean-metrics-suite = ocean_metrics.suites.new:main
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    # mirrors [build-system] in pyproject.toml; >=77 for the PEP 639 license field
+    - setuptools >=77
+    - setuptools-scm >=8
+    - wheel
+  run:
+    - python >=${{ python_min }}
+    # The conda package installs everything the code can use: the pip core,
+    # every pip extra (interactive, tides, copernicus, all), and the conda-only
+    # libraries (xesmf for regridding, pyfes for tidal harmonics) that pip cannot
+    # supply. Mirrors environment.yml in the repository, without the dev and
+    # docs tools. Lower bounds are the ones pyproject.toml gives.
+    # -- core scientific stack --
+    - numpy
+    - pandas
+    - scipy
+    - xarray
+    - dask
+    - netcdf4
+    - h5netcdf
+    - zarr
+    - fsspec
+    - aiohttp
+    - requests
+    - pydantic >=2
+    - pyyaml >=6.0
+    - platformdirs
+    - pooch
+    - pint
+    - pint-xarray
+    - pint-pandas
+    # -- catalogs and readers --
+    - intake >=2
+    - intake-erddap
+    - cf_pandas
+    - cf_xarray
+    - copernicusmarine
+    - virtualizarr >=2.8.0
+    - kerchunk
+    - obstore
+    - obspec_utils
+    - h5py
+    - fastparquet
+    - ujson
+    # -- grids, regridding, metrics --
+    - xgcm
+    - xesmf
+    - xskillscore
+    - gsw
+    - verde
+    # -- tides --
+    - oceans
+    # >=2026.2: first release with the API ocean_metrics.tides calls
+    # (known_constituents, wave_table_factory, DARWIN); unfloored, Python 3.12
+    # solves to pyfes 2024.6, which has none of them
+    - pyfes >=2026.2
+    # -- plotting, static and interactive --
+    # matplotlib-base, not the `matplotlib` metapackage, keeps Qt out
+    - matplotlib-base
+    - pillow
+    # 0.26 fixes the PROJ >= 9.8 'eqc' skew (SciTools/cartopy#2653)
+    - cartopy >=0.26
+    - pyproj
+    - shapely
+    - cmocean
+    - xcmocean
+    - holoviews
+    - hvplot
+    - bokeh
+    - geoviews
+    - datashader
+    - panel
+    - anywidget
+    # mp4 encoding for .movie()
+    - ffmpeg
+    # per-page memory in the suite log
+    - psutil
+
+tests:
+  - python:
+      imports:
+        - ocean_metrics
+        - ocean_metrics.catalog
+        - ocean_metrics.comparison
+        - ocean_metrics.suites.run
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - script:
+      - ocean-metrics-run --help
+      - ocean-metrics-suite --help
+      # The heavy libraries are imported inside functions, so import them here
+      # to prove the conda-only ones (xesmf, pyfes) and the interactive stack
+      # resolve in the environment.
+      - python -c "import xesmf, pyfes, holoviews, geoviews, copernicusmarine, oceans"
+      - python -c "import pyfes; pyfes.known_constituents; pyfes.wave_table_factory; pyfes.DARWIN"
+      # Package data (catalogs, vocabulary, suite templates) ships outside the
+      # .py tree; check the sdist carried it.
+      - python -c "from importlib.resources import files; r = files('ocean_metrics'); assert (r / 'catalogs' / 'woa.yaml').is_file(); assert (r / 'vocab' / 'vocabulary.yaml').is_file(); assert (r / 'suites' / 'templates' / 'model-comparison.yaml').is_file()"
+      - python -c "import ocean_metrics as om; assert om.__version__ == '${{ version }}', om.__version__"
+
+about:
+  homepage: https://github.com/CWorthy-ocean/ocean-metrics
+  repository: https://github.com/CWorthy-ocean/ocean-metrics
+  documentation: https://ocean-metrics.readthedocs.io
+  summary: Model–data validation for ocean models
+  description: |
+    ocean-metrics aligns ocean model output with observations or another model
+    in space and time, computes skill metrics, and plots the comparison with a
+    static (matplotlib) or interactive (holoviews) renderer. It reads data
+    through intake catalogs, checks run health and model inputs, and runs whole
+    diagnostic suites from YAML.
+  license: Apache-2.0
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - kthyng
+    - ScottEilerman
