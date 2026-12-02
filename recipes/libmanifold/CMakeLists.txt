@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.18)
+project(test_manifold LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+find_package(manifold REQUIRED)
+add_executable(test_manifold test_manifold.cpp)
+target_link_libraries(test_manifold PRIVATE manifold::manifold)
