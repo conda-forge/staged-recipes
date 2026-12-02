@@ -1,0 +1,94 @@
+schema_version: 1
+
+context:
+  version: "0.7.0"
+
+package:
+  name: protobuf-py-ext
+  version: ${{ version }}
+
+source:
+  # Same tag as protobuf-py-pure, whose tests also exercise this extension.
+  # packages/protobuf-py-ext is identical to the PyPI sdist.
+  url: https://github.com/bufbuild/protobuf-py/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 62a56ec4397445efef6a23c621559d6ff67eab9a3646b71462e121b6b77ef89c
+
+build:
+  number: 0
+  # Not abi3: upstream ships cp311-abi3 wheels for 3.11 and 3.12 but builds
+  # 3.13+ against the full (non limited) API, so build per Python and use
+  # the same maturin flags upstream's CI passes for each version.
+  script:
+    file: build
+    env:
+      MATURIN_PEP517_ARGS: ${{ "--features pyo3/abi3-py311" if match(python, "<3.13") else "" }}
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin >=1.12,<2.0
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+  host:
+    - python
+    - pip
+    - maturin >=1.12,<2.0
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - protobuf_ext
+        - protobuf_ext._protobuf_ext
+      pip_check: true
+  - files:
+      source:
+        - tests/
+      recipe:
+        - protoc.py
+    requirements:
+      run:
+        - protobuf-py-pure ==${{ version }}
+        - pytest
+        - pytest-xdist
+        - hypothesis
+        - pydantic
+        - libprotobuf
+    script:
+      # Upstream's setup: one xdist worker per marshaler implementation, and
+      # the conftest routes each test to the worker for its implementation.
+      # protoc.py stands in for upstream's protoc-runner helper (not on
+      # conda-forge) and points the tests at libprotobuf's protoc.
+      # conformance needs upstream's conformance runner. The ignored plugin
+      # tests and test_gen_buf need protoc-gen-py and buf generated googleapis
+      # packages, none of which are on conda-forge.
+      - >-
+        pytest -v tests -o addopts= -o "norecursedirs=.* _gen gen"
+        --dist=load
+        --tx=popen//env:PROTOBUF_PY_TEST_IMPLEMENTATION=native
+        --tx=popen//env:PROTOBUF_PY_TEST_IMPLEMENTATION=python
+        --ignore=tests/conformance
+        --ignore=tests/plugin/test_protoc_gen_py.py
+        --ignore=tests/plugin/test_run.py
+        --ignore=tests/plugin/test_schema.py
+        --ignore=tests/test_gen_buf.py
+
+about:
+  homepage: https://github.com/bufbuild/protobuf-py
+  repository: https://github.com/bufbuild/protobuf-py
+  documentation: https://protobufpy.com/
+  summary: Native extension for protobuf-py
+  license: Apache-2.0
+  license_file:
+    - packages/protobuf-py-ext/LICENSE
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - killua156

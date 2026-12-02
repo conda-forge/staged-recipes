@@ -1,0 +1,84 @@
+schema_version: 1
+
+context:
+  version: "0.7.0"
+
+package:
+  name: protobuf-py-pure
+  version: ${{ version }}
+
+source:
+  # The PyPI sdist has no tests. The repo root is the protobuf-py-pure project
+  # and its src/ is identical to the sdist.
+  url: https://github.com/bufbuild/protobuf-py/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 62a56ec4397445efef6a23c621559d6ff67eab9a3646b71462e121b6b77ef89c
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - uv-build >=0.13,<0.14
+  run:
+    - python >=${{ python_min }}
+    - typing_extensions >=4.13.0
+
+tests:
+  - python:
+      imports:
+        - protobuf
+        - protobuf.plugin
+        - protobuf.txtpb
+        - protobuf.wkt
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - files:
+      source:
+        - tests/
+      recipe:
+        - protoc.py
+    requirements:
+      run:
+        - python ${{ python_min }}.*
+        - pytest
+        - pytest-xdist
+        - hypothesis
+        - pydantic
+        - libprotobuf
+    script:
+      env:
+        PROTOBUF_PY_TEST_IMPLEMENTATION: python
+      content:
+        # protoc.py stands in for upstream's protoc-runner helper (not on
+        # conda-forge) and points the tests at libprotobuf's protoc.
+        # conformance needs upstream's conformance runner. The ignored plugin
+        # tests and test_gen_buf need protoc-gen-py and buf generated
+        # googleapis packages, none of which are on conda-forge.
+        # addopts is cleared because it needs pytest-benchmark and sets up one
+        # xdist worker per implementation, which only applies when the native
+        # extension is installed (protobuf-py-ext runs that setup).
+        - >-
+          pytest -v tests -o addopts= -o "norecursedirs=.* _gen gen"
+          --ignore=tests/conformance
+          --ignore=tests/plugin/test_protoc_gen_py.py
+          --ignore=tests/plugin/test_run.py
+          --ignore=tests/plugin/test_schema.py
+          --ignore=tests/test_gen_buf.py
+
+about:
+  homepage: https://github.com/bufbuild/protobuf-py
+  repository: https://github.com/bufbuild/protobuf-py
+  documentation: https://protobufpy.com/
+  summary: Pure Python implementation of protobuf-py, idiomatic Protocol Buffers for Python
+  license: Apache-2.0
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - killua156
