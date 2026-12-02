@@ -1,0 +1,89 @@
+context:
+  version: "0.23.1"
+
+package:
+  name: ufbx
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/ufbx/ufbx/archive/v${{ version }}.tar.gz
+    sha256: 21edd1021dfb430e37aa6214c9b3bbaa5634b1859cbbef7231e738af4f19c956
+  # Upstream ships only ufbx.c and ufbx.h, without a build system.
+  - path: CMakeLists.txt
+
+build:
+  number: 0
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+  run_exports:
+    # Patch releases keep the ABI; 0.y releases may break it.
+    - ${{ pin_subpackage('ufbx', upper_bound='x.x') }}
+
+tests:
+  - package_contents:
+      include:
+        - ufbx.h
+      lib:
+        - ufbx
+      files:
+        exists:
+          - if: unix
+            then:
+              - lib/cmake/ufbx/ufbxConfig.cmake
+              - lib/cmake/ufbx/ufbxConfigVersion.cmake
+              - lib/pkgconfig/ufbx.pc
+            else:
+              - Library/lib/cmake/ufbx/ufbxConfig.cmake
+              - Library/lib/cmake/ufbx/ufbxConfigVersion.cmake
+        not_exists:
+          - if: unix
+            then: lib/libufbx.a
+  - files:
+      recipe:
+        - tests/
+      source:
+        - data/maya_cube_7500_ascii.fbx
+        - data/maya_cube_7500_binary.fbx
+    requirements:
+      run:
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+        - if: unix
+          then: pkgconf
+    script:
+      - if: unix
+        then:
+          - cmake -S tests -B build-tests -G Ninja ${CMAKE_ARGS} -DUFBX_EXPECTED_VERSION=${{ version }}
+          - cmake --build build-tests
+          - ctest --test-dir build-tests --verbose
+          - test "$(pkg-config --modversion ufbx)" = "${{ version }}"
+        else:
+          - cmake -S tests -B build-tests -G Ninja -DCMAKE_BUILD_TYPE=Release -DUFBX_EXPECTED_VERSION=${{ version }}
+          - if errorlevel 1 exit 1
+          - cmake --build build-tests
+          - if errorlevel 1 exit 1
+          - ctest --test-dir build-tests --verbose
+          - if errorlevel 1 exit 1
+
+about:
+  homepage: https://ufbx.github.io/
+  repository: https://github.com/ufbx/ufbx
+  summary: Single source file FBX loader
+  description: |
+    ufbx is a single source file C library for loading binary and ASCII FBX
+    files, with meshes, skinning, blend shapes, materials, animation, NURBS
+    and geometry caches. It also loads Wavefront OBJ files.
+  license: MIT OR Unlicense
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - jeongseok-meta
