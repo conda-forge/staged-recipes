@@ -1,0 +1,91 @@
+# conda-forge recipe for the ras-trx binary. Submit it to conda-forge/staged-recipes
+# as recipes/ras-trx/recipe.yaml. /publish keeps `tag` and `sha256` here current
+# (scripts/update-conda-recipe.sh); once the feedstock exists, its bot opens matching update PRs.
+#
+# Build locally (from packaging/conda-forge):
+#   pixi exec rattler-build build -r recipe.yaml -m variants-local.yaml -c conda-forge
+context:
+  name: ras-trx
+  # Release tag; set by scripts/update-conda-recipe.sh (see the /publish skill).
+  tag: v0.1.0
+  # Cargo (semver) version, e.g. 0.2.0-rc.1, and its conda spelling, e.g. 0.2.0rc1.
+  cargo_version: ${{ tag | replace("v", "") }}
+  version: ${{ cargo_version | replace("-alpha.", "a") | replace("-beta.", "b") | replace("-rc.", "rc") }}
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://github.com/HakaiInstitute/csrsrs/archive/refs/tags/${{ tag }}.tar.gz
+  sha256: 825de7fc53131cb4eecb62aae236522ee171c6aba007350aad6b65872cac7d4b
+
+build:
+  number: 0
+  # Untested on Windows: gdal-sys expects gdal_i.lib, and the gdal git dependency
+  # needs core.longpaths. Enable it once a Windows build has been checked.
+  skip: win
+  script:
+    content:
+      # bindgen (gdal-sys) needs libclang from the build environment.
+      - export LIBCLANG_PATH="$BUILD_PREFIX/lib"
+      # Find GDAL and PROJ in the host prefix, including when cross-compiling.
+      - export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
+      - export PKG_CONFIG_ALLOW_CROSS=1
+      # The gdal git dependency has GDAL's whole repo as a submodule; cargo's built-in git client
+      # can stall cloning it, so use the git CLI.
+      - export CARGO_NET_GIT_FETCH_WITH_CLI=true
+      # Stamp the tag's version into Cargo.toml as the release workflows do, and into the
+      # workspace crates' Cargo.lock entries so --locked still holds. (Not `cargo update
+      # --workspace`: it re-resolves the gdal git dependency, cloning GDAL's whole repo.)
+      - bash scripts/set-version.sh ${{ cargo_version }}
+      - export V="${{ cargo_version }}"
+      - perl -0pi -e 's/(name = "(?:csrsrs|csrsrs-cli|csrsrs-py|ras-trx)"\nversion = )"[^"]*"/$1"$ENV{V}"/g' Cargo.lock
+      - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+      - cargo install --locked --no-track --root "$PREFIX" --path crates/ras-trx
+
+requirements:
+  build:
+    - ${{ compiler('rust') }}
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cargo-bundle-licenses
+    - pkgconf
+    - libclang
+    # libclang alone lacks clang's builtin headers (stddef.h); bindgen finds them via clang.
+    - clang
+    - git
+  host:
+    # GDAL and ras-trx must share one PROJ; both come from this prefix.
+    # No cmake here on purpose: if pkg-config can't find libproj, proj-sys falls back to building
+    # its own PROJ, which needs cmake, so the build fails instead of shipping a second PROJ.
+    - libgdal-core >=3.13
+    - proj >=9.9
+  # libgdal-core and proj add their own run requirements (run_exports).
+
+tests:
+  - script:
+      - ras-trx --version
+      - ras-trx --help
+  - package_contents:
+      bin:
+        - ras-trx
+
+about:
+  homepage: https://github.com/HakaiInstitute/csrsrs
+  repository: https://github.com/HakaiInstitute/csrsrs
+  license: MIT
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+  summary: Transform GeoTIFF rasters (DEMs, orthomosaics) between ITRF/WGS84 and NAD83(CSRS)
+  description: |
+    ras-trx transforms GeoTIFF orthomosaics and DEMs between ITRF realizations, WGS84 and
+    NAD83(CSRS), including epoch shifts and geoid changes, for Canada. When it can, it shifts
+    the geotransform instead of resampling. It needs the NRCan grid files (ca_nrc_*.tif);
+    install proj-data, run it with --network, or point --grid-dir at a directory of grids.
+
+extra:
+  recipe-maintainers:
+    - tayden
