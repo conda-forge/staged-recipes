@@ -1,0 +1,69 @@
+context:
+  version: "2.2.0"
+
+package:
+  name: alpaka
+  version: ${{ version }}
+
+source:
+  url: https://github.com/alpaka-group/alpaka/archive/refs/tags/${{ version }}.tar.gz
+  sha256: b38dc3f461da261a746956bd84ae85c62a9b3ef13c078c94bceb9783ae94d1f2
+
+build:
+  number: 0
+  script:
+    - cmake -S . -B build -G Ninja ${{ "%CMAKE_ARGS%" if win else "$CMAKE_ARGS" }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -Dalpaka_BUILD_EXAMPLES=OFF -Dalpaka_BUILD_BENCHMARKS=OFF
+    - cmake --install build
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+  ignore_run_exports:
+    # header-only library: nothing is linked at build time
+    from_package:
+      - ${{ compiler('cxx') }}
+      - ${{ stdlib('c') }}
+
+tests:
+  - package_contents:
+      include:
+        - alpaka/alpaka.hpp
+        - alpaka/version.hpp
+      files:
+        - ${{ "Library/" if win }}lib/cmake/alpaka/alpakaConfig.cmake
+        - ${{ "Library/" if win }}lib/cmake/alpaka/alpakaConfigVersion.cmake
+        - ${{ "Library/" if win }}lib/cmake/alpaka/alpakaTargets.cmake
+  - script:
+      # build and run the vectorAdd example against the installed package, using the serial CPU back-end
+      - cmake -S example/vectorAdd -B build -G Ninja ${{ "%CMAKE_ARGS%" if win else "$CMAKE_ARGS" }} -DCMAKE_BUILD_TYPE=Release -Dalpaka_ACC_CPU_B_SEQ_T_SEQ_ENABLE=ON
+      - cmake --build build
+      - ${{ "build\\vectorAdd.exe" if win else "./build/vectorAdd" }}
+    files:
+      source:
+        - example/vectorAdd/
+    requirements:
+      run:
+        - ${{ compiler('cxx') }}
+        - cmake
+        - ninja
+
+about:
+  homepage: https://github.com/alpaka-group/alpaka
+  summary: Abstraction Library for Parallel Kernel Acceleration
+  description: |
+    The alpaka library is a header-only C++20 abstraction library for accelerator
+    development. Its aim is to provide performance portability across accelerators
+    through the abstraction (not hiding!) of the underlying levels of parallelism.
+    It supports CPU back-ends (serial, std::thread, OpenMP, TBB) as well as CUDA,
+    HIP and SYCL.
+  license: MPL-2.0
+  license_file: LICENSE
+  documentation: https://alpaka.readthedocs.io/
+  repository: https://github.com/alpaka-group/alpaka
+
+extra:
+  recipe-maintainers:
+    - sbaldu
