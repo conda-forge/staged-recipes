@@ -1,0 +1,112 @@
+schema_version: 1
+
+context:
+  version: "0.3.0"
+
+package:
+  name: krishiv
+  version: ${{ version }}
+
+source:
+  url: https://github.com/KrishivAI/krishiv-engine/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 54a7c3eeb666692431f86c26942bfbbe6b20487b598a26c1ec8d9640935e4154
+
+build:
+  skip: win or (is_abi3 and not is_python_min)
+  number: 0
+  python:
+    version_independent: true
+  script:
+    - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+    - ${{ PYTHON }} -m pip install ./python -vv
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin
+  host:
+    - if: is_abi3
+      then: python-abi3
+    - python
+    - pip
+    - maturin >=1.9.4,<2
+  run:
+    - python <3.16.0a0
+    - pyarrow >=16
+  run_constraints:
+    # needed only for DataFrame.toPandas
+    - pandas >=2.2
+    - numpy >=1.26
+
+tests:
+  - python:
+      imports:
+        - krishiv
+      pip_check: true
+      python_version:
+        - if: is_abi3
+          then: ${{ python_min }}.*
+        - "*"
+  # crates/krishiv-python/src/stream.rs uses PyGILState_Check, which
+  # is not in the limited API, so abi3audit rejects the abi3 wheel.
+  # Upstream is aware of this so we will skip abi3audit.
+  # Cpython currently exports PyGILState_Check so we can restrict the
+  # maximum Python version instead.
+  #- if: is_abi3
+  #  then:
+  #    requirements:
+  #      run:
+  #        - abi3audit
+  #    script:
+  #      - abi3audit $SP_DIR/krishiv/_native*.so -s -v --assume-minimum-abi3 ${{ python_min }}
+  - script:
+      - pytest python/tests -v -p no:cacheprovider --import-mode=append
+          --ignore=python/tests/test_notebooks.py
+          --ignore=python/tests/test_docstring_examples.py
+          --ignore=python/tests/test_tpch.py
+          --deselect python/tests/test_global_temp_and_interrupt.py::test_interrupt_tag_cancels_a_long_query_and_spares_others
+          --deselect python/tests/test_python_udf_runtime.py::test_a_failed_query_interrupts_a_call_only_after_the_import_it_is_in
+          --deselect python/tests/test_python_udf_runtime.py::test_a_running_call_of_a_failed_query_is_interrupted
+          --deselect python/tests/test_keyboard_interrupt.py::test_an_interrupt_stops_a_running_query
+         -k "not cloud and not start_local"
+    requirements:
+      run:
+        - python
+        - pytest >=8
+        - pandas >=2.2
+        - numpy >=1.26
+        - polars >=1.0
+        - python-duckdb >=1.1
+    files:
+      source:
+        - python/tests/
+        - python/krishiv/sql/_generated_functions.pyi
+        - tests/connect/
+        - tests/fixtures/spark-4.3.0/python-datasource-pushdown/
+        - tests/fixtures/spark-4.2.0/csv-json-corrupt-record/
+
+about:
+  homepage: https://krishiv.ai
+  repository: https://github.com/KrishivAI/krishiv-engine
+  documentation: https://krishiv.ai/docs
+  summary: "Spark alternative in Rust: PySpark and Spark SQL without the JVM"
+  description: |
+    Krishiv is a Rust-native compute engine over Apache Arrow and DataFusion.
+    It runs embedded in your Python process with a PySpark-style session
+    (SQL and DataFrames), with no JVM.
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - NOTICE
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - jsmolic
