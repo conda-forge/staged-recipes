@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json
+schema_version: 1
+
+context:
+  version: "1.31.2"
+  go_mod: github.com/protomaps/go-pmtiles
+  go_bin: ${{ "$PREFIX/bin/pmtiles" if unix else "%LIBRARY_BIN%\\pmtiles.exe" }}
+  go_build: go build -v -buildmode=pie -trimpath -modcacherw -ldflags="-X 'main.version=${{ version }}'"
+  go_mod_jsmespath: github.com/jmespath/go-jmespath
+  license_ignores: ${{ go_mod }} ${{ go_mod_jsmespath }}
+  cp: ${{ "copy" if win else "cp" }}
+  rm: ${{ "del /s /q" if win else "rm -rf" }}
+  grep: ${{ "grep -iE " if unix else "findstr /r /c:" }}
+
+package:
+  name: go-pmtiles
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/protomaps/go-pmtiles/archive/refs/tags/v${{ version }}.tar.gz
+    sha256: 022386795fae441dd35927e4061daaed8cda7e21ba0a2e2253c8fd0d85bc482f
+    target_directory: ${{ go_mod }}
+  - url: https://raw.githubusercontent.com/jmespath/go-jmespath/refs/heads/master/LICENSE
+    sha256: cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+    target_directory: library_licenses_manual/${{ go_mod_jsmespath }}
+
+build:
+  number: 0
+  script:
+    env:
+      GOPATH: ${{ "${SRC_DIR}" if unix else "%SRC_DIR%" }}
+    content:
+      - cd ${{ go_mod }}
+      - ${{ go_build }} -o "${{ go_bin }}"
+      - go-licenses save . --save_path "${{ SRC_DIR }}/library_licenses" {% for i in license_ignores | split %}--ignore ${{ i }} {% endfor %}
+
+requirements:
+  build:
+    - ${{ compiler("go-nocgo") }}
+    - go-licenses
+
+tests:
+  - package_contents:
+      strict: true
+      files:
+        - if: unix
+          then: bin/pmtiles
+          else: Library/bin/pmtiles.exe
+  - script:
+      - pmtiles version | ${{ grep }}${{ version | replace(".", "\\.") }}
+
+about:
+  license: BSD-3-Clause
+  license_file:
+    - ${{ go_mod }}/LICENSE
+    - library_licenses/
+    - library_licenses_manual/
+  summary: Single-file executable tool for working with PMTiles archives
+  homepage: https://github.com/protomaps/go-pmtiles
+  documentation: https://docs.protomaps.com/pmtiles/cli
+
+extra:
+  recipe-maintainers:
+    - bollwyvl
