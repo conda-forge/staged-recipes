@@ -12,6 +12,8 @@ fi
 # no conda-forge build, or whose newest upstream release is still the
 # broken one, stay off. nodownload makes a missing subproject an error
 # instead of a fetch.
+cp -R subprojects/packagefiles/backward-cpp/. subprojects/backward-cpp-1.6/
+
 # shellcheck disable=SC2086
 meson setup build ${MESON_ARGS} \
   --wrap-mode=nodownload \
