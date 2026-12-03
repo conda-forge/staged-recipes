@@ -59,4 +59,4 @@ exec electron "\${HERE}/../share/${PKG_NAME}" "\$@"
 SH
 chmod +x "${PREFIX}/bin/${PKG_NAME}"
 printf '@echo off\r\ncall electron "%%~dp0..\\share\\%s" %%*\r\n' "${PKG_NAME}" \
-  > "${PREFIX/bin/${PKG_NAME}.bat"
+  > "${PREFIX}/bin/${PKG_NAME}.bat"
