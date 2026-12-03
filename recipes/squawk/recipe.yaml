@@ -1,0 +1,72 @@
+context:
+  version: "2.74.0"
+
+package:
+  name: squawk
+  version: ${{ version }}
+
+source:
+  url: https://github.com/sbdchd/squawk/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: e26d3f3be773acc671973976bfce2baf4f3b85c45bb9590f75e8d6b9de71efbc
+
+build:
+  number: 0
+  script:
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_PROFILE_RELEASE_LTO: fat
+      OPENSSL_NO_VENDOR: "1"
+    content:
+      - if: unix
+        then:
+          - cargo auditable install --locked --no-track --bins --root ${{ PREFIX }} --path crates/squawk
+        else:
+          - cargo auditable install --locked --no-track --bins --root %LIBRARY_PREFIX% --path crates/squawk
+      - cargo-bundle-licenses --format yaml --output ./THIRDPARTY.yml
+
+requirements:
+  build:
+    - ${{ stdlib('c') }}
+    - ${{ compiler('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+    - cargo-auditable
+    - if: linux
+      then: pkgconf
+  host:
+    - if: linux
+      then: openssl
+
+tests:
+  - script:
+      - squawk --help
+      - squawk --version
+  - script:
+      # squawk exits non-zero when it finds violations; make sure it flags the unsafe migration
+      - echo ALTER TABLE t ADD COLUMN c integer NOT NULL > unsafe.sql
+      - if: unix
+        then: squawk unsafe.sql | grep adding-required-field
+        else: squawk unsafe.sql | findstr adding-required-field
+  - package_contents:
+      bin:
+        - squawk
+      strict: true
+
+about:
+  homepage: https://squawkhq.com
+  summary: Linter for Postgres migrations & SQL
+  description: |
+    Squawk is a linter for PostgreSQL, focused on migrations. It prevents
+    unexpected downtime caused by database migrations and encourages best
+    practices around Postgres schemas and SQL.
+  license: Apache-2.0 OR MIT
+  license_file:
+    - LICENSE-APACHE
+    - LICENSE-MIT
+    - THIRDPARTY.yml
+  documentation: https://squawkhq.com/docs/
+  repository: https://github.com/sbdchd/squawk
+
+extra:
+  recipe-maintainers:
+    - ytausch
