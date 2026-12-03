@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Build the linkcell v0.6.0 shared library.
+# Build the LinkCell shared libraries.
 set -euxo pipefail
 
-# Native conda rust still exports CARGO_BUILD_TARGET. v0.6.0 copies
-# artifacts from cargo-target/<profile>, which is the layout cargo uses
-# when that variable is unset. A cross build keeps the triple.
+# Native Cargo builds use cargo-target/<profile>. A cross build
+# keeps the target triple.
 if [[ "${CONDA_BUILD_CROSS_COMPILATION:-0}" != "1" ]]; then
   unset CARGO_BUILD_TARGET
 fi
@@ -48,11 +47,11 @@ meson install -C build --no-rebuild
 # The device headers are part of the installed API. Without gpulite the
 # C++ header's available() is an inline false, so a CPU consumer can
 # include it. Meson installs them only when the device library is built.
-# Python does the copies: the Windows builder's bash has no GNU install,
-# which is what failed the win-64 staged-recipes build.
+# Python copies the headers on both Windows and Unix.
 python - <<'PY'
 import os
 import shutil
+import subprocess
 from pathlib import Path
 
 prefix = Path(os.environ["PREFIX"])
@@ -61,15 +60,17 @@ lib = Path(os.environ["LIBRARY_LIB"]) if os.environ.get("LIBRARY_LIB") else pref
 inc.mkdir(parents=True, exist_ok=True)
 for name in ("linkcell_gpu.h", "linkcell_gpu.hpp"):
     shutil.copyfile(Path("include") / name, inc / name)
-# The cargo target installs a static archive beside the shared library.
-# On Windows that archive is linkcell.lib, the same name as the import
-# library -llinkcell needs. Keep the import library and drop the archive.
-implib = lib / "linkcell.dll.lib"
-static_lib = lib / "linkcell.lib"
-if implib.is_file():
-    if static_lib.is_file():
-        static_lib.unlink()
-    implib.replace(static_lib)
+# MSVC clients can link linkcell.lib directly for either the C or C++ API.
+# Its import objects refer to the two installed DLLs.
+if os.environ["target_platform"].startswith("win-"):
+    main_import = lib / "linkcell.dll.lib"
+    error_import = lib / "linkcell_eh.lib"
+    subprocess.run(
+        ["lib.exe", "/NOLOGO", f"/OUT:{lib / 'linkcell.lib'}",
+         str(main_import), str(error_import)],
+        check=True,
+    )
+    main_import.unlink()
 unix_static = lib / "liblinkcell.a"
 if unix_static.is_file():
     unix_static.unlink()
