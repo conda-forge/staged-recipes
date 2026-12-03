@@ -1,0 +1,102 @@
+context:
+  version: 0.1.0.dev3
+  revision: 09bee5db24177a213ae6a763897e6e5bb6b71207
+
+recipe:
+  name: rginstanton-split
+  version: ${{ version }}
+
+source:
+  url: https://github.com/lode-org/rginstanton/archive/${{ revision }}.tar.gz
+  sha256: 9c0b22a4aa0418e527c87e6cff2a4c70d693bb315c0bc5d0286d4f4ad41883ec
+
+outputs:
+  - package:
+      name: librginstanton
+    build:
+      number: 0
+      script:
+        - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+        - if: win
+          then: cargo cinstall --release --locked --features capi --library-type cdylib --prefix "%LIBRARY_PREFIX%"
+          else: cargo cinstall --release --locked --features capi --library-type cdylib --prefix "$PREFIX" --libdir "$PREFIX/lib"
+    requirements:
+      build:
+        - ${{ compiler('rust') }}
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - cargo-c
+        - cargo-bundle-licenses
+      run_exports:
+        - ${{ pin_subpackage('librginstanton', upper_bound='x.x') }}
+    tests:
+      - package_contents:
+          include:
+            - rginstanton.h
+          lib:
+            - rginstanton
+      - script:
+          - cmake -S abi -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          - cmake --build build
+          - ctest --test-dir build --output-on-failure
+        requirements:
+          run:
+            - ${{ compiler('c') }}
+            - cmake
+            - ninja
+            - pkg-config
+        files:
+          recipe:
+            - abi/CMakeLists.txt
+          source:
+            - tests/c/lineb_abi.c
+            - tests/c/main_abi_contract.h
+
+  - package:
+      name: rginstanton
+    build:
+      number: 0
+      script:
+        - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+        - python -m pip install . -vv --no-deps --no-build-isolation
+    requirements:
+      build:
+        - ${{ compiler('rust') }}
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+        - cargo-bundle-licenses
+      host:
+        - python
+        - pip
+        - scikit-build-core >=0.11
+        - nanobind ==3.1.0
+        - numpy >=1.24
+      run:
+        - python
+        - numpy >=1.24
+    tests:
+      - python:
+          imports:
+            - rginstanton
+          pip_check: true
+      - script:
+          - python examples/eckart.py
+        files:
+          source:
+            - examples/eckart.py
+
+about:
+  repository: https://github.com/lode-org/rginstanton
+  homepage: https://github.com/lode-org/rginstanton
+  summary: Fixed-energy instanton paths and harmonic quantum transition-state rates.
+  license: MIT AND BSD-3-Clause
+  license_file:
+    - LICENSE
+    - LICENSES/*.txt
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - HaoZeke
