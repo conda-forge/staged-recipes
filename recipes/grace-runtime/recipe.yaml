@@ -13,7 +13,16 @@ source:
 
 build:
   number: 0
-  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  skip:
+    - win     # MSVC can't compile the GCC/Clang vector extensions; upstream ships no Windows wheels either
+  script:
+    - if: osx
+      then: export OpenMP_ROOT="$PREFIX"
+    - if: osx and x86_64
+      then: export SKBUILD_CMAKE_DEFINE="GRACE_RUNTIME_ISAS=x86_64_v3"
+    - if: aarch64 or arm64
+      then: export SKBUILD_CMAKE_DEFINE="GRACE_RUNTIME_ISAS=aarch64"
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
   python:
     entry_points:
       - grace-runtime = grace_runtime.cli:main
@@ -29,6 +38,8 @@ requirements:
     - scikit-build-core >=1.1
     - nanobind >=3.1
     - pip
+    - if: osx
+      then: llvm-openmp
   run:
     - python
     - numpy
