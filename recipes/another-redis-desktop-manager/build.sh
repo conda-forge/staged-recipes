@@ -51,7 +51,7 @@ rm -f "${APP_DIR}/node_modules/font-list/libs/darwin/fontlist" \
 } >> third-party-licenses.txt
 
 # Launchers that run the app with conda-forge's electron.
-mkdir -p "${PREFIX}/bin" "${PREFIX}/Scripts"
+mkdir -p "${PREFIX}/bin"
 cat > "${PREFIX}/bin/${PKG_NAME}" <<SH
 #!/bin/sh
 HERE="\$(cd "\$(dirname "\$0")" && pwd)"
@@ -59,4 +59,4 @@ exec electron "\${HERE}/../share/${PKG_NAME}" "\$@"
 SH
 chmod +x "${PREFIX}/bin/${PKG_NAME}"
 printf '@echo off\r\ncall electron "%%~dp0..\\share\\%s" %%*\r\n' "${PKG_NAME}" \
-  > "${PREFIX}/Scripts/${PKG_NAME}.bat"
+  > "${PREFIX/bin/${PKG_NAME}.bat"
