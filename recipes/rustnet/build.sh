@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The OBS archive supplies vendor/ and Cargo's source replacement config.
-mv obs/vendor .
-mv obs/.cargo/config.toml .cargo/
+# Use the same vendored crates and Cargo configuration as the upstream PPA build.
+tar -xJf ppa/vendor.tar.xz
+cp ppa/cargo.config .cargo/config.toml
 export CARGO_NET_OFFLINE=true
 cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
 if [[ "$target_platform" == linux-* ]]; then
