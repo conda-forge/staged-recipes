@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+
+mkdir build
+cd build
+
+export CXXFLAGS="$CXXFLAGS -D_LIBCPP_DISABLE_AVAILABILITY"
+
+# Override the default Build_Deps=Always so that triqs_hartree_fock is taken from the host
+# environment rather than cloned. finufft is BUILD_ALWAYS in ctint's deps/, so it builds from
+# the tarball unpacked under deps/ regardless of this setting.
+cmake ${CMAKE_ARGS} \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DBuild_Deps=IfNotFound \
+    ..
+
+make -j${CPU_COUNT} VERBOSE=1
+CTEST_OUTPUT_ON_FAILURE=1 ctest
+make install
