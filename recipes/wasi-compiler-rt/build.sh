@@ -1,13 +1,14 @@
 #!/bin/bash
 set -ex
 
-CLANG_MAJOR=$(echo ${PKG_VERSION} | cut -d. -f1)
-RESOURCE_DIR=${PREFIX}/lib/clang/${CLANG_MAJOR}
-
 CLANG=$(which clang)
 CLANGXX=$(which clang++ || which clangxx || echo ${BUILD_PREFIX}/bin/clang++)
 LLVM_AR=$(which llvm-ar || ls ${BUILD_PREFIX}/bin/llvm-ar* | head -n1)
 LLVM_RANLIB=$(which llvm-ranlib || ls ${BUILD_PREFIX}/bin/llvm-ranlib* | head -n1)
+
+# derive major from the actual clang to avoid empty PKG_VERSION pitfalls
+CLANG_MAJOR=$("${CLANG}" -dumpversion | cut -d. -f1)
+RESOURCE_DIR=${PREFIX}/lib/clang/${CLANG_MAJOR}
 
 "${CLANG}" --version
 "${LLVM_AR}" --version

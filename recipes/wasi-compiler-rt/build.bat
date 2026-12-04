@@ -1,20 +1,12 @@
 @echo on
 setlocal enabledelayedexpansion
 
-for /f "tokens=1 delims=." %%i in ("%PKG_VERSION%") do (
-  set "MAJOR_VER=%%i"
-)
-:: CMake needs forward slashes even on Windows (else \b, \l escapes)
-set "LIB_FWD=%LIBRARY_PREFIX:\=/%"
-set "RESOURCE_DIR_FWD=%LIB_FWD%/lib/clang/%MAJOR_VER%"
-set "RESOURCE_DIR=%LIBRARY_PREFIX%\lib\clang\%MAJOR_VER%"
-
+:: resolve absolute tool paths first, then derive major from clang (robust vs empty PKG_VERSION)
 where clang
 where llvm-ar
 clang --version
 llvm-ar --version
 
-:: resolve absolute tool paths (CMake/Ninja need full paths, not PATH lookup)
 for /f "delims=" %%i in ('where clang') do set "CLANG_BIN=%%i" & goto :got_clang
 :got_clang
 for /f "delims=" %%i in ('where clang++') do set "CLANGXX_BIN=%%i" & goto :got_clangxx
@@ -23,6 +15,11 @@ for /f "delims=" %%i in ('where llvm-ar') do set "LLVM_AR_BIN=%%i" & goto :got_a
 :got_ar
 for /f "delims=" %%i in ('where llvm-ranlib') do set "LLVM_RANLIB_BIN=%%i" & goto :got_ranlib
 :got_ranlib
+for /f "tokens=1 delims=." %%i in ('clang -dumpversion') do set "MAJOR_VER=%%i"
+:: CMake needs forward slashes even on Windows (else \b, \l escapes)
+set "LIB_FWD=%LIBRARY_PREFIX:\=/%"
+set "RESOURCE_DIR_FWD=%LIB_FWD%/lib/clang/%MAJOR_VER%"
+set "RESOURCE_DIR=%LIBRARY_PREFIX%\lib\clang\%MAJOR_VER%"
 set "CLANG_FWD=%CLANG_BIN:\=/%"
 set "CLANGXX_FWD=%CLANGXX_BIN:\=/%"
 set "LLVM_AR_FWD=%LLVM_AR_BIN:\=/%"
