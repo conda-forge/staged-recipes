@@ -1,0 +1,107 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -16,13 +16,15 @@
+ file(STRINGS "${CMAKE_SOURCE_DIR}/macos-deployment-target" MACOS_DEPLOYMENT_TARGET LIMIT_COUNT 1)
+ set(CMAKE_OSX_DEPLOYMENT_TARGET "${MACOS_DEPLOYMENT_TARGET}" CACHE STRING "Minimum macOS version")
+ 
+-# Explicitly set sysroot so compile_commands.json works with any clang-tidy
+-execute_process(
+-    COMMAND xcrun --show-sdk-path
+-    OUTPUT_VARIABLE MACOS_SDK_PATH
+-    OUTPUT_STRIP_TRAILING_WHITESPACE
+-)
+-add_compile_options(-isysroot ${MACOS_SDK_PATH})
++if(NOT CMAKE_OSX_SYSROOT)
++    # Explicitly set sysroot so compile_commands.json works with any clang-tidy
++    execute_process(
++        COMMAND xcrun --show-sdk-path
++        OUTPUT_VARIABLE MACOS_SDK_PATH
++        OUTPUT_STRIP_TRAILING_WHITESPACE
++    )
++    add_compile_options(-isysroot ${MACOS_SDK_PATH})
++endif()
+ 
+ # Find required Apple frameworks
+ find_library(METAL_FRAMEWORK Metal REQUIRED)
+@@ -41,24 +43,18 @@
+     message(FATAL_ERROR "XLA PJRT headers not found. Run scripts/setup_deps.sh first.")
+ endif()
+ 
+-# Find Protobuf and Abseil (static builds from setup_deps.sh for wheel distribution)
+-# Prefer static libraries to avoid runtime dependencies
+-set(CMAKE_FIND_LIBRARY_SUFFIXES_ORIG ${CMAKE_FIND_LIBRARY_SUFFIXES})
+-set(CMAKE_FIND_LIBRARY_SUFFIXES ".a")
++find_package(absl REQUIRED CONFIG)
+ 
+-find_package(absl REQUIRED)
+-
+ # Find protoc executable from our prefix path before finding Protobuf package
+ find_program(Protobuf_PROTOC_EXECUTABLE protoc
+     HINTS ${CMAKE_PREFIX_PATH}
+     PATH_SUFFIXES bin
+ )
+-find_package(Protobuf REQUIRED)
++set(protobuf_MODULE_COMPATIBLE ON)
++find_package(Protobuf REQUIRED CONFIG)
+ message(STATUS "Found Protobuf: ${Protobuf_VERSION}")
+ message(STATUS "Found protoc: ${Protobuf_PROTOC_EXECUTABLE}")
+ 
+-set(CMAKE_FIND_LIBRARY_SUFFIXES ${CMAKE_FIND_LIBRARY_SUFFIXES_ORIG})
+-
+ # Generate C++ from proto files
+ protobuf_generate_cpp(PROTO_SRCS PROTO_HDRS src/proto/device_assignment.proto)
+ 
+@@ -194,30 +190,9 @@
+     target_compile_definitions(pjrt_plugin_mps PRIVATE MPS_LOG_LEVEL=$ENV{MPS_LOG_LEVEL})
+ endif()
+ 
+-# Core MLIR libraries (order matters for static linking)
+ set(MLIR_LIBS
+-    MLIRReconcileUnrealizedCasts
+-    MLIRPass
+-    MLIRTransforms
+-    MLIRFuncDialect
+-    MLIRFuncTransforms
+-    MLIRFuncInlinerExtension
+-    MLIRArithDialect
+-    MLIRComplexDialect
+-    MLIRQuantDialect
+-    MLIRShapeDialect
+-    MLIRTensorDialect
+-    MLIRDataLayoutInterfaces
+-    MLIRInferTypeOpInterface
+-    MLIRSideEffectInterfaces
+-    MLIRTransformUtils
+-    MLIRAnalysis
+-    MLIRIR
+-    MLIRParser
+-    MLIRBytecodeReader
+-    MLIRBytecodeWriter
+-    MLIRSupport
+-    LLVMSupport
++    MLIR
++    LLVM
+ )
+ 
+ # Collect found StableHLO libraries
+@@ -325,20 +300,3 @@
+     RUNTIME DESTINATION lib
+ )
+ 
+-# Install MLX metallib alongside the dylib so MLX's colocated search finds it.
+-# MLX's current_binary_dir() resolves to the dylib's directory (since MLX is
+-# statically linked), and load_default_library() checks for mlx.metallib there.
+-find_file(MLX_METALLIB mlx.metallib HINTS ${CMAKE_PREFIX_PATH} PATH_SUFFIXES lib)
+-if(MLX_METALLIB)
+-    message(STATUS "Found mlx.metallib: ${MLX_METALLIB}")
+-    # Copy to build lib dir (for editable installs where dylib is loaded directly)
+-    add_custom_command(TARGET pjrt_plugin_mps POST_BUILD
+-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+-            ${MLX_METALLIB} $<TARGET_FILE_DIR:pjrt_plugin_mps>/mlx.metallib
+-        COMMENT "Copying mlx.metallib alongside pjrt_plugin_mps"
+-    )
+-    # Install to wheel lib dir (for pip install from wheel)
+-    install(FILES ${MLX_METALLIB} DESTINATION lib)
+-else()
+-    message(WARNING "mlx.metallib not found - Metal GPU kernels will not be available")
+-endif()
