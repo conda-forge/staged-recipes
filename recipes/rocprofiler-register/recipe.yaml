@@ -1,0 +1,125 @@
+schema_version: 1
+
+context:
+  version: "7.2.4"
+
+recipe:
+  name: rocprofiler-register-split
+  version: ${{ version }}
+
+source:
+  url: https://github.com/ROCm/rocm-systems/releases/download/rocm-${{ version }}/rocprofiler-register.tar.gz
+  sha256: e20ecbd5da6a18263c082b21e4a3be8b0040650a258a442ff86ee1616545db27
+  patches:
+    - 0001-fix-fmt-find-package-order.patch
+    - 0002-disable-cpackaging.patch
+
+build:
+  number: 0
+  skip: not linux
+
+outputs:
+  - staging:
+      name: rocprofiler-register-build
+    build:
+      script: build.sh
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - ${{ compiler('cxx') }}
+        - cmake
+        - ninja
+      host:
+        # rocm-core is a host dependency by convention, see
+        # https://github.com/conda-forge/rocm-core-feedstock/issues/21
+        - rocm-core ${{ version }}.*
+        - glog
+        - fmt
+
+  - package:
+      name: librocprofiler-register
+    inherit: rocprofiler-register-build
+    build:
+      files:
+        include:
+          - "**/*"
+        exclude:
+          - include/**
+          - lib/*.a
+          - lib/cmake/**
+          - lib/pkgconfig/**
+          - share/pkgconfig/**
+          - share/doc/**
+    tests:
+      - package_contents:
+          lib:
+            - rocprofiler-register
+          files:
+            not_exists:
+              - include/**
+              - lib/*.a
+      - requirements:
+          run:
+            - python
+        script:
+          - >-
+            python -c "import ctypes, os;
+            lib = ctypes.CDLL(os.path.join(os.environ['PREFIX'], 'lib/librocprofiler-register.so.0'));
+            lib.rocprofiler_register_error_string.restype = ctypes.c_char_p;
+            assert lib.rocprofiler_register_error_string(0)"
+
+  - package:
+      name: librocprofiler-register-devel
+    inherit:
+      from: rocprofiler-register-build
+      run_exports: false
+    build:
+      files:
+        - include/**
+        - lib/*.a
+        - lib/cmake/**
+        - lib/pkgconfig/**
+        - share/pkgconfig/**
+        - share/doc/**
+    requirements:
+      run:
+        - ${{ pin_subpackage('librocprofiler-register', exact=True) }}
+      run_exports:
+        - ${{ pin_subpackage('librocprofiler-register', upper_bound='x.x') }}
+    tests:
+      - requirements:
+          run:
+            - cmake-package-check
+            - ${{ compiler('c') }}
+            - ${{ compiler('cxx') }}
+        script:
+          - cmake-package-check rocprofiler-register --targets rocprofiler-register::rocprofiler-register
+      - package_contents:
+          include:
+            - rocprofiler-register/rocprofiler-register.h
+            - rocprofiler-register/version.h
+          files:
+            exists:
+              - lib/cmake/rocprofiler-register/rocprofiler-register-config.cmake
+            not_exists:
+              - lib/librocprofiler-register.so*
+              - lib/*.a
+
+about:
+  homepage: https://rocm.docs.amd.com/projects/rocprofiler-register/en/latest/
+  repository: https://github.com/ROCm/rocm-systems
+  license: MIT
+  license_family: MIT
+  license_file: LICENSE.md
+  summary: "Registration library coordinating ROCm runtime API table interception for rocprofiler"
+  description: |
+    rocprofiler-register is a helper library that coordinates modification of
+    the intercept API tables of HSA, HIP, and ROCTx runtime libraries by
+    rocprofiler-sdk without relying on per-runtime environment variables.
+
+extra:
+  feedstock-name: rocprofiler-register
+  recipe-maintainers:
+    - flferretti
+    - conda-forge/rocm-core
