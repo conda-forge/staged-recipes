@@ -20,7 +20,7 @@ target_include_directories(ufbx PUBLIC
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 
 # Patch releases keep the ABI, while 0.y releases can break it:
-# https://github.com/ufbx/ufbx/blob/v0.23.1/README.md#versioning
+# https://github.com/ufbx/ufbx/blob/v0.23.2/README.md#versioning
 set_target_properties(ufbx PROPERTIES
   VERSION ${PROJECT_VERSION}
   SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR})
