@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euxo pipefail
 
+# Workaround to get a passing build in staged-recipes, remove once the feedstock is created and we can
+# use a more powerful builder
+export CONDA_FORGE_DEFAULT_ROCM_GPU_TARGETS=gfx1151
+
 # Use packaged fmt and rocm-cmake rather than downloading dependencies.
 # RCCL's toolchain reads CXX from the conda-forge Clang activation.
 # CMAKE_ARGS contains separate command-line options.
