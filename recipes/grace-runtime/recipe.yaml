@@ -1,0 +1,72 @@
+schema_version: 1
+
+context:
+  version: "0.1.4"
+
+package:
+  name: grace-runtime
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/g/grace-runtime/grace_runtime-${{ version }}.tar.gz
+  sha256: 839e1dec87741151b9a687e26471b297c54d84a8e6275847bde1d75cfb1ed90c
+
+build:
+  number: 0
+  skip:
+    - win     # MSVC can't compile the GCC/Clang vector extensions; upstream ships no Windows wheels either
+  script:
+    - if: osx
+      then: export OpenMP_ROOT="$PREFIX"
+    - if: osx and x86_64
+      then: export SKBUILD_CMAKE_DEFINE="GRACE_RUNTIME_ISAS=x86_64_v3"
+    - if: aarch64 or arm64
+      then: export SKBUILD_CMAKE_DEFINE="GRACE_RUNTIME_ISAS=aarch64"
+    - if: linux
+      then: export CMAKE_GENERATOR="Ninja"
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    entry_points:
+      - grace-runtime = grace_runtime.cli:main
+
+requirements:
+  build:
+    - cmake
+    - ninja 
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+  host:
+    - python
+    - scikit-build-core >=1.1
+    - nanobind >=3.1
+    - pip
+    - if: osx
+      then: llvm-openmp
+  run:
+    - python
+    - numpy
+    - ase
+    - tqdm
+    - spglib >=2.5
+
+tests:
+  - python:
+      imports:
+        - grace_runtime
+      pip_check: true
+  - requirements:
+      run:
+        - pip
+        - python
+    script:
+      - grace-runtime --help
+
+about:
+  summary: Fast CPU and GPU inference of GRACE and PACE interatomic potentials with ASE, batching and TorchSim
+  license: Apache-2.0
+  license_file: LICENSE.md
+  homepage: https://github.com/ICAMS/grace-runtime
+
+extra:
+  recipe-maintainers:
+    - jan-janssen
