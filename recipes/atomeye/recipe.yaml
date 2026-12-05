@@ -1,0 +1,167 @@
+context:
+  version: "3.3.2"
+
+package:
+  name: atomeye
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/a/atomeye/atomeye-${{ version }}.tar.gz
+  sha256: dc67d8cedacff535f6c54f048ff8c6597fa175bf25ebf527f46a8cf248c9c520
+
+build:
+  number: 0
+  script:
+    # Xlib on Linux, as in the wheels on PyPI; native windows through SDL3
+    # on macOS and Windows. GSL (GPL) and LAPACK are optional and not
+    # needed by the viewer.
+    - if: linux
+      then: >-
+        ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+        -Csetup-args=-Dwindow_system=x11
+        -Csetup-args=-Dline_editor=libedit
+        -Csetup-args=-Dextxyz=enabled
+        -Csetup-args=-Dhdf5=enabled
+        -Csetup-args=-Dgsl=disabled
+        -Csetup-args=-Dlapack=disabled
+    - if: osx
+      then: >-
+        ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+        -Csetup-args=-Dwindow_system=sdl3
+        -Csetup-args=-Dline_editor=libedit
+        -Csetup-args=-Dextxyz=enabled
+        -Csetup-args=-Dhdf5=enabled
+        -Csetup-args=-Dgsl=disabled
+        -Csetup-args=-Dlapack=disabled
+    # Windows: the viewer is C99 with GNU extensions and POSIX threads, so
+    # it is built with MinGW-w64, as upstream does for its wheel. That
+    # cannot make an extension module for this Python, so the package has
+    # the viewer program, run from Python as a separate process, and not
+    # the in-process module.
+    # (pkg-config leaves out the include and library directories of the
+    # environment, which only the Microsoft compiler searches by itself)
+    - if: win
+      then:
+        - set "PKG_CONFIG_ALLOW_SYSTEM_CFLAGS=1"
+        - set "PKG_CONFIG_ALLOW_SYSTEM_LIBS=1"
+        - >-
+          ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+          -Csetup-args=-Dwindow_system=sdl3
+          -Csetup-args=-Dline_editor=none
+          -Csetup-args=-Dextxyz=enabled
+          -Csetup-args=-Dhdf5=enabled
+          -Csetup-args=-Dgsl=disabled
+          -Csetup-args=-Dlapack=disabled
+          -Csetup-args=-Dpython_extension=false
+  python:
+    entry_points:
+      - atomeye = atomeye:main
+
+requirements:
+  build:
+    - if: win
+      then:
+        - ${{ compiler('m2w64_c') }}
+        - ${{ stdlib('m2w64_c') }}
+      else:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+    - pkgconf
+    - ninja
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - numpy
+        - pyleri
+  host:
+    - python
+    - pip
+    - meson-python >=0.17
+    - meson >=1.1
+    - numpy
+    # generates the C grammar of the Extended XYZ reader, at build time only
+    - pyleri
+    - libpng
+    - libjpeg-turbo
+    - zlib
+    - pcre2
+    # NetCDF-4 trajectories are HDF5 files
+    - hdf5
+    - if: unix
+      then:
+        - libedit
+    - if: linux
+      then:
+        - xorg-xorgproto
+        - xorg-libx11
+        - xorg-libxext
+        - xorg-libxpm
+    - if: osx or win
+      then:
+        - sdl3
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - atomeye
+        # views drawn here and shown in a browser or a terminal
+        - atomeye.viewport
+        - atomeye.terminal
+      pip_check: true
+  - script:
+      interpreter: python
+      content: |
+        import os, subprocess, atomeye
+        # the viewer itself, rendering offscreen: no display is needed
+        with open("test.xyz", "w", newline="\n") as f:
+            f.write('2\nLattice="5 0 0 0 5 0 0 0 5" Properties=species:S:1:pos:R:3\n'
+                    'Si 0 0 0\nSi 1.3 1.3 1.3\n')
+        with open("test.script", "w", newline="\n") as f:
+            f.write("resize 200 200\ncapture_png test.png\nquit\n")
+        subprocess.run(["atomeye", "-nowindow", "-f=test.script", "test.xyz"],
+                       stdin=subprocess.DEVNULL, check=True)
+        assert os.path.getsize("test.png") > 0
+        # a NetCDF-4 trajectory, which is read with HDF5
+        with open("nc4.script", "w", newline="\n") as f:
+            f.write("resize 200 200\ncapture_png nc4.png\nquit\n")
+        subprocess.run(["atomeye", "-nowindow", "-f=nc4.script", "tests/nc4.nc"],
+                       stdin=subprocess.DEVNULL, check=True)
+        assert os.path.getsize("nc4.png") > 0
+        # the Python module finds the viewer it runs for the ASE plugin
+        assert os.access(atomeye.find_binary(), os.X_OK)
+    files:
+      source:
+        - tests/nc4.nc
+    requirements:
+      run:
+        - python
+
+about:
+  homepage: https://github.com/jameskermode/AtomEye
+  summary: AtomEye, the atomistic configuration viewer by Ju Li, with a Python interface that works with ASE
+  description: |
+    AtomEye is a fast viewer for atomistic configurations and trajectories,
+    written by Ju Li, with the scripting interface and parallel rendering of
+    AtomEye 3 by Futoshi Shimizu. It draws large configurations as shaded
+    spheres with its own software renderer, and is driven by the mouse, the
+    keyboard, typed commands or scripts. This version adds Extended XYZ
+    files, native windows on current systems, offscreen rendering and a
+    Python module that registers itself as an ASE viewer.
+
+    Please cite J. Li, Modelling Simul. Mater. Sci. Eng. 11 (2003) 173.
+  license: MIT
+  # LICENSE covers AtomEye; the others are for the Extended XYZ reader and
+  # its parser library, which are compiled into the viewer.
+  license_file:
+    - LICENSE
+    - extxyz/LICENSE
+    - extxyz/libcleri/LICENSE.md
+  documentation: https://github.com/jameskermode/AtomEye#readme
+  repository: https://github.com/jameskermode/AtomEye
+
+extra:
+  recipe-maintainers:
+    - jameskermode
