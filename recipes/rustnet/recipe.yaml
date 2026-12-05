@@ -1,0 +1,64 @@
+schema_version: 1
+
+context:
+  version: "1.8.0"
+
+package:
+  name: rustnet
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/domcyrus/rustnet/archive/refs/tags/v${{ version }}.tar.gz
+    sha256: 86f4566f02f9266a33c24ed667d15f6f645a810d670f44fe59c113d98d9edd9e
+  - url: https://ppa.launchpadcontent.net/domcyrus/rustnet/ubuntu/pool/main/r/rustnet-monitor/rustnet-monitor_${{ version }}-1ubuntu1+noble1.debian.tar.xz
+    sha256: e86272e1a8c070d1723b89b50e75193804b6d80fef880c0966e5d15c0f51a5de
+    target_directory: ppa
+
+build:
+  number: 0
+  skip: target_platform not in ["linux-64", "linux-aarch64", "osx-64", "osx-arm64"]
+  script: build.sh
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+    - if: linux
+      then:
+        - clang
+        - make
+        - pkgconf
+  host:
+    # macOS supplies Apple libpcap, including its PKTAP capture device.
+    - if: linux
+      then:
+        - libpcap
+        - elfutils
+        - zlib
+
+tests:
+  - script:
+      - test "$(rustnet --version)" = "rustnet ${{ version }}"
+      - rustnet --help
+
+about:
+  homepage: https://github.com/domcyrus/rustnet
+  summary: Per-process network monitor with a terminal UI and headless JSON output
+  description: |
+    Packet capture on Linux requires CAP_NET_RAW. On modern Linux kernels,
+    eBPF process attribution also uses CAP_BPF and CAP_PERFMON. On macOS,
+    basic capture requires access to /dev/bpf* and PKTAP requires root.
+    See the permissions section of the installation guide for setup.
+  documentation: https://github.com/domcyrus/rustnet/blob/v${{ version }}/INSTALL.md#permissions-setup
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+    - if: linux
+      then: vendor/libbpf-sys/libbpf/LICENSE.BSD-2-Clause
+
+extra:
+  recipe-maintainers:
+    - domcyrus
