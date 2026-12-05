@@ -1,0 +1,90 @@
+context:
+  version: "3.5.5"
+
+package:
+  name: libmanifold
+  version: ${{ version }}
+
+source:
+  url: https://github.com/elalish/manifold/releases/download/v${{ version }}/manifold-${{ version }}.tar.gz
+  sha256: 5b5bb677e819a73a7b4ac96bbf95d35120b2fc324bb22446a6b717a30bca82c0
+
+build:
+  number: 0
+  script:
+    - if: unix
+      then: |
+        cmake -S . -B build -G Ninja ${CMAKE_ARGS} \
+          -DBUILD_SHARED_LIBS=ON \
+          -DMANIFOLD_CROSS_SECTION=ON \
+          -DMANIFOLD_DOWNLOADS=OFF \
+          -DMANIFOLD_PAR=ON \
+          -DMANIFOLD_PYBIND=OFF \
+          -DMANIFOLD_TEST=OFF
+        cmake --build build --parallel ${CPU_COUNT}
+        cmake --install build
+      else: |
+        cmake -S . -B build -G Ninja %CMAKE_ARGS% ^
+          -DBUILD_SHARED_LIBS=ON ^
+          -DCMAKE_WINDOWS_EXPORT_ALL_SYMBOLS=ON ^
+          -DMANIFOLD_CROSS_SECTION=ON ^
+          -DMANIFOLD_DOWNLOADS=OFF ^
+          -DMANIFOLD_PAR=ON ^
+          -DMANIFOLD_PYBIND=OFF ^
+          -DMANIFOLD_TEST=OFF
+        if %ERRORLEVEL% neq 0 exit 1
+        cmake --build build --parallel %CPU_COUNT%
+        if %ERRORLEVEL% neq 0 exit 1
+        cmake --install build
+        if %ERRORLEVEL% neq 0 exit 1
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+  host:
+    - clipper2
+    - tbb-devel
+  run_exports:
+    - ${{ pin_subpackage('libmanifold', upper_bound='x') }}
+
+tests:
+  - package_contents:
+      include:
+        - manifold/manifold.h
+        - manifold/cross_section.h
+      lib:
+        - manifold
+  - script:
+      - cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - cmake --build build
+      - if: unix
+        then: ./build/test_manifold
+        else: build\test_manifold.exe
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+      run:
+        - clipper2
+        - tbb-devel
+    files:
+      recipe:
+        - CMakeLists.txt
+        - test_manifold.cpp
+
+about:
+  homepage: https://manifoldcad.org
+  repository: https://github.com/elalish/manifold
+  summary: Geometry library for topological robustness
+  license: Apache-2.0
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - roaldarbol
