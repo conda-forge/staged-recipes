@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -eux
 
-cmake
+env
+
+cmake \
     -B build \
     -D BUILD_SHARED_LIBS=ON \
     -D CMAKE_BUILD_TYPE=Release \

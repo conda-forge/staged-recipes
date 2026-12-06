@@ -1,5 +1,7 @@
 @echo on
 
+set
+
 set "CXXFLAGS=%CXXFLAGS% /EHsc"
 
 cmake ^
