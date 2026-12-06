@@ -1,0 +1,37 @@
+--- a/build-node-runtime.mjs
++++ b/build-node-runtime.mjs
+@@ -30,11 +30,7 @@
+ const scriptDirectory = dirname(fileURLToPath(import.meta.url))
+ const driverRoot = resolve(scriptDirectory, "..")
+ const typescriptRoot = join(driverRoot, "typescript")
+-const upstreamRoot = join(
+-  typescriptRoot,
+-  "node_modules",
+-  "uniffi-bindgen-react-native",
+-)
++const upstreamRoot = resolve(driverRoot, "..", "ubjs-src")
+ const outputIndex = process.argv.indexOf("--output")
+ if (outputIndex < 0 || !process.argv[outputIndex + 1]) {
+   throw new Error("usage: build-node-runtime.mjs --output <path> [--target <triple>]")
+@@ -153,12 +149,20 @@
+   cpSync(join(upstreamRoot, "runtimes", "napi"), join(runtimeRoot, "napi"), {
+     recursive: true,
+   })
++  copyFileSync(join(driverRoot, "cua-Cargo.lock"), join(runtimeRoot, "napi", "Cargo.lock"))
++  const licenses = spawnSync("cargo-bundle-licenses", ["--format", "yaml", "--output", join(driverRoot, "THIRDPARTY.yml")], {
++    cwd: join(runtimeRoot, "napi"),
++    env: cargoEnvironment(),
++    stdio: "inherit",
++  })
++  if (licenses.error) throw licenses.error
++  if (licenses.status !== 0) throw new Error(`cargo-bundle-licenses exited with status ${licenses.status}`)
+   const registerPath = join(runtimeRoot, "napi", "src", "register", "mod.rs")
+   writeFileSync(registerPath, patchRegister(readFileSync(registerPath, "utf8")))
+   const callPath = join(runtimeRoot, "napi", "src", "call", "mod.rs")
+   writeFileSync(callPath, patchCall(readFileSync(callPath, "utf8")))
+ 
+-  const args = ["build", "--release", "--manifest-path", join(runtimeRoot, "napi", "Cargo.toml")]
++  const args = ["build", "--release", "--locked", "--manifest-path", join(runtimeRoot, "napi", "Cargo.toml")]
+   if (target) args.push("--target", target)
+   const result = spawnSync("cargo", args, {
+     env: cargoEnvironment(),
