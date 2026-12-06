@@ -1,0 +1,65 @@
+context:
+  version: "1.9.5"
+
+package:
+  name: tailmux
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/GrowlyX/tailmux/archive/refs/tags/v${{ version }}.tar.gz
+    sha256: 10968dcf4b6ff105f6a7d3ab1d2e04dfd1bcb955187f779e68ed3f90938cbe9a
+    target_directory: src
+  # github.com/golang/freetype (Linux-only dependency) is dual-licensed FTL / GPL-2.0-or-later,
+  # which go-licenses cannot classify, so its license files are packaged manually.
+  - url: https://raw.githubusercontent.com/golang/freetype/e2365dfdc4a05e4b8299a783240d4a7d5a65d4e4/LICENSE
+    sha256: d3ba056adc2b7909e95681deaae397fb37c97ed491a920f491214f07b62c41d0
+    file_name: LICENSE-golang-freetype
+  - url: https://raw.githubusercontent.com/golang/freetype/e2365dfdc4a05e4b8299a783240d4a7d5a65d4e4/licenses/ftl.txt
+    sha256: f4b133e25df1f86ad3ffea453aa0e613f0474f34778dbbb3e437e7b2724937d8
+    file_name: LICENSE-golang-freetype-ftl.txt
+
+build:
+  number: 0
+  script:
+    env:
+      CGO_ENABLED: "0"
+      GOTOOLCHAIN: local
+    content:
+      - cd src
+      - go-licenses save ./cmd/tailmux --save_path ../library_licenses --ignore github.com/GrowlyX/tailmux --ignore github.com/golang/freetype
+      - if: unix
+        then: go build -v -trimpath -o $PREFIX/bin/tailmux -ldflags="-s -w -X main.version=${{ version }} -X main.selfUpdate=off" ./cmd/tailmux
+        else: go build -v -trimpath -o %LIBRARY_BIN%\tailmux.exe -ldflags="-s -X main.version=${{ version }} -X main.selfUpdate=off" ./cmd/tailmux
+
+requirements:
+  build:
+    - ${{ compiler("go-nocgo") }}
+    - go-licenses
+
+tests:
+  - script:
+      - tailmux version
+  - package_contents:
+      bin:
+        - tailmux
+      strict: true
+
+about:
+  homepage: https://github.com/GrowlyX/tailmux
+  summary: Stay on multiple Tailscale tailnets at once
+  description: |
+    tailmux lets you be connected to multiple Tailscale tailnets at the same
+    time. It ships a CLI and a daemon that manage one tailnet connection per
+    network.
+  license: BSD-3-Clause
+  license_file:
+    - src/LICENSE
+    - library_licenses/
+    - LICENSE-golang-freetype
+    - LICENSE-golang-freetype-ftl.txt
+  documentation: https://github.com/GrowlyX/tailmux/tree/main/docs
+  repository: https://github.com/GrowlyX/tailmux
+
+extra:
+  recipe-maintainers:
+    - pavelzw
