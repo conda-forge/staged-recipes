@@ -1,0 +1,55 @@
+context:
+  version: "1.9.5"
+
+package:
+  name: tailmux
+  version: ${{ version }}
+
+source:
+  url: https://github.com/GrowlyX/tailmux/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 10968dcf4b6ff105f6a7d3ab1d2e04dfd1bcb955187f779e68ed3f90938cbe9a
+  target_directory: src
+
+build:
+  number: 0
+  script:
+    env:
+      CGO_ENABLED: "0"
+      GOTOOLCHAIN: local
+    content:
+      - cd src
+      - go-licenses save ./cmd/tailmux --save_path ../library_licenses --ignore github.com/GrowlyX/tailmux
+      - if: unix
+        then: go build -v -trimpath -o $PREFIX/bin/tailmux -ldflags="-s -w -X main.version=${{ version }} -X main.selfUpdate=off" ./cmd/tailmux
+        else: go build -v -trimpath -o %LIBRARY_BIN%\tailmux.exe -ldflags="-s -X main.version=${{ version }} -X main.selfUpdate=off" ./cmd/tailmux
+
+requirements:
+  build:
+    - ${{ compiler("go-nocgo") }}
+    - go-licenses
+
+tests:
+  - script:
+      - tailmux version
+  - package_contents:
+      bin:
+        - tailmux
+      strict: true
+
+about:
+  homepage: https://github.com/GrowlyX/tailmux
+  summary: Stay on multiple Tailscale tailnets at once
+  description: |
+    tailmux lets you be connected to multiple Tailscale tailnets at the same
+    time. It ships a CLI and a daemon that manage one tailnet connection per
+    network.
+  license: BSD-3-Clause
+  license_file:
+    - src/LICENSE
+    - library_licenses/
+  documentation: https://github.com/GrowlyX/tailmux/tree/main/docs
+  repository: https://github.com/GrowlyX/tailmux
+
+extra:
+  recipe-maintainers:
+    - pavelzw
