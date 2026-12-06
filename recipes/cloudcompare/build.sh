@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euxo pipefail
-# bundled copies of libraries conda-forge provides (see the patches)
+# bundled copies of libraries conda-forge provides
 rm -rf libs/qCC_io/extern/shapelib libs/qCC_io/extern/dxflib qCC/extern/QCustomPlot
 QDARKSTYLE=$(ls -d ${BUILD_PREFIX}/lib/python3.*/site-packages/qdarkstyle)
 EXTRA=""

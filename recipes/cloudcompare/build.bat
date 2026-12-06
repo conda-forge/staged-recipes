@@ -1,5 +1,5 @@
 @echo on
-:: bundled copies of libraries conda-forge provides (see the patches)
+:: bundled copies of libraries conda-forge provides
 if exist libs\qCC_io\extern\shapelib rmdir /s /q libs\qCC_io\extern\shapelib
 if exist libs\qCC_io\extern\dxflib rmdir /s /q libs\qCC_io\extern\dxflib
 if exist qCC\extern\QCustomPlot rmdir /s /q qCC\extern\QCustomPlot
