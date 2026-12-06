@@ -1,6 +1,9 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json
 context:
   version: "3.7.4"
+  sample: doc/sample-models/word_font.txt
+  expect_sample_columns: |-
+    Font Style Size Color Under UStyle UColor Strike DblStr SupScr SubScr Shadow Outline Emboss Engrave Small Caps Hidden
 
 recipe:
   name: pict-split
@@ -23,6 +26,15 @@ outputs:
     build:
       script:
         file: build-pict
+        env:
+          PICT_CMAKE_ARGS:
+            -B build
+            -S .
+            -G Ninja
+            -D BUILD_SHARED_LIBS=ON
+            -D CMAKE_BUILD_TYPE=Release
+            -D CMAKE_BUILD_WITH_INSTALL_RPATH=ON
+
     requirements:
       build:
         - ${{ compiler("c") }}
@@ -47,10 +59,17 @@ outputs:
       - files:
           source:
             - test/**
+            - ${{ sample }}
         requirements:
           run:
             - perl
+            - if: win
+              then:
+                - m2-grep
         script:
+          - pict "${{ sample }}"
+          # check for first line as tab-delimited names of columns
+          - pict "${{ sample }}" | grep -P "${{ expect_sample_columns | split | join("\\\\t") }}"
           - cd test
           - perl test.pl "${{ '${PREFIX}/bin/' if unix else '%LIBRARY_BIN%\\' }}pict" test.log
 

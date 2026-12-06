@@ -1,23 +1,14 @@
 @echo on
 
-set
-
 set "CXXFLAGS=%CXXFLAGS% /EHsc"
 
 cmake ^
-    -B build ^
-    -D BUILD_SHARED_LIBS=ON ^
-    -D CMAKE_BUILD_TYPE=Release ^
-    -D CMAKE_BUILD_WITH_INSTALL_RPATH=ON ^
-    -D CMAKE_CXX_COMPILER="%CXX%" ^
-    -D CMAKE_CXX_FLAGS="%CXXFLAGS%" ^
+    %CMAKE_ARGS% ^
+    %PICT_CMAKE_ARGS% ^
     -D CMAKE_INSTALL_PREFIX="%LIBRARY_PREFIX%" ^
-    -D CMAKE_PREFIX_PATH="%LIBRARY_PREFIX%" ^
-    -G Ninja ^
-    -S . ^
     || exit 2
 
-cmake --build build --target install ^^
+cmake --build build --target install ^
     || exit 3
 
 md "%LIBRARY_LIB%" ^
