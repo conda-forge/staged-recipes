@@ -17,6 +17,23 @@ copy /Y "%DIST_INFO%\LICENSE" . || exit /b 1
 copy /Y "%DIST_INFO%\NOTICES.txt" . || exit /b 1
 copy /Y "%DIST_INFO%\HYPER_API_OSS_disclosure.txt" . || exit /b 1
 
-REM Windows symlinks need elevated privileges and a built package archive
-REM can't preserve a hardlink/junction's dedup anyway, so just keep the
-REM wheel's own bundled tableauhyperapi.dll and hyper\ engine dir as-is.
+REM The wheel bundles its own copy of the client library and Hyper engine.
+REM tableauhyperapi.impl.util.find_hyper_api_library() honors a HYPER_API_PATH
+REM env var before falling back to its own bundled bin\, so point that at
+REM libtableauhyperapi's install (%LIBRARY_BIN%, already on PATH) via
+REM activate/deactivate scripts instead of duplicating ~200MB of binaries,
+REM then drop the wheel's own bundled copies.
+if not exist "%PREFIX%\etc\conda\activate.d" mkdir "%PREFIX%\etc\conda\activate.d" || exit /b 1
+if not exist "%PREFIX%\etc\conda\deactivate.d" mkdir "%PREFIX%\etc\conda\deactivate.d" || exit /b 1
+(
+  echo @echo off
+  echo set "HYPER_API_PATH=%%CONDA_PREFIX%%\Library\bin"
+) > "%PREFIX%\etc\conda\activate.d\tableauhyperapi-activate.bat" || exit /b 1
+(
+  echo @echo off
+  echo set "HYPER_API_PATH="
+) > "%PREFIX%\etc\conda\deactivate.d\tableauhyperapi-deactivate.bat" || exit /b 1
+
+set PKG_BIN=%PREFIX%\Lib\site-packages\tableauhyperapi\bin
+del /F /Q "%PKG_BIN%\tableauhyperapi.dll" || exit /b 1
+rmdir /S /Q "%PKG_BIN%\hyper" || exit /b 1
