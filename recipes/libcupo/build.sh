@@ -6,8 +6,8 @@
 # build/, where a build of the repository has them; here they go to lib/:
 #   build/libcupo.so.<VERSION>         -> lib/libcupo.so.<VERSION>  (libcupo)
 #   build/libcupo.so.<ABI>, build/libcupo.so, its links, to lib/ as links (libcupo)
-#   include/cupo/                      -> include/cupo/             (libcupo-dev)
-#   build/cmake/CupoRuntime/           -> lib/cmake/CupoRuntime/    (libcupo-dev)
+#   include/cupo/                      -> include/cupo/             (libcupo-devel)
+#   build/cmake/CupoRuntime/           -> lib/cmake/CupoRuntime/    (libcupo-devel)
 #   share/cmake/CupoConvolution/       -> share/cmake/CupoConvolution/
 #   build/runtime_build.json          -> share/cupo/runtime_build.json
 #   build/ltoir/<variant>/cupo_math.cu.o -> lib/cupo/ltoir/<variant>/ (LTO-IR objects)

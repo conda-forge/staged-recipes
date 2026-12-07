@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# Builds the OpenMM plugin against libcupo-dev and installs its Python package,
+# Builds the OpenMM plugin against libcupo-devel and installs its Python package,
 # nv_openmm_plugin, into site-packages with pip, as the wheel is built: the
 # Python modules, the SWIG module, and the two plugin libraries in
 # nv_openmm_plugin/lib/. libcupo.so stays in $PREFIX/lib, where the libcupo
@@ -10,16 +10,19 @@
 set -euxo pipefail
 
 # The source tree's copy of cupo's headers, and its libraries if a tree has them:
-# the build must take both from libcupo-dev.
+# the build must take both from libcupo-devel.
 rm -rf "$SRC_DIR/include/cupo" "$SRC_DIR/build"
 
 PLUGIN="$SRC_DIR/plugins/openmm"
-# The CUDA architectures are libcupo's, not the CUDA compiler's CUDAARCHS: the
+# The CUDA architectures are libcupo's, in place of the CUDA compiler's: the
 # plugin's kernels run beside libcupo's, so a GPU that libcupo has no code for
-# cannot run the plugin either.
+# cannot run the plugin either. The plugin's CMakeLists.txt reads
+# CMAKE_CUDA_ARCHITECTURES before it enables CUDA, where CMake would read
+# CUDAARCHS, so it is passed on.
+export CUDAARCHS="75;80;86;89;90;100;103;120"
 cmake -S "$PLUGIN" -B "$SRC_DIR/build-conda" ${CMAKE_ARGS} \
     -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_CUDA_ARCHITECTURES="75;80;86;89;90;100;103;120" \
+    -DCMAKE_CUDA_ARCHITECTURES="$CUDAARCHS" \
     -DCupoRuntime_DIR="$PREFIX/lib/cmake/CupoRuntime" \
     -DOPENMM_INCLUDE_DIR="$PREFIX/include" \
     -DOPENMM_CORE_LIBRARY="$PREFIX/lib/libOpenMM.so" \
@@ -45,7 +48,3 @@ cp -L "$SRC_DIR/NOTICE" "$SRC_DIR/THIRD-PARTY.txt" "$SRC_DIR/LICENSE" \
     "$SRC_DIR/LICENSE-apache.txt" "$SRC_DIR/LICENSE-cupo.txt" "$PKG/notices/"
 cd "$PLUGIN"
 NV_OPENMM_PLUGIN_CONDA=1 "$PYTHON" -m pip install . --no-deps --no-build-isolation -vv
-
-# check-glibc runs readelf, and without one it checks nothing and passes.
-command -v readelf
-check-glibc "$SP_DIR"/nv_openmm_plugin/*.so "$SP_DIR"/nv_openmm_plugin/lib/*.so

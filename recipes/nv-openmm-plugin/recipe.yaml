@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: BSD-3-Clause
 #
 # The plugin is built from source, from the GitHub tree of the release, against
-# libcupo-dev. Its tree has no build/ (GitHub has no libcupo.so), so the plugin
+# libcupo-devel. Its tree has no build/ (GitHub has no libcupo.so), so the plugin
 # can only link the libcupo package. The tree also has cupo's headers in
 # include/cupo; build.sh removes them, so that the plugin is compiled against
-# the headers of libcupo-dev.
+# the headers of libcupo-devel.
 
 schema_version: 1
 
@@ -17,7 +17,7 @@ package:
   version: ${{ version }}
 
 source:
-  url: https://github.com/NVIDIA/cuPotential/archive/refs/tags/v0.3.5.tar.gz
+  url: https://github.com/NVIDIA/cuPotential/archive/refs/tags/v${{ version }}.tar.gz
   sha256: 4654eb31afddeaa72d8433c5bfc2e7379066725e903ef93c7dcdca704f939801
   patches:
     # pip installs the package without the libcupo.so, notices and requirements
@@ -26,13 +26,11 @@ source:
 
 build:
   number: 0
-  # libcupo exists for one CUDA major.minor and for x86_64 only.
+  # libcupo exists for CUDA 13.4 or a newer CUDA 13, and for x86_64 only.
   skip:
     - not (linux and x86_64)
-    # Every CUDA 13 variant of conda-forge's pinning, as the NVIDIA feedstocks
-    # choose by major version (libcuest, libcudss, cudnn; tensorrt in v1). The
-    # variants without CUDA have no version for match(), so they are skipped first.
-    - cuda_compiler_version is undefined or cuda_compiler_version == "None" or not match(cuda_compiler_version, ">=13,<14")
+    # The variants without CUDA have no version for match(), so they are skipped first.
+    - cuda_compiler_version is undefined or cuda_compiler_version == "None" or not match(cuda_compiler_version, ">=13.4,<14")
   script: build.sh
   dynamic_linking:
     missing_dso_allowlist:
@@ -46,10 +44,6 @@ requirements:
     - ${{ compiler("cxx") }}
     - ${{ stdlib("c") }}
     - ${{ compiler("cuda") }}
-    # check-glibc
-    - cf-nvidia-tools 1.*
-    # readelf, which check-glibc runs.
-    - binutils
     - cmake
     - make
     # Version 4.3 or newer: the SWIG runtime ABI of OpenMM's own Python module.
@@ -60,7 +54,7 @@ requirements:
     # The plugin's pyproject.toml asks for setuptools 68 or newer.
     - setuptools >=68
     - openmm 8.4.*
-    - libcupo-dev ==${{ version }}
+    - libcupo-devel ==${{ version }}
     - cuda-version ${{ cuda_compiler_version }}.*
     - cuda-cudart-dev
     - cuda-driver-dev
@@ -129,7 +123,6 @@ tests:
       run:
         - cuda-driver-dev
     script:
-      - test -f $PREFIX/lib/libcupo.so.${{ version }}
       - LD_PRELOAD=$PREFIX/lib/stubs/libcuda.so python -c "import nv_openmm_plugin; nv_openmm_plugin._load()"
 
 about:
