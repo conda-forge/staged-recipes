@@ -1,0 +1,66 @@
+context:
+  name: rmlint
+  version: "2.11.0"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://github.com/sahib/rmlint/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: e7a20caf7f0162791f947a89931de76750daadd72be7719477278f3e949f00df
+
+build:
+  number: 0
+  skip:
+    - win
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - scons
+    - pkgconf
+    - sphinx
+    - gettext-tools
+  host:
+    - glib  # libglib alone lacks glibconfig.h
+    - json-glib
+    - zlib  # needed by gio-2.0.pc (pulled in via json-glib-1.0.pc)
+    - if: linux
+      then:
+        - elfutils
+    - if: osx
+      then:
+        - libintl-devel
+  ignore_run_exports:
+    from_package:
+      - zlib
+
+tests:
+  - script:
+      - rmlint --version
+      - test -f $PREFIX/share/man/man1/rmlint.1
+      - mkdir -p dupes
+      - echo "same content" > dupes/a.txt
+      - echo "same content" > dupes/b.txt
+      - echo "different" > dupes/c.txt
+      - rmlint --no-with-color -o json:out.json dupes
+      - grep -q duplicate_file out.json
+
+about:
+  homepage: https://rmlint.readthedocs.io
+  repository: https://github.com/sahib/rmlint
+  documentation: https://rmlint.readthedocs.io
+  summary: Extremely fast tool to remove duplicates and other lint from your filesystem
+  description: |
+    rmlint finds space waste and other broken things on your filesystem and
+    offers to remove it. It can find duplicate files and directories, nonstripped
+    binaries, broken symlinks, empty files and directories, files with broken
+    user and/or group IDs, and more.
+  license: GPL-3.0-or-later
+  license_file: COPYING
+
+extra:
+  recipe-maintainers:
+    - multimeric
