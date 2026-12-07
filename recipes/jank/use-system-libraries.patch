@@ -1,5 +1,5 @@
 From: conda-forge maintainers
-Subject: [PATCH] Use packaged Boost, Folly, cpptrace and JSON
+Subject: [PATCH] Use packaged Boost, Folly, cpptrace, JSON, Immer and stduuid
 
 Keep the patched BDWGC and LLVM 23 CppInterOp sources. External library
 headers remain owned by their runtime packages; explicitly link shared
@@ -29,7 +29,7 @@ dependencies when consuming jank's merged runtime archive.
    clangCppInterOp
  )
  
-@@ -491,10 +492,15 @@
+@@ -491,10 +492,18 @@
  
  include(FetchContent)
  include(cmake/dependency/bdwgc.cmake)
@@ -45,16 +45,19 @@ dependencies when consuming jank's merged runtime archive.
 +find_package(gflags CONFIG REQUIRED)
 +find_package(folly CONFIG REQUIRED)
 +find_package(nlohmann_json 3.12 CONFIG REQUIRED)
++
++find_package(Immer 0.9.1 CONFIG REQUIRED)
++find_package(stduuid 1.2.3 CONFIG REQUIRED)
  include(cmake/dependency/isocline.cmake)
  
  if(jank_test)
-@@ -652,18 +654,12 @@
+@@ -652,18 +661,10 @@
    SYSTEM
    PUBLIC
    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/nanobench/include>"
 -  "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/folly>"
    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/bdwgc/include>"
-   "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/immer>"
+-  "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/immer>"
    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/zip/src>"
 -  "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/cpptrace/include>"
    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/cppinterop/include>"
@@ -62,12 +65,12 @@ dependencies when consuming jank's merged runtime archive.
 -  "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/boost-preprocessor/include>"
 -  "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/boost-multiprecision/include>"
 -  "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/boost-process/include>"
-   "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/stduuid/include/>"
+-  "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/stduuid/include/>"
 -  "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/json/include>"
    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/isocline/include>"
    ${Boost_INCLUDE_DIRS}
  )
-@@ -671,8 +667,9 @@
+@@ -671,12 +672,16 @@
  target_link_libraries(
    jank_common_lib PRIVATE
    cpptrace::cpptrace
@@ -76,10 +79,17 @@ dependencies when consuming jank's merged runtime archive.
 +  Boost::headers
 +  Folly::folly
 +  nlohmann_json::nlohmann_json
++  stduuid
    nanobench_lib
    bdwgc::gc bdwgc::gctba
++  PUBLIC
++  immer
  )
-@@ -703,6 +700,7 @@
+ 
+ if(NOT WIN32)
+   target_link_libraries(jank_common_lib PUBLIC libzstd_static)
+ endif()
+@@ -703,6 +708,7 @@
    endif()
  endforeach()
  
@@ -87,7 +97,9 @@ dependencies when consuming jank's merged runtime archive.
  set(jank_lib_linker_flags_list "")
  
  get_target_property(jank_lib_link_dirs_prop jank_common_lib LINK_DIRECTORIES)
-@@ -910,6 +908,8 @@
+@@ -908,8 +914,10 @@
+ 
+ target_link_libraries(
    jank_exe_phase_1 PUBLIC
 -  ${jank_link_whole_start} ${CMAKE_BINARY_DIR}/libjank-dynamic-runtime-phase-1.a ${jank_link_whole_end}
 +  # Keep force-load and its archive together when Phase 2 inherits this link list.
@@ -97,7 +109,7 @@ dependencies when consuming jank's merged runtime archive.
    isocline
    ZLIB::ZLIB
  )
-@@ -957,7 +957,7 @@
+@@ -955,7 +963,7 @@
  
    target_link_libraries(
      jank_exe_phase_2 PUBLIC
@@ -108,7 +120,7 @@ dependencies when consuming jank's merged runtime archive.
  
 --- a/compiler+runtime/cmake/install.cmake
 +++ b/compiler+runtime/cmake/install.cmake
-@@ -60,27 +60,10 @@
+@@ -60,29 +60,6 @@
    PATTERN "${CMAKE_SOURCE_DIR}/third-party/nanobench/include/*"
  )
  
@@ -119,10 +131,10 @@ dependencies when consuming jank's merged runtime archive.
 -  PATTERN "${CMAKE_SOURCE_DIR}/third-party/folly/folly/*.h"
 -)
 -
- jank_glob_install_without_prefix(
-   INPUT_PREFIX "${CMAKE_SOURCE_DIR}/third-party/immer/"
-   OUTPUT_PREFIX "include/"
-   PATTERN "${CMAKE_SOURCE_DIR}/third-party/immer/immer/*"
+-jank_glob_install_without_prefix(
+-  INPUT_PREFIX "${CMAKE_SOURCE_DIR}/third-party/immer/"
+-  OUTPUT_PREFIX "include/"
+-  PATTERN "${CMAKE_SOURCE_DIR}/third-party/immer/immer/*"
 -)
 -
 -jank_glob_install_without_prefix(
@@ -133,15 +145,15 @@ dependencies when consuming jank's merged runtime archive.
 -jank_glob_install_without_prefix(
 -  INPUT_PREFIX "${CMAKE_SOURCE_DIR}/third-party/cpptrace/"
 -  PATTERN "${CMAKE_SOURCE_DIR}/third-party/cpptrace/include/*"
- )
- 
- jank_glob_install_without_prefix(
-@@ -91,21 +74,6 @@
-   INPUT_PREFIX "${CMAKE_SOURCE_DIR}/third-party/cppinterop/lib/"
-   OUTPUT_PREFIX "include/"
-   PATTERN "${CMAKE_SOURCE_DIR}/third-party/cppinterop/lib/*.h"
 -)
 -
+ jank_glob_install_without_prefix(
+   INPUT_PREFIX "${CMAKE_SOURCE_DIR}/third-party/cppinterop/"
+   PATTERN "${CMAKE_SOURCE_DIR}/third-party/cppinterop/include/*"
+@@ -93,21 +70,6 @@
+   PATTERN "${CMAKE_SOURCE_DIR}/third-party/cppinterop/lib/*.h"
+ )
+ 
 -jank_glob_install_without_prefix(
 -  INPUT_PREFIX "${CMAKE_SOURCE_DIR}/third-party/boost-preprocessor/"
 -  PATTERN "${CMAKE_SOURCE_DIR}/third-party/boost-preprocessor/include/*"
@@ -155,9 +167,11 @@ dependencies when consuming jank's merged runtime archive.
 -jank_glob_install_without_prefix(
 -  INPUT_PREFIX "${CMAKE_SOURCE_DIR}/third-party/boost-process/"
 -  PATTERN "${CMAKE_SOURCE_DIR}/third-party/boost-process/include/*"
- )
- 
+-)
+-
  # This is used for formatting C++ code at runtime.
+ install(FILES ${CMAKE_SOURCE_DIR}/../.clang-format DESTINATION share)
+ 
 --- a/compiler+runtime/src/cpp/jank/runtime/context.cpp
 +++ b/compiler+runtime/src/cpp/jank/runtime/context.cpp
 @@ -681,8 +681,8 @@
