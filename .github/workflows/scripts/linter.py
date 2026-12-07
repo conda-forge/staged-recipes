@@ -37,19 +37,26 @@ def _lint_recipes(gh, pr):
         "recipes/example-v1/recipe.yaml",
     ]
 
-    # 1. Do not edit or delete example recipes and only edit recipe files
+    # 1. Do not edit or delete example recipes and only edit files in recipes/<feedstock-name>/
     if "maintenance" not in labels:
         for fname in fnames:
             if fname in example_recipes:
                 lints[fname].append(
-                    "Do not edit or delete example recipes in `recipes/example-v0-deprecated/` or `recipe/example-v1/`."
+                    "Do not edit or delete example recipes in `recipes/example-v0-deprecated/` or `recipes/example-v1/`."
                 )
                 extra_edits = True
-            if not fname.startswith("recipes/"):
+            elif not fname.startswith("recipes/"):
                 lints[fname].append(
                     "Do not edit files outside of the `recipes/` directory."
                 )
                 extra_edits = True
+            else:
+                if fname.count('/') < 2:
+                    lints[fname].append(
+                        "Do not add or edit files directly inside the `recipes/` root directory. "
+                        "Please place all files for your recipe inside a subdirectory: `recipes/<feedstock-name>/`."
+                    )
+                    extra_edits = True
 
     # 2. Make sure the new recipe is in the right directory
     for fname in fnames:
@@ -61,7 +68,7 @@ def _lint_recipes(gh, pr):
         ) and fname not in example_recipes:
             lints[fname].append(
                 "Please put your recipe in its own directory in the `recipes/` directory as "
-                "`recipe/<name of feedstock>/<your recipe file>.yaml`."
+                "`recipes/<name of feedstock>/<your recipe file>.yaml`."
             )
 
     # 3. Ensure environment.yaml and pixi.toml are in sync
@@ -106,16 +113,21 @@ def _lint_recipes(gh, pr):
             meta = get_yaml().load(Path(fname))
             recipe_version = 1
 
+        section_lints = []
         package_section = get_section(
-            meta, "package", lints, recipe_version=recipe_version
+            meta, "package", section_lints, recipe_version=recipe_version
         )
         sources_section = get_section(
-            meta, "source", lints, recipe_version=recipe_version
+            meta, "source", section_lints, recipe_version=recipe_version
         )
         outputs_section = get_section(
-            meta, "outputs", lints, recipe_version=recipe_version
+            meta, "outputs", section_lints, recipe_version=recipe_version
         )
-        extra_section = get_section(meta, "extra", lints, recipe_version=recipe_version)
+        extra_section = get_section(
+            meta, "extra", section_lints, recipe_version=recipe_version
+        )
+        if section_lints:
+            lints[fname].extend(section_lints)
         maintainers = extra_section.get("recipe-maintainers", [])
 
         if recipe_version == 1:
