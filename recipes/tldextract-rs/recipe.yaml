@@ -1,0 +1,68 @@
+context:
+  name: tldextract-rs
+  version: "0.1.0"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/tldextract_rs-${{ version }}.tar.gz
+  sha256: 727f238783155bb1da80cc2fd43e916c18a973f5ed7effaaa420e420a76b9813
+
+build:
+  number: 0
+  skip:
+    - match(python, "<3.10")
+  script:
+    - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin >=1.7,<2.0
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+  host:
+    - python
+    - pip
+    - maturin >=1.7,<2.0
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - tldextract_rs
+      pip_check: true
+  - requirements:
+      run:
+        - pip
+    script:
+      - tldextract-rs --help
+      - python -c "import tldextract_rs; r = tldextract_rs.extract('https://forums.news.bbc.co.uk'); assert r.registered_domain == 'bbc.co.uk'"
+      - pip show tldextract-rs
+
+about:
+  homepage: https://tldextract-rs.aritro.cloud/
+  documentation: https://tldextract-rs.aritro.cloud/
+  repository: https://github.com/halcyon-past/tldextract-rs
+  summary: Blazing-fast, zero-dependency Rust drop-in replacement for tldextract.
+  description: |
+    Blazing-fast, zero-dependency Rust drop-in replacement for Python's tldextract.
+    Extract subdomains, domains, and public suffixes 100x faster using a compile-time
+    Public Suffix List (PSL) trie and GIL-released multi-core batching via rayon.
+  license: MIT
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - halcyon-past
