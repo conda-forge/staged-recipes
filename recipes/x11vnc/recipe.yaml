@@ -1,0 +1,97 @@
+context:
+  version: "0.9.17"
+
+package:
+  name: x11vnc
+  version: ${{ version }}
+
+source:
+  url: https://github.com/LibVNC/x11vnc/archive/refs/tags/${{ version }}.tar.gz
+  sha256: 3ab47c042bc1c33f00c7e9273ab674665b85ab10592a8e0425589fe7f3eb1a69
+  patches:
+    # conda-forge's sysroot has kernel headers older than Linux 5.0.
+    - 0001-define-rel-wheel-hi-res.patch
+    # configure only looks for drm.h in /usr/include/drm.
+    - 0002-find-libdrm-headers-with-pkg-config.patch
+
+build:
+  number: 0
+  skip:
+    - win
+  script:
+    - if: osx
+      then:
+        # The macOS native display code predates current Clang's defaults; the
+        # same flags Homebrew builds it with.
+        - export CFLAGS="${CFLAGS} -std=gnu17 -Wno-implicit-function-declaration -Wno-int-conversion"
+    - autoreconf -fiv
+    - if: linux
+      then: ./configure --prefix=${PREFIX} --without-avahi --with-drm
+      # Without X, x11vnc shares the macOS display through its native mode.
+      else: ./configure --prefix=${PREFIX} --without-avahi --without-x
+    - make -j${CPU_COUNT}
+    - make install
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - autoconf
+    - automake
+    - libtool
+    - make
+    - pkgconf
+  host:
+    - libvncserver
+    # rfb/rfbproto.h includes zlib.h
+    - zlib
+    - openssl
+    - if: linux
+      then:
+        - libxcrypt
+        - libdrm
+        - xorg-xorgproto
+        - xorg-libx11
+        - xorg-libxext
+        - xorg-libxtst
+        - xorg-libxdamage
+        - xorg-libxfixes
+        - xorg-libxrandr
+        - xorg-libxinerama
+        - xorg-libxi
+        - xorg-libxcomposite
+        - xorg-libxcursor
+
+tests:
+  - script:
+      - x11vnc -version
+      - if: linux
+        then:
+          # Serve a blank in-memory framebuffer without an X server and check
+          # the RFB greeting.
+          - x11vnc -rawfb 'map:/dev/zero@64x48x32' -localhost -rfbport 5917 -nopw -forever > x11vnc.log 2>&1 &
+          - server=$!
+          - sleep 2
+          - exec 3<>/dev/tcp/127.0.0.1/5917
+          - head -c 12 <&3 | tee greeting
+          - exec 3<&-
+          # x11vnc does not exit on SIGTERM while a client was connected.
+          - kill -KILL $server
+          - grep -q '^RFB 003\.' greeting
+
+about:
+  homepage: https://github.com/LibVNC/x11vnc
+  repository: https://github.com/LibVNC/x11vnc
+  license: GPL-2.0-or-later WITH x11vnc-openssl-exception
+  license_file: COPYING
+  summary: VNC server for real X displays, virtual X displays, framebuffers and the macOS display
+  description: |
+    x11vnc lets a VNC viewer see and control an existing X display, such as
+    one Xvfb serves, a Linux framebuffer or a DRM device (-rawfb drm:/dev/dri/card0).
+    On macOS it shares the native display, which needs the Screen Recording and
+    Accessibility permissions. Its graphical tkx11vnc front end is installed but
+    needs Tk at runtime.
+
+extra:
+  recipe-maintainers:
+    - baszalmstra

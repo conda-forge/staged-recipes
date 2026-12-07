@@ -1,0 +1,112 @@
+context:
+  version: "0.9.15"
+
+package:
+  name: libvncserver
+  version: ${{ version }}
+
+source:
+  url: https://github.com/LibVNC/libvncserver/archive/refs/tags/LibVNCServer-${{ version }}.tar.gz
+  sha256: 62352c7795e231dfce044beb96156065a05a05c974e5de9e023d688d8ff675d7
+  patches:
+    # Upstream passes libsasl.lib as a second name, not with NAMES, so Windows never finds it.
+    - 0001-find-sasl-library-on-windows.patch
+
+build:
+  number: 0
+  script:
+    interpreter: brush
+    content:
+      - cmake -S . -B build -G Ninja ${CMAKE_ARGS:-}
+        -DCMAKE_BUILD_TYPE=Release
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+        -DCMAKE_INSTALL_PREFIX="${LIBRARY_PREFIX:-$PREFIX}"
+        -DCMAKE_PREFIX_PATH="${LIBRARY_PREFIX:-$PREFIX}"
+        -DCMAKE_INSTALL_LIBDIR=lib
+        -DBUILD_SHARED_LIBS=ON
+        -DWITH_ZLIB=ON
+        -DWITH_LZO=ON
+        -DWITH_JPEG=ON
+        -DWITH_PNG=ON
+        -DWITH_OPENSSL=ON
+        -DWITH_GNUTLS=OFF
+        -DWITH_GCRYPT=OFF
+        -DWITH_SASL=ON
+        -DWITH_SYSTEMD=OFF
+        -DWITH_XCB=OFF
+        -DWITH_SDL=OFF
+        -DWITH_GTK=OFF
+        -DWITH_QT=OFF
+        -DWITH_FFMPEG=OFF
+        -DWITH_LIBSSHTUNNEL=OFF
+        -DWITH_EXAMPLES=OFF
+        -DWITH_TESTS=OFF
+      - cmake --build build
+      - cmake --install build
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - brush
+    - cmake
+    - ninja
+  host:
+    - zlib
+    - lzo
+    - libjpeg-turbo
+    - libpng
+    - openssl
+    - cyrus-sasl
+  run_exports:
+    - ${{ pin_subpackage('libvncserver', upper_bound='x.x') }}
+
+tests:
+  - package_contents:
+      lib:
+        - vncserver
+        - vncclient
+      include:
+        - rfb/rfb.h
+        - rfb/rfbclient.h
+      files:
+        - if: unix
+          then:
+            - lib/pkgconfig/libvncserver.pc
+            - lib/pkgconfig/libvncclient.pc
+            - lib/cmake/LibVNCServer/LibVNCServerConfig.cmake
+          else:
+            - Library/lib/pkgconfig/libvncserver.pc
+            - Library/lib/pkgconfig/libvncclient.pc
+            - Library/lib/cmake/LibVNCServer/LibVNCServerConfig.cmake
+  # CMake builds without SASL rather than failing when it cannot find it.
+  - script:
+      interpreter: brush
+      content:
+        - rg --quiet '^#define LIBVNCSERVER_HAVE_SASL 1' "${LIBRARY_PREFIX:-$PREFIX}/include/rfb/rfbconfig.h"
+    requirements:
+      run:
+        - brush
+        - ripgrep
+  - script:
+      - pkg-config --exists --print-errors "libvncserver >= ${{ version }}" "libvncclient >= ${{ version }}"
+    requirements:
+      run:
+        - pkgconf
+
+about:
+  homepage: https://libvnc.github.io/
+  repository: https://github.com/LibVNC/libvncserver
+  documentation: https://libvnc.github.io/doc/html/
+  license: GPL-2.0-or-later
+  license_file: COPYING
+  summary: Libraries to implement VNC servers (libvncserver) and clients (libvncclient)
+  description: |
+    LibVNCServer and LibVNCClient are cross-platform C libraries that implement
+    the server and client side of the RFB (VNC) protocol, with Tight, ZRLE,
+    TightPNG and WebSocket support. x11vnc and many other VNC servers build on
+    them.
+
+extra:
+  recipe-maintainers:
+    - baszalmstra
