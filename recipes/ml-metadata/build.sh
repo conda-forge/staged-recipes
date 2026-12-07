@@ -33,6 +33,15 @@ EOF
 if [[ "${target_platform}" == linux-* ]]; then
   echo "build --config=linux" >> .bazelrc
 fi
+if [[ "${target_platform}" == osx-* ]]; then
+  # Python extensions leave libpython's symbols for the interpreter to provide at load time.
+  echo "build --linkopt=-Wl,-undefined,dynamic_lookup" >> .bazelrc
+fi
+
+# Upstream matches Intel macOS by cpu "darwin"; conda's toolchain reports darwin_x86_64,
+# so osx-64 would fall through to the GNU ld --version-script branch.
+sed -i.bak 's/"cpu": "darwin",/"cpu": "darwin_x86_64",/' ml_metadata/BUILD
+grep -q '"cpu": "darwin_x86_64",' ml_metadata/BUILD
 
 # setuptools' default build/ collides with the top-level Bazel BUILD file on
 # case-insensitive macOS filesystems.
