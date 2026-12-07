@@ -1,0 +1,83 @@
+context:
+  version: "1.7.0"
+
+package:
+  name: novnc
+  version: ${{ version }}
+
+source:
+  url: https://github.com/novnc/noVNC/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: b1003a11b6e6e8d8f7f5e5586daae7f8ca651d8aee0aa155ff9ac841c48f52c6
+  patches:
+    # novnc_proxy checks its websockify with ps, which minimal images lack.
+    - 0001-check-proxy-without-ps.patch
+
+build:
+  number: 0
+  noarch: generic
+  script:
+    interpreter: brush
+    content:
+      # novnc_proxy looks for its web files in ../share/novnc relative to itself.
+      - mkdir -p ${PREFIX}/share/novnc ${PREFIX}/bin ${PREFIX}/share/man/man1
+      - cp -R app core vendor vnc.html vnc_lite.html defaults.json mandatory.json package.json ${PREFIX}/share/novnc/
+      - install -m 755 utils/novnc_proxy ${PREFIX}/bin/novnc_proxy
+      - install -m 644 docs/novnc_proxy.1 ${PREFIX}/share/man/man1/novnc_proxy.1
+
+requirements:
+  build:
+    - brush
+    - uutils-coreutils
+  run:
+    # novnc_proxy is a bash script; on Windows, serve the web app with
+    # websockify --web %CONDA_PREFIX%\share\novnc instead.
+    - websockify
+
+tests:
+  - package_contents:
+      files:
+        - share/novnc/vnc.html
+        - share/novnc/vnc_lite.html
+        - share/novnc/core/rfb.js
+        - share/novnc/app/ui.js
+        - bin/novnc_proxy
+  # novnc_proxy is a bash script, so this runs on Unix only.
+  - if: unix
+    then:
+      - script:
+          # novnc_proxy finds its web files and websockify, and serves vnc.html.
+          - novnc_proxy --listen 127.0.0.1:6087 --vnc 127.0.0.1:5999 > proxy.log 2>&1 &
+          - proxy=$!
+          - sleep 3
+          - exec 3<>/dev/tcp/127.0.0.1/6087
+          - printf 'GET /vnc.html HTTP/1.0\r\n\r\n' >&3
+          - cat <&3 > page
+          - exec 3<&-
+          - kill $proxy
+          - head -1 page | grep -q ' 200 '
+          - grep -q 'noVNC' page
+
+about:
+  homepage: https://novnc.com
+  repository: https://github.com/novnc/noVNC
+  documentation: https://github.com/novnc/noVNC/blob/master/docs/EMBEDDING.md
+  license: MPL-2.0 AND BSD-2-Clause AND BSD-3-Clause AND OFL-1.1 AND CC-BY-SA-3.0 AND MIT
+  license_file:
+    - LICENSE.txt
+    - docs/LICENSE.MPL-2.0
+    - docs/LICENSE.BSD-2-Clause
+    - docs/LICENSE.BSD-3-Clause
+    - docs/LICENSE.OFL-1.1
+    - vendor/pako/LICENSE
+  summary: VNC client web application, served with websockify
+  description: |
+    noVNC is a VNC client that runs in the browser. This package installs its
+    web application in share/novnc and `novnc_proxy`, which serves it with
+    websockify and bridges the browser's WebSocket to a VNC server:
+    `novnc_proxy --vnc localhost:5900 --listen 6080`, then open
+    http://<host>:6080/vnc.html. `novnc_proxy` needs bash; on Windows run
+    `websockify --web %CONDA_PREFIX%\share\novnc 6080 localhost:5900`.
+
+extra:
+  recipe-maintainers:
+    - baszalmstra
