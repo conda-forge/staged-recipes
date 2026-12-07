@@ -11,22 +11,19 @@ context:
   linux_url: https://downloads.tableau.com/tssoftware/tableauhyperapi-cxx-linux-x86_64-release-main.${{ version }}.zip
   linux_sha256: 0bd0749cd01c3d34b56e45c73683266cdb48bfc546a22af9ccc089d761443c9d
 
-  win_wheel_url: https://downloads.tableau.com/tssoftware/tableauhyperapi-${{ wheel_version }}-py3-none-win_amd64.whl
+  win_wheel_url: https://files.pythonhosted.org/packages/3d/0e/223605743900414db33cdf46d302f827b5804696214620f76fb34752f35c/tableauhyperapi-${{ wheel_version }}-py3-none-win_amd64.whl
   win_wheel_sha256: 87d1ffddc82c9eea71b234a2033b5cfbd82739ec1a4a698e3e6bc9f30c70809d
-  mac_arm_wheel_url: https://downloads.tableau.com/tssoftware/tableauhyperapi-${{ wheel_version }}-py3-none-macosx_13_0_arm64.whl
+  mac_arm_wheel_url: https://files.pythonhosted.org/packages/0f/d3/e7ec66d567f865d27de94f9f689945ea14b74f2868040867afe80d41b5b3/tableauhyperapi-${{ wheel_version }}-py3-none-macosx_13_0_arm64.whl
   mac_arm_wheel_sha256: 6fa19da94c490518e711563f8870adae23ecc2e1125212403c3d8c493f6c06c1
-  mac_x86_wheel_url: https://downloads.tableau.com/tssoftware/tableauhyperapi-${{ wheel_version }}-py3-none-macosx_10_11_x86_64.whl
+  mac_x86_wheel_url: https://files.pythonhosted.org/packages/8e/17/fc9a3977b5b9d05b2818b50d707172627d8ea060dc52289179eecf649b21/tableauhyperapi-${{ wheel_version }}-py3-none-macosx_10_11_x86_64.whl
   mac_x86_wheel_sha256: c6ec320cd52c4eda08c7866f1cd06a02c4cb9769d544d0053d3497699e11f962
-  linux_wheel_url: https://downloads.tableau.com/tssoftware/tableauhyperapi-${{ wheel_version }}-py3-none-manylinux2014_x86_64.whl
+  linux_wheel_url: https://files.pythonhosted.org/packages/bf/40/13b0f8dea99e61d72095bed902227ec8c1b782c20516dfe30f88b2858f16/tableauhyperapi-${{ wheel_version }}-py3-none-manylinux2014_x86_64.whl
   linux_wheel_sha256: ca4e6564348be173818ab1627bc2d46a68d639dd99f8d37a628ce6388b9787a8
 
 recipe:
   name: tableauhyperapi
   version: ${{ wheel_version }}
 
-# - rattler-build's own downloader gets a 403 from downloads.tableau.com
-# - curl against the same URL works fine
-# - tracked upstream: https://github.com/prefix-dev/rattler-build/issues/2925
 build:
   number: 0
   # Tableau only ships a linux-x86_64 build.
@@ -37,6 +34,9 @@ outputs:
   - package:
       name: libtableauhyperapi
       version: ${{ version }}
+    # rattler-build's own downloader gets a 403 from downloads.tableau.com;
+    # curl against the same URL works fine.
+    # tracked upstream: https://github.com/prefix-dev/rattler-build/issues/2925
     build:
       script:
         file: build
@@ -79,18 +79,13 @@ outputs:
   - package:
       name: tableauhyperapi
       version: ${{ wheel_version }}
+    source:
+      - url: ${{ win_wheel_url if win else (mac_arm_wheel_url if (osx and arm64) else (mac_x86_wheel_url if osx else linux_wheel_url)) }}
+        sha256: ${{ win_wheel_sha256 if win else (mac_arm_wheel_sha256 if (osx and arm64) else (mac_x86_wheel_sha256 if osx else linux_wheel_sha256)) }}
     build:
       script:
         file: build-tableauhyperapi
-        env:
-          TABLEAU_URL: ${{ win_wheel_url if win else (mac_arm_wheel_url if (osx and arm64) else (mac_x86_wheel_url if osx else linux_wheel_url)) }}
-          TABLEAU_SHA256: ${{ win_wheel_sha256 if win else (mac_arm_wheel_sha256 if (osx and arm64) else (mac_x86_wheel_sha256 if osx else linux_wheel_sha256)) }}
     requirements:
-      build:
-        - curl
-        - if: unix
-          then:
-            - coreutils
       host:
         - python
         - pip

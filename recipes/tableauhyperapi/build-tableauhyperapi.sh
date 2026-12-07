@@ -7,14 +7,6 @@ else
   LIBNAME="libtableauhyperapi.so"
 fi
 
-curl -sL -O "${TABLEAU_URL}"
-
-ACTUAL_SHA256=$(sha256sum ./*.whl | awk '{print $1}')
-if [[ "${ACTUAL_SHA256}" != "${TABLEAU_SHA256}" ]]; then
-  echo "sha256 mismatch for ${TABLEAU_URL}: expected ${TABLEAU_SHA256}, got ${ACTUAL_SHA256}" >&2
-  exit 1
-fi
-
 ${PYTHON} -m pip install ./*.whl -vv
 
 DIST_INFO="${SP_DIR}/tableauhyperapi-${PKG_VERSION}.dist-info"

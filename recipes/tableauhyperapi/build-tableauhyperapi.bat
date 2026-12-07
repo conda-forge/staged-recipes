@@ -1,14 +1,4 @@
-curl -sL -O "%TABLEAU_URL%" || exit /b 1
-
 for %%f in (*.whl) do set WHEEL_FILE=%%f
-
-for /f "skip=1 tokens=*" %%h in ('certutil -hashfile "%WHEEL_FILE%" SHA256') do (
-  if not defined ACTUAL_SHA256 set ACTUAL_SHA256=%%h
-)
-if /i not "%ACTUAL_SHA256%"=="%TABLEAU_SHA256%" (
-  echo sha256 mismatch for %TABLEAU_URL%: expected %TABLEAU_SHA256%, got %ACTUAL_SHA256%
-  exit /b 1
-)
 
 %PYTHON% -m pip install "%WHEEL_FILE%" -vv || exit /b 1
 
