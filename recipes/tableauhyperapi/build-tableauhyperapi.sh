@@ -20,12 +20,16 @@ ${PYTHON} -m pip install ./*.whl -vv
 DIST_INFO="${SP_DIR}/tableauhyperapi-${PKG_VERSION}.dist-info"
 cp "${DIST_INFO}/LICENSE" "${DIST_INFO}/NOTICES.txt" "${DIST_INFO}/HYPER_API_OSS_disclosure.txt" .
 
-# The wheel bundles its own copy of the client library and Hyper engine;
-# replace them with symlinks into libtableauhyperapi instead of duplicating
-# ~260MB of binaries that are already installed in this same prefix.
-# SP_DIR is ${PREFIX}/lib/pythonX.Y/site-packages, so bin/ is 4 levels below lib/.
+# Point HYPER_API_PATH at libtableauhyperapi's install instead of duplicating
+# the wheel's bundled client lib + Hyper engine (~260MB).
+mkdir -p "${PREFIX}/etc/conda/activate.d" "${PREFIX}/etc/conda/deactivate.d"
+cat > "${PREFIX}/etc/conda/activate.d/tableauhyperapi-activate.sh" <<'EOF'
+export HYPER_API_PATH="${CONDA_PREFIX}/lib"
+EOF
+cat > "${PREFIX}/etc/conda/deactivate.d/tableauhyperapi-deactivate.sh" <<'EOF'
+unset HYPER_API_PATH
+EOF
+
 PKG_BIN="${SP_DIR}/tableauhyperapi/bin"
 rm -f "${PKG_BIN}/${LIBNAME}"
 rm -rf "${PKG_BIN}/hyper"
-ln -s "../../../../${LIBNAME}" "${PKG_BIN}/${LIBNAME}"
-ln -s "../../../../hyper" "${PKG_BIN}/hyper"
