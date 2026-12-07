@@ -9,10 +9,10 @@ export ROCM_PATH="${PREFIX}"
 # staging files.
 export PYTHONDONTWRITEBYTECODE=1
 
-# Temporarily build only a single architecture (gfx942) in staged-recipes so CI
+# Temporarily build only a single architecture (gfx1151) in staged-recipes so CI
 # stays within standard runner memory/time limits. Remove this override in the
 # feedstock once larger runners are available.
-CONDA_FORGE_DEFAULT_ROCM_GPU_TARGETS="gfx942"
+CONDA_FORGE_DEFAULT_ROCM_GPU_TARGETS="gfx1151"
 
 # Expand xnack variants for gfx908 and gfx90a if present in CONDA_FORGE_DEFAULT_ROCM_GPU_TARGETS.
 # Drop gfx1030, which hipBLASLt does not support in this build configuration.
