@@ -1,0 +1,229 @@
+schema_version: 1
+
+context:
+  version: "3.14.0"
+  llvm_revision: a7dcddcdd7fe0d6bed9f79e0090ac6438b05f794
+
+recipe:
+  name: iree
+  version: ${{ version }}
+
+source:
+  - url: https://codeload.github.com/iree-org/iree/tar.gz/refs/tags/v${{ version }}
+    file_name: iree-${{ version }}.tar.gz
+    sha256: 93c19a28c07d803a01c9ce517b14c08f4ae8ffe4255e5f62a75a35ae42d727ae
+  - url: https://codeload.github.com/iree-org/llvm-project/tar.gz/${{ llvm_revision }}
+    file_name: llvm-project.tar.gz
+    sha256: b3ed45ca70f1a153f0cb38923bb19fb80e89bcb9058528c2df85863d67d713e8
+    target_directory: third_party/llvm-project
+  - url: https://codeload.github.com/iree-org/stablehlo/tar.gz/57f1d925d4ea258fa882c37d02e0124c5d57a5b9
+    file_name: stablehlo.tar.gz
+    sha256: af6ed29856b49db242868bc520cd2600f4bc42ad7396c75ddfcec142a6cf8096
+    target_directory: third_party/stablehlo
+  - url: https://codeload.github.com/iree-org/torch-mlir/tar.gz/68244564a58e6eb48f15460dff217c135da631f6
+    file_name: torch-mlir.tar.gz
+    sha256: 0822458b328100b53e2a557104444c2018c76534202e93e5d89a2e5906ee79de
+    target_directory: third_party/torch-mlir
+  - url: https://codeload.github.com/dvidelabs/flatcc/tar.gz/9362cd00f0007d8cbee7bff86e90fb4b6b227ff3
+    file_name: flatcc.tar.gz
+    sha256: f77f842e996f5bbfa25305a7b38b40d1325fb44154f2bf9880c58356ece92c62
+    target_directory: third_party/flatcc
+  - url: https://codeload.github.com/KhronosGroup/SPIRV-Cross/tar.gz/7affe74d77f93a622bb5002789d5332d32e512ee
+    file_name: spirv-cross.tar.gz
+    sha256: 3d54721c7db5cf955c6b5f01be2702ea1154c86d5ef322685a3738788a093b3e
+    target_directory: third_party/spirv_cross
+  - url: https://codeload.github.com/ArthurSonzogni/dawn/tar.gz/851ba3e50c354ef66d16c518d4341c01ed6828cc
+    file_name: dawn.tar.gz
+    sha256: f444723ae9404ccca7a50b5670c614b4332d2620cc49c117289441055ea1f3ac
+    target_directory: third_party/dawn
+  - url: https://codeload.github.com/abseil/abseil-cpp/tar.gz/04f3bc01d12cf58c90a1bb68990f087fa3c3ed19
+    file_name: abseil.tar.gz
+    sha256: c1b0e17d8ca03004704de7fad9062e64068299edec23ed297e5e8396c67583f6
+    target_directory: third_party/abseil
+  - url: https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/465055f6c9128772e20082e893d974146acf7a02
+    file_name: spirv-headers.tar.gz
+    sha256: fddd1edaea6e436970efa9a06cdc43f0522b37ba7edfbf042ab076b5ea53527b
+    target_directory: third_party/spirv-headers
+  - url: https://codeload.github.com/KhronosGroup/SPIRV-Tools/tar.gz/5a1eea1546c372a945a27d9b10e0a059db6cc651
+    file_name: spirv-tools.tar.gz
+    sha256: d224edb6405914163f709ca75b9e2c72bc9609f9be747e8f2e016cdda162eb68
+    target_directory: third_party/spirv-tools
+  - url: https://codeload.github.com/google/benchmark/tar.gz/192ef10025eb2c4cdd392bc502f0c852196baa48
+    file_name: benchmark.tar.gz
+    sha256: f82705a2726d8f6cdcda274b841f6314dbfc6f731cdda06c946f310ec1cc3ad9
+    target_directory: third_party/benchmark
+  - if: linux
+    then:
+      url: https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/df60f0316899460eeaaefa06d2dd7e4e300c1604
+      file_name: vulkan-headers.tar.gz
+      sha256: 70de3ec1eec289552052dfb886a49a4578b65d84fd536da3254731c8165cb3e6
+      target_directory: third_party/vulkan_headers
+
+build:
+  number: 0
+  # FlatCC's generator and the packaging interpreter must run on the build host.
+  skip:
+    - not (linux or osx)
+    - build_platform != target_platform
+
+outputs:
+  - staging:
+      name: iree-build
+    build:
+      script:
+        file: build.sh
+        env:
+          IREE_PACKAGE_VERSION: ${{ version }}
+    requirements:
+      build:
+        - ${{ compiler("c") }}
+        - ${{ compiler("cxx") }}
+        - ${{ stdlib("c") }}
+        - cmake >=3.26
+        - ninja !=1.13.0
+      host:
+        - python
+        - pip
+        - setuptools
+        - wheel
+        - packaging
+        - jinja2
+        - numpy >=2
+        - sympy
+        - ml_dtypes >=0.5.1
+        - nanobind >=2.9,<3
+
+  - package:
+      name: iree-base-runtime
+    inherit: iree-build
+    build:
+      files:
+        include:
+          - "lib/python*/site-packages/iree/runtime/**"
+          - "lib/python*/site-packages/iree/_runtime/**"
+          - "lib/python*/site-packages/iree/_runtime_libs/**"
+          - "lib/python*/site-packages/iree_base_runtime-*.dist-info/**"
+          - "bin/iree-*"
+        exclude:
+          - "bin/iree-build"
+          - "bin/iree-compile"
+          - "bin/iree-import-onnx"
+          - "bin/iree-ir-tool"
+          - "bin/iree-link"
+          - "bin/iree-opt"
+    requirements:
+      run:
+        - python
+        - numpy
+        - ml_dtypes >=0.5.1
+    tests:
+      - python:
+          imports:
+            - iree.runtime
+          pip_check: true
+      - package_contents:
+          files:
+            exists:
+              - "lib/python*/site-packages/iree/_runtime_libs/_runtime*.so"
+            not_exists:
+              - "**/*.a"
+              - "lib/python*/site-packages/iree/compiler/**"
+          bin:
+            - iree-run-module
+            - iree-benchmark-module
+      - files:
+          recipe:
+            - test_runtime.py
+        script:
+          - python test_runtime.py ${{ version }}
+          - iree-run-module --help
+          - iree-benchmark-module --help
+    about:
+      summary: Native Python runtime and execution tools for IREE
+      license_file:
+        - LICENSE
+        - third_party/flatcc/LICENSE
+        - third_party/flatcc/NOTICE
+        - third_party/flatcc/external/hash/LICENSE
+        - third_party/flatcc/external/lex/LICENSE
+        - third_party/flatcc/include/flatcc/portable/LICENSE
+        - third_party/benchmark/LICENSE
+        - if: linux
+          then:
+            - third_party/vulkan_headers/LICENSE.md
+            - third_party/vulkan_headers/LICENSES/Apache-2.0.txt
+            - third_party/vulkan_headers/LICENSES/MIT.txt
+
+  - package:
+      name: iree-base-compiler
+    inherit: iree-build
+    build:
+      files:
+        include:
+          - "lib/python*/site-packages/iree/compiler/**"
+          - "lib/python*/site-packages/iree_base_compiler-*.dist-info/**"
+          - "bin/iree-build"
+          - "bin/iree-compile"
+          - "bin/iree-import-onnx"
+          - "bin/iree-ir-tool"
+          - "bin/iree-link"
+          - "bin/iree-opt"
+    requirements:
+      run:
+        - python
+        - numpy
+        - sympy
+    tests:
+      - python:
+          imports:
+            - iree.compiler.ir
+            - iree.compiler.api
+          pip_check: true
+      - package_contents:
+          bin:
+            - iree-compile
+            - iree-opt
+          files:
+            exists:
+              - "lib/python*/site-packages/iree/compiler/_mlir_libs/_mlir*.so"
+            not_exists:
+              - "**/*.a"
+              - "lib/python*/site-packages/iree/runtime/**"
+      - files:
+          recipe:
+            - compile_and_run.py
+        requirements:
+          run:
+            - ${{ pin_subpackage('iree-base-runtime', exact=True) }}
+        script:
+          - iree-compile --version
+          - python compile_and_run.py --compile-only wasm32 --compile-only metal --compile-only vulkan --compile-only webgpu
+    about:
+      summary: Native IREE compiler tools and Python bindings
+      license_file:
+        - LICENSE
+        - third_party/llvm-project/llvm/LICENSE.TXT
+        - third_party/stablehlo/LICENSE
+        - third_party/torch-mlir/LICENSE
+        - third_party/flatcc/LICENSE
+        - third_party/flatcc/NOTICE
+        - third_party/flatcc/external/hash/LICENSE
+        - third_party/flatcc/external/lex/LICENSE
+        - third_party/flatcc/include/flatcc/portable/LICENSE
+        - third_party/spirv_cross/LICENSE
+        - third_party/dawn/LICENSE
+        - third_party/abseil/LICENSE
+        - third_party/spirv-headers/LICENSE
+        - third_party/spirv-tools/LICENSE
+
+about:
+  homepage: https://iree.dev/
+  repository: https://github.com/iree-org/iree
+  documentation: https://iree.dev/reference/bindings/python/
+  license: Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND BSD-3-Clause AND MIT
+  license_file: LICENSE
+  summary: IREE compiler and runtime for machine learning workloads
+
+extra:
+  recipe-maintainers:
+    - anutosh491
