@@ -1,0 +1,87 @@
+schema_version: 1
+
+context:
+  version: "0.9.1"
+
+package:
+  name: statspai-hdfe
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/s/statspai-hdfe/statspai_hdfe-${{ version }}.tar.gz
+  sha256: 2d695bfb31c7656ce1918c4c8be05443e17c7e24134572bb0f63eba6631969b3
+
+build:
+  number: 0
+  # The crate enables pyo3's `abi3-py310` feature, so one build per platform
+  # serves every CPython: build once, against the oldest supported Python.
+  skip: is_abi3 and not is_python_min
+  python:
+    version_independent: ${{ true if is_abi3 }}
+  script:
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    content:
+      - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+      - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin >=1.5,<2.0
+    - ${{ stdlib('c') }}
+    - ${{ compiler('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+  host:
+    - if: is_abi3
+      then: python-abi3
+    - python
+    - pip
+    - maturin >=1.5,<2.0
+  run:
+    - python
+    - numpy >=1.20
+
+tests:
+  - python:
+      imports:
+        - statspai_hdfe
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+      pip_check: true
+  - if: is_abi3
+    then:
+      requirements:
+        run:
+          - abi3audit
+      script:
+        - if: unix
+          then: abi3audit $SP_DIR/statspai_hdfe/statspai_hdfe.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+          else: abi3audit %SP_DIR%/statspai_hdfe/statspai_hdfe.pyd -s -v --assume-minimum-abi3 ${{ python_min }}
+
+about:
+  homepage: https://github.com/brycewang-stanford/StatsPAI
+  summary: Rust kernels for StatsPAI (HDFE demeaning, Poisson IRLS, cluster-robust meat)
+  description: |
+    statspai-hdfe holds the compiled kernels behind StatsPAI's high-dimensional
+    fixed-effects estimators: alternating-projection demeaning, the
+    coefficient-space solver, the native Poisson IRLS and the cluster-robust
+    meat. It is a PyO3 extension built with maturin against the CPython stable
+    ABI.
+  license: MIT
+  # The 0.9.1 sdist carries no license file, so the MIT text from the upstream
+  # repository root is shipped next to this recipe (LICENSE).
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+  documentation: https://brycewang-stanford.github.io/StatsPAI/
+  repository: https://github.com/brycewang-stanford/StatsPAI/tree/main/rust/statspai_hdfe
+
+extra:
+  recipe-maintainers:
+    - brycewang-stanford
