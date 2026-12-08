@@ -15,7 +15,7 @@ export CUDAARCHS="$(trim-cuda-archs CUDAARCHS ${cuda_arch_version})"
 cmake -B build -S . ${CMAKE_ARGS} \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$PREFIX" \
-  -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHS}" \
+  -DCMAKE_CUDA_ARCHITECTURES="${CUDAARCHS}" \
   ${MPI_ARGS}
 
 # build
