@@ -17,11 +17,13 @@ if not exist "%PREFIX%\etc\conda\activate.d" mkdir "%PREFIX%\etc\conda\activate.
 if not exist "%PREFIX%\etc\conda\deactivate.d" mkdir "%PREFIX%\etc\conda\deactivate.d" || exit /b 1
 (
   echo @echo off
-  echo set "HYPER_API_PATH=%%CONDA_PREFIX%%\Library\bin"
+  echo if not defined HYPER_API_PATH set "_TABLEAUHYPERAPI_SET_HYPER_API_PATH=1"
+  echo if not defined HYPER_API_PATH set "HYPER_API_PATH=%%CONDA_PREFIX%%\Library\bin"
 ) > "%PREFIX%\etc\conda\activate.d\tableauhyperapi-activate.bat" || exit /b 1
 (
   echo @echo off
-  echo set "HYPER_API_PATH="
+  echo if defined _TABLEAUHYPERAPI_SET_HYPER_API_PATH set "HYPER_API_PATH="
+  echo if defined _TABLEAUHYPERAPI_SET_HYPER_API_PATH set "_TABLEAUHYPERAPI_SET_HYPER_API_PATH="
 ) > "%PREFIX%\etc\conda\deactivate.d\tableauhyperapi-deactivate.bat" || exit /b 1
 
 set PKG_BIN=%PREFIX%\Lib\site-packages\tableauhyperapi\bin

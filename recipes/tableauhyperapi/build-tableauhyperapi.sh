@@ -16,10 +16,16 @@ cp "${DIST_INFO}/LICENSE" "${DIST_INFO}/NOTICES.txt" "${DIST_INFO}/HYPER_API_OSS
 # the wheel's bundled client lib + Hyper engine (~260MB).
 mkdir -p "${PREFIX}/etc/conda/activate.d" "${PREFIX}/etc/conda/deactivate.d"
 cat > "${PREFIX}/etc/conda/activate.d/tableauhyperapi-activate.sh" <<'EOF'
-export HYPER_API_PATH="${CONDA_PREFIX}/lib"
+if [ -z "${HYPER_API_PATH}" ]; then
+  export HYPER_API_PATH="${CONDA_PREFIX}/lib"
+  export _TABLEAUHYPERAPI_SET_HYPER_API_PATH=1
+fi
 EOF
 cat > "${PREFIX}/etc/conda/deactivate.d/tableauhyperapi-deactivate.sh" <<'EOF'
-unset HYPER_API_PATH
+if [ -n "${_TABLEAUHYPERAPI_SET_HYPER_API_PATH}" ]; then
+  unset HYPER_API_PATH
+  unset _TABLEAUHYPERAPI_SET_HYPER_API_PATH
+fi
 EOF
 
 PKG_BIN="${SP_DIR}/tableauhyperapi/bin"
