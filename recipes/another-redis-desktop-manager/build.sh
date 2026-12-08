@@ -16,8 +16,10 @@ set_node_linker isolated
 pnpm import
 
 # Collect licenses of the runtime dependencies bundled by webpack.
+# cpu-features is removed before the build (see below), so it is not shipped.
 pnpm install --ignore-scripts --frozen-lockfile
-pnpm-licenses generate-disclaimer --prod --output-file=third-party-licenses.txt
+pnpm-licenses generate-disclaimer --prod --filter='["cpu-features"]' \
+  --output-file=third-party-licenses.txt
 rm -rf node_modules
 
 # The source imports some transitive dependencies directly, so build with an
@@ -50,13 +52,15 @@ rm -f "${APP_DIR}/node_modules/font-list/libs/darwin/fontlist" \
   cat node_modules/font-list/LICENSE
 } >> third-party-licenses.txt
 
-# Launchers that run the app with conda-forge's electron.
+# Launchers that run the app with conda-forge's electron. Electron is located
+# relative to the launcher so that the environment need not be activated:
+# bin/electron on unix, Library/lib/electron/electron.exe on Windows.
 mkdir -p "${PREFIX}/bin"
 cat > "${PREFIX}/bin/${PKG_NAME}" <<SH
 #!/bin/sh
 HERE="\$(cd "\$(dirname "\$0")" && pwd)"
-exec electron "\${HERE}/../share/${PKG_NAME}" "\$@"
+exec "\${HERE}/electron" "\${HERE}/../share/${PKG_NAME}" "\$@"
 SH
 chmod +x "${PREFIX}/bin/${PKG_NAME}"
-printf '@echo off\r\ncall electron "%%~dp0..\\share\\%s" %%*\r\n' "${PKG_NAME}" \
+printf '@echo off\r\n"%%~dp0..\\Library\\lib\\electron\\electron.exe" "%%~dp0..\\share\\%s" %%*\r\n' "${PKG_NAME}" \
   > "${PREFIX}/bin/${PKG_NAME}.bat"
