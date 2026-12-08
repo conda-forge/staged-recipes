@@ -11,6 +11,8 @@ recipe:
 source:
   - url: https://codeload.github.com/iree-org/iree/tar.gz/refs/tags/v${{ version }}
     sha256: 93c19a28c07d803a01c9ce517b14c08f4ae8ffe4255e5f62a75a35ae42d727ae
+    patches:
+      - patches/0001-guard-explicit-bzero-on-older-glibc.patch
   - url: https://codeload.github.com/iree-org/llvm-project/tar.gz/${{ llvm_revision }}
     sha256: b3ed45ca70f1a153f0cb38923bb19fb80e89bcb9058528c2df85863d67d713e8
     target_directory: third_party/llvm-project
@@ -49,6 +51,8 @@ source:
 
 build:
   number: 0
+  python:
+    version_independent: true
   # FlatCC's generator and the packaging interpreter must run on the build host.
   skip:
     - not (linux or osx)
@@ -70,7 +74,8 @@ outputs:
         - cmake >=3.26
         - ninja !=1.13.0
       host:
-        - python
+        - python 3.12.*
+        - python-abi3 3.12.*
         - pip
         - setuptools
         - wheel
@@ -101,7 +106,7 @@ outputs:
           - "bin/iree-opt"
     requirements:
       run:
-        - python
+        - python >=3.12
         - numpy
         - ml_dtypes >=0.5.1
     tests:
@@ -109,16 +114,21 @@ outputs:
           imports:
             - iree.runtime
           pip_check: true
+          python_version:
+            - "3.12.*"
+            - "*"
       - package_contents:
           files:
             exists:
-              - "lib/python*/site-packages/iree/_runtime_libs/_runtime*.so"
+              - python-scripts/iree-run-module
+              - python-scripts/iree-benchmark-module
             not_exists:
               - "**/*.a"
-              - "lib/python*/site-packages/iree/compiler/**"
-          bin:
-            - iree-run-module
-            - iree-benchmark-module
+          site_packages:
+            exists:
+              - iree/_runtime_libs/_runtime.abi3.so
+            not_exists:
+              - iree/compiler/**
       - files:
           recipe:
             - test_runtime.py
@@ -158,7 +168,7 @@ outputs:
           - "bin/iree-opt"
     requirements:
       run:
-        - python
+        - python >=3.12
         - numpy
         - sympy
     tests:
@@ -167,16 +177,21 @@ outputs:
             - iree.compiler.ir
             - iree.compiler.api
           pip_check: true
+          python_version:
+            - "3.12.*"
+            - "*"
       - package_contents:
-          bin:
-            - iree-compile
-            - iree-opt
           files:
             exists:
-              - "lib/python*/site-packages/iree/compiler/_mlir_libs/_mlir*.so"
+              - python-scripts/iree-compile
+              - python-scripts/iree-opt
             not_exists:
               - "**/*.a"
-              - "lib/python*/site-packages/iree/runtime/**"
+          site_packages:
+            exists:
+              - iree/compiler/_mlir_libs/_mlir.abi3.so
+            not_exists:
+              - iree/runtime/**
       - files:
           recipe:
             - test_compiler.py
