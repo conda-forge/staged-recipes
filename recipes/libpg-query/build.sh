@@ -1,11 +1,15 @@
 #!/bin/bash
 set -euxo pipefail
 
-# `make install` depends on both the static archive and the shared library, so
-# this builds and installs libpg_query.{a,so/dylib} plus the public headers
-# (pg_query.h, postgres_deparse.h) and the protobuf .proto under $PREFIX.
-# `prefix` is a plain (overridable) variable in the upstream Makefile.
-make build_shared -j"${CPU_COUNT}"
+# devendor.patch drops the bundled xxhash and protobuf-c sources from SRC_FILES;
+# deleting vendor/ also prevents `-I./vendor` from shadowing the headers in
+# $PREFIX/include.
+#
+# Build the shared library explicitly so parallel jobs and LIBS apply to the
+# link step; `make install` then builds libpg_query.a and installs both
+# libraries, the public headers, and pg_query.proto under $PREFIX.
+rm -rf vendor
+make build_shared -j"${CPU_COUNT}" LIBS="-lxxhash -lprotobuf-c"
 make install prefix="${PREFIX}"
 
 # Don't ship the static archive (CFEP-18).
