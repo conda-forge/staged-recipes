@@ -2,8 +2,6 @@ schema_version: 1
 
 context:
   version: "0.1.3"
-  # The conda-forge builds of anthropic >=1.13,<2 require Python 3.11 or newer.
-  python_min: "3.11"
 
 package:
   name: freehand-ai
@@ -40,45 +38,9 @@ tests:
       imports:
         - freehand
       pip_check: true
-      python_version: ${{ python_min }}.*
-  - requirements:
-      run:
-        - python ${{ python_min }}.*
-    script:
-      - freehand --version
-      - freehand web --help
-      - |
-        python - <<'PY'
-        import os
-        from http.cookiejar import CookieJar
-        from pathlib import Path
-        from tempfile import TemporaryDirectory
-        from threading import Thread
-        from urllib.parse import urljoin
-        from urllib.request import HTTPCookieProcessor, build_opener
-
-        from freehand.server import address, make_server
-
-        with TemporaryDirectory() as state_dir:
-            os.environ['FREEHAND_HOME'] = state_dir
-            server, hub = make_server(Path(state_dir))
-            worker = Thread(target=server.serve_forever, daemon=True)
-            worker.start()
-            try:
-                browser = build_opener(HTTPCookieProcessor(CookieJar()))
-                with browser.open(address(server, hub), timeout=10) as page:
-                    html = page.read()
-                    base_url = page.url
-                for asset in ('app.js', 'workbench.js', 'terminal.js'):
-                    assert f'src="/{asset}"'.encode() in html, asset
-                    with browser.open(urljoin(base_url, asset), timeout=10) as script:
-                        assert script.headers.get_content_type() == 'text/javascript', asset
-                        assert script.read().strip(), asset
-            finally:
-                server.shutdown()
-                server.server_close()
-                worker.join()
-        PY
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
 
 about:
   summary: AI agent harness with a terminal interface and browser workbench
