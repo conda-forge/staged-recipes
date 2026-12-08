@@ -1,0 +1,79 @@
+schema_version: 1
+
+# libpg_query is released per PostgreSQL major version: tags on the PostgreSQL
+# 17 line look like "17-6.2.5" (PostgreSQL 17, library 6.2.5). conda versions
+# can't contain "-", so we encode it as "<pg_major>.<lib_version>" = "17.6.2.5".
+# This orders versions by PostgreSQL line first and library version second.
+# Upstream tags the PostgreSQL 18 line as plain "18.x.y", which sorts above
+# every 17.* version.
+context:
+  pg_major: "17"
+  lib_version: "6.2.5"
+  version: ${{ pg_major }}.${{ lib_version }}
+
+package:
+  name: libpg-query
+  version: ${{ version }}
+
+source:
+  url: https://github.com/pganalyze/libpg_query/archive/refs/tags/${{ pg_major }}-${{ lib_version }}.tar.gz
+  sha256: 344ee7a39d3fa4eb5e8cdff8aa7db514a30883423c65731c9ce04b2b7089abb6
+  patches:
+    - devendor.patch
+
+build:
+  number: 0
+  # Upstream's Windows build (Makefile.msvc/nmake) only produces a static
+  # library and has no shared-library or install target.
+  skip:
+    - win
+  script: build.sh
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - make
+  host:
+    - xxhash
+    - protobuf-c
+  run:
+    - ${{ pin_compatible('protobuf-c', upper_bound='x') }}
+  run_exports:
+    # libpg_query does not promise a stable ABI and the soname encodes the
+    # PostgreSQL major + library major.minor (e.g. 1706.2). Patch releases keep
+    # the same soname, so pin downstreams to <pg_major>.<lib_major>.<lib_minor>.
+    - ${{ pin_subpackage('libpg-query', upper_bound='x.x.x') }}
+
+tests:
+  - package_contents:
+      include:
+        - pg_query.h
+        - pg_query/pg_query_internal.h
+        - pg_query/pg_query.pb-c.h
+        - pg_query/postgres/postgres.h
+      lib:
+        - pg_query
+      files:
+        not_exists:
+          # build.sh removes the static archive that `make install` installs.
+          - lib/libpg_query.a
+
+about:
+  summary: C library for accessing the PostgreSQL parser outside of the server
+  description: |
+    libpg_query parses SQL queries and returns the internal PostgreSQL parse
+    tree. It does this by including the actual PostgreSQL server source code in
+    a vendored snapshot and exposing a stable C API around the parser, so the
+    output matches the real server's grammar for a given major version.
+  license: BSD-3-Clause AND PostgreSQL
+  license_file:
+    - LICENSE
+    - src/postgres/COPYRIGHT
+  homepage: https://github.com/pganalyze/libpg_query
+  repository: https://github.com/pganalyze/libpg_query
+  documentation: https://github.com/pganalyze/libpg_query/blob/17-latest/README.md
+
+extra:
+  recipe-maintainers:
+    - tdsmith
