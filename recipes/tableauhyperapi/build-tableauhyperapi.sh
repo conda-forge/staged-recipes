@@ -16,15 +16,19 @@ cp "${DIST_INFO}/LICENSE" "${DIST_INFO}/NOTICES.txt" "${DIST_INFO}/HYPER_API_OSS
 # the wheel's bundled client lib + Hyper engine (~260MB).
 mkdir -p "${PREFIX}/etc/conda/activate.d" "${PREFIX}/etc/conda/deactivate.d"
 cat > "${PREFIX}/etc/conda/activate.d/tableauhyperapi-activate.sh" <<'EOF'
-if [ -z "${HYPER_API_PATH}" ]; then
-  export HYPER_API_PATH="${CONDA_PREFIX}/lib"
-  export _TABLEAUHYPERAPI_SET_HYPER_API_PATH=1
+# Only back up if HYPER_API_PATH was actually set, so deactivate can fully
+# unset it again instead of leaving it "" (which some tools treat as set).
+if [ -n "${HYPER_API_PATH+x}" ]; then
+  export _TABLEAUHYPERAPI_BACKUP_HYPER_API_PATH="${HYPER_API_PATH}"
 fi
+export HYPER_API_PATH="${CONDA_PREFIX}/lib"
 EOF
 cat > "${PREFIX}/etc/conda/deactivate.d/tableauhyperapi-deactivate.sh" <<'EOF'
-if [ -n "${_TABLEAUHYPERAPI_SET_HYPER_API_PATH}" ]; then
+if [ -n "${_TABLEAUHYPERAPI_BACKUP_HYPER_API_PATH+x}" ]; then
+  export HYPER_API_PATH="${_TABLEAUHYPERAPI_BACKUP_HYPER_API_PATH}"
+  unset _TABLEAUHYPERAPI_BACKUP_HYPER_API_PATH
+else
   unset HYPER_API_PATH
-  unset _TABLEAUHYPERAPI_SET_HYPER_API_PATH
 fi
 EOF
 

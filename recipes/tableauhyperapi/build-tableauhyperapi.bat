@@ -17,13 +17,18 @@ if not exist "%PREFIX%\etc\conda\activate.d" mkdir "%PREFIX%\etc\conda\activate.
 if not exist "%PREFIX%\etc\conda\deactivate.d" mkdir "%PREFIX%\etc\conda\deactivate.d" || exit /b 1
 (
   echo @echo off
-  echo if not defined HYPER_API_PATH set "_TABLEAUHYPERAPI_SET_HYPER_API_PATH=1"
-  echo if not defined HYPER_API_PATH set "HYPER_API_PATH=%%CONDA_PREFIX%%\Library\bin"
+  echo REM Only back up if HYPER_API_PATH was actually set, so deactivate can
+  echo REM fully unset it again instead of leaving it empty.
+  echo if defined HYPER_API_PATH set "_TABLEAUHYPERAPI_HAD_HYPER_API_PATH=1"
+  echo if defined HYPER_API_PATH set "_TABLEAUHYPERAPI_BACKUP_HYPER_API_PATH=%%HYPER_API_PATH%%"
+  echo set "HYPER_API_PATH=%%CONDA_PREFIX%%\Library\bin"
 ) > "%PREFIX%\etc\conda\activate.d\tableauhyperapi-activate.bat" || exit /b 1
 (
   echo @echo off
-  echo if defined _TABLEAUHYPERAPI_SET_HYPER_API_PATH set "HYPER_API_PATH="
-  echo if defined _TABLEAUHYPERAPI_SET_HYPER_API_PATH set "_TABLEAUHYPERAPI_SET_HYPER_API_PATH="
+  echo if defined _TABLEAUHYPERAPI_HAD_HYPER_API_PATH set "HYPER_API_PATH=%%_TABLEAUHYPERAPI_BACKUP_HYPER_API_PATH%%"
+  echo if not defined _TABLEAUHYPERAPI_HAD_HYPER_API_PATH set "HYPER_API_PATH="
+  echo set "_TABLEAUHYPERAPI_HAD_HYPER_API_PATH="
+  echo set "_TABLEAUHYPERAPI_BACKUP_HYPER_API_PATH="
 ) > "%PREFIX%\etc\conda\deactivate.d\tableauhyperapi-deactivate.bat" || exit /b 1
 
 set PKG_BIN=%PREFIX%\Lib\site-packages\tableauhyperapi\bin
