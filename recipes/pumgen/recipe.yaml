@@ -1,0 +1,86 @@
+schema_version: 1
+
+context:
+  version: "1.2.1"
+  tinyxml2_commit: 4155ac0c7345c760be0b79d44040691a5c4fff06
+  utils_commit: d83d3bc1f8f1c71291af81b1b94623abbeb690ce
+
+package:
+  name: pumgen
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/SeisSol/PUMGen/archive/refs/tags/v${{ version }}.tar.gz
+    sha256: 779e01a3f69eb1dec2be6f4f1cd724eae6de1570a6360e94dc0b248b69a33ab3
+  # GitHub release archives omit the submodules pinned by PUMGen.
+  - url: https://github.com/leethomason/tinyxml2/archive/${{ tinyxml2_commit }}.tar.gz
+    sha256: a8e34448f3d0660154f46862aace32e21ddcb7f4a52d853d28f5d09d1b003e04
+    target_directory: submodules/tinyxml2
+  - url: https://github.com/TUM-I5/utils/archive/${{ utils_commit }}.tar.gz
+    sha256: a5355cdf80a98bef5b6b27b9e83e0251d7bd980dbc03182aed14eb6c76b1cf51
+    target_directory: submodules/utils
+
+build:
+  number: 0
+  skip: not (linux and x86_64)
+  script:
+    - cmake ${CMAKE_ARGS} -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DEASI=ON
+    - cmake --build build --parallel "$CPU_COUNT"
+    - cmake --install build
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake >=3.20
+    - ninja
+  host:
+    - hdf5 * mpi_mpich_*
+    - mpich
+    - libeasi ==1.7.1
+  run:
+    - _openmp_mutex * *_gnu
+    - hdf5 * mpi_mpich_*
+
+tests:
+  - script:
+      - pumgen -s msh4 tests/fixtures/tiny-v41.msh tiny.puml.h5
+      - test -s tiny.xdmf
+      - sed "s|@PUMGEN_TEST_FIXTURES@|$PWD/tests/fixtures|g" tests/fixtures/velocity-settings.xml.in > velocity-settings.xml
+      - pumgen -s msh4 --velocity-check=velocity-settings.xml tests/fixtures/coarse-v41.msh velocity.puml.h5 > velocity.log 2>&1
+      - grep -F "320 of 320 cells lie in refinement regions" velocity.log
+      - sed "s|@PUMGEN_TEST_FIXTURES@|$PWD/tests/fixtures|g" tests/fixtures/velocity-sizefield.xml.in > velocity-sizefield.xml
+      - pumgen-sizefield --spacing 0.25 velocity-sizefield.xml sizefield
+      - test -s sizefield.geo
+      - cmp tests/fixtures/velocity-sizefield-0.bin sizefield-0.bin
+      - cmp tests/fixtures/velocity-sizefield-1.bin sizefield-1.bin
+      - h5diff tests/fixtures/tiny.puml.h5 tiny.puml.h5 /connect
+      - h5diff tests/fixtures/tiny.puml.h5 tiny.puml.h5 /geometry
+    files:
+      source:
+        - tests/fixtures/coarse-v41.msh
+        - tests/fixtures/velocity-settings.xml.in
+        - tests/fixtures/velocity-material.yaml
+        - tests/fixtures/velocity-sizefield.xml.in
+        - tests/fixtures/velocity-sizefield-0.bin
+        - tests/fixtures/velocity-sizefield-1.bin
+        - tests/fixtures/tiny-v41.msh
+        - tests/fixtures/tiny.puml.h5
+
+about:
+  homepage: https://github.com/SeisSol/PUMGen
+  repository: https://github.com/SeisSol/PUMGen
+  summary: Convert meshes to the PUML format used by SeisSol
+  license: BSD-3-Clause AND CC0-1.0 AND Zlib
+  license_file:
+    - COPYING
+    - LICENSES/BSD-3-Clause.txt
+    - src/third_party/LICENSE
+    - submodules/tinyxml2/tinyxml2.h
+    - submodules/utils/COPYING
+    - submodules/utils/LICENSES/CC0-1.0.txt
+
+extra:
+  recipe-maintainers:
+    - Thomas-Ulrich
