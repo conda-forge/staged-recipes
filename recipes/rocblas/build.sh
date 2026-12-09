@@ -8,6 +8,11 @@ export ROCM_PATH="${PREFIX}"
 # staging files.
 export PYTHONDONTWRITEBYTECODE=1
 
+# Temporarily build only a single architecture (gfx1151) in staged-recipes so CI
+# stays within standard runner memory/time limits. Remove this override in the
+# feedstock once larger runners are available.
+CONDA_FORGE_DEFAULT_ROCM_GPU_TARGETS="gfx1151"
+
 # Expand xnack variants for gfx908 if present in CONDA_FORGE_DEFAULT_ROCM_GPU_TARGETS.
 # See https://github.com/ROCm/ROCm/issues/2358
 GPU_TARGETS_EXPANDED=""
