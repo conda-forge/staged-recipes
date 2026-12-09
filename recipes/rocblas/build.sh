@@ -8,6 +8,10 @@ export ROCM_PATH="${PREFIX}"
 # staging files.
 export PYTHONDONTWRITEBYTECODE=1
 
+# Ensure rocblas's bundled Tensile pip install stays offline using conda-forge deps.
+export PIP_NO_INDEX=1
+export PIP_NO_BUILD_ISOLATION=1
+
 # Temporarily build only a single architecture (gfx1151) in staged-recipes so CI
 # stays within standard runner memory/time limits. Remove this override in the
 # feedstock once larger runners are available.
