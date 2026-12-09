@@ -1,0 +1,67 @@
+schema_version: 1
+
+context:
+  version: "7.2.4"
+
+package:
+  name: librocthrust-devel
+  version: ${{ version }}
+
+source:
+  url: https://github.com/ROCm/rocm-libraries/releases/download/rocm-${{ version }}/rocthrust.tar.gz
+  sha256: 13bf12e70f703144cbc9bb1c384b51e894f1c4fcbc5ea595cd6f235f8aa8f333
+
+build:
+  number: 0
+  skip:
+    - not linux
+    - hip_compiler_version in (None, "None")
+  script: build.sh
+
+requirements:
+  build:
+    - ${{ compiler('clang') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('clangxx') }}
+    - ${{ compiler('hip') }}
+    - cmake
+    - ninja
+  host:
+    # rocm-core is a host dependency by convention, see
+    # https://github.com/conda-forge/rocm-core-feedstock/issues/21
+    - rocm-core ${{ version }}.*
+    - rocm-cmake
+    - librocprim-devel ${{ version }}.*
+  run:
+    - hip-devel
+    - librocprim-devel
+
+tests:
+  - requirements:
+      run:
+        - cmake-package-check
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+    script:
+      - cmake-package-check rocthrust --targets roc::rocthrust
+  - package_contents:
+      include:
+        - thrust/version.h
+        - thrust/rocthrust_version.hpp
+      files:
+        exists:
+          - lib/cmake/rocthrust/rocthrust-config.cmake
+
+about:
+  homepage: https://rocm.docs.amd.com/projects/rocThrust/en/latest/
+  repository: https://github.com/ROCm/rocm-libraries
+  license: Apache-2.0
+  license_family: Apache
+  license_file: LICENSE
+  summary: "ROCm parallel algorithm library, HIP back-end for Thrust"
+
+extra:
+  feedstock-name: rocthrust
+  recipe-maintainers:
+    - flferretti
+    - conda-forge/rocm-core
