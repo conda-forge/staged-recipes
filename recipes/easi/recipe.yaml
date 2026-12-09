@@ -1,0 +1,104 @@
+schema_version: 1
+
+context:
+  version: "1.7.1"
+  asagi_commit: 132da427f297ae0a31ff941874cc464a4feeb985
+  utils_commit: 3f1f476d42621dac848a952b50956b6e48f7c92b
+
+recipe:
+  name: easi
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/SeisSol/easi/archive/refs/tags/v${{ version }}.tar.gz
+    sha256: 5bae32ea79807bc38dfb9746d350f90c22eefa4dd8cc58c3b41eea254322a79b
+    target_directory: easi
+    patches:
+      - fix-cmake-dependencies.patch
+  - url: https://github.com/TUM-I5/ASAGI/archive/${{ asagi_commit }}.tar.gz
+    sha256: 91008b67c0a6d45afdcb950a3756a2dd20cde86eb1d80f41f97e06096ad5b651
+    target_directory: asagi
+  - url: https://github.com/TUM-I5/utils/archive/${{ utils_commit }}.tar.gz
+    sha256: 099d94f9c81c7d878a8f0504f2e581d59ed56cd1db4961ef4fdfc92336ee5465
+    target_directory: asagi/submodules/utils
+
+build:
+  number: 0
+  skip: not (linux and x86_64)
+
+outputs:
+  - package:
+      name: libeasi
+    build:
+      script: build-libeasi.sh
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake >=3.20
+        - ninja
+        - pkgconf
+      host:
+        - yaml-cpp
+        - lua 5.4.*
+        - mpich
+        - hdf5 * mpi_mpich_*
+        - libnetcdf * mpi_mpich_*
+      run:
+        - _openmp_mutex * *_gnu
+        - hdf5 * mpi_mpich_*
+        - libnetcdf * mpi_mpich_*
+      run_exports:
+        - ${{ pin_subpackage('libeasi', exact=True) }}
+
+    tests:
+      - package_contents:
+          files:
+            - include/easi/YAMLParser.h
+            - lib/cmake/easi/easiConfig.cmake
+            - lib/libeasi.so
+
+  - package:
+      name: easi
+    build:
+      script: build-python.sh
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake >=3.20
+        - ninja
+      host:
+        - python
+        - pybind11 >=3
+        - ${{ pin_subpackage('libeasi', exact=True) }}
+        - mpich
+      run:
+        - python
+        - numpy
+    tests:
+      - script: python verify.py
+        files:
+          recipe:
+            - verify.py
+          source:
+            - easi/examples/101_asagi.yaml
+            - easi/examples/asagi_example.nc
+
+about:
+  homepage: https://github.com/SeisSol/easi
+  repository: https://github.com/SeisSol/easi
+  documentation: https://easyinit.readthedocs.io/
+  summary: Model evaluation library with ASAGI and Lua
+  license: BSD-3-Clause AND LGPL-3.0-or-later
+  license_file:
+    - easi/LICENSE
+    - asagi/COPYING
+    - asagi/LICENSES
+    - asagi/submodules/utils/COPYING
+
+extra:
+  recipe-maintainers:
+    - Thomas-Ulrich
