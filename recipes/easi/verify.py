@@ -4,6 +4,8 @@ import os
 import easi
 import numpy as np
 
+assert easi.__version__ == "1.7.1"
+
 groups = np.array([1], dtype=np.intc)
 coordinates = np.array([[2.0, -1.0, 0.0]])
 
