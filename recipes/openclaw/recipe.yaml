@@ -1,0 +1,138 @@
+schema_version: 1
+
+context:
+  name: openclaw
+  version: 2026.11.12
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/openclaw/openclaw/archive/refs/tags/v${{ version }}.tar.gz
+    sha256: d2133681890e392e82ef2b9cb098279fa35e8e0bc8da17e1cb66899e6fa964f3
+  - url: https://github.com/evanw/esbuild/archive/refs/tags/v0.28.2.tar.gz
+    sha256: 300162f899361d9f0263065f8728ef9086dcfc1a3d36bcbc4e0abe5de9c58bf8
+    target_directory: esbuild-src
+  - url: https://github.com/golang/sys/archive/c0bba94af5f8.tar.gz
+    sha256: 68996737e91bf6e69f8c80efe882309f6f928fd9220abc586abac7d985bd4bd3
+    target_directory: esbuild-src/go-sys
+  - url: https://github.com/openclaw/fs-safe/archive/refs/tags/v0.27.1.tar.gz
+    sha256: ba1f607f21f390b5d653c180fb17a64efc4fde53420cb527a00d54f9314d73da
+    target_directory: fs-safe-src
+  - url: https://github.com/openclaw/proc-safe/archive/refs/tags/v0.4.2.tar.gz
+    sha256: ed70c6711185c568253cec9c6fb684a92a22ddfa0127b166494a67c74f6d7c9e
+    target_directory: proc-safe-src
+  - url: https://registry.npmjs.org/node-pty/-/node-pty-1.2.0-beta.18.tgz
+    sha256: 4e7c9c3028e636e941d90d59a831100bebf3431ccce8ca00399752c1664aa399
+    target_directory: node-pty-src
+  - url: https://registry.npmjs.org/node-addon-api/-/node-addon-api-7.1.1.tgz
+    sha256: b10455d15a977c0cd17a1cb0eb679e03d939f8ef8d4302eb33e1f78dacc71f82
+    target_directory: node-pty-src/node_modules/node-addon-api
+  - url: https://github.com/jhugman/uniffi-bindgen-react-native/archive/dcb5c4ab2350d57f6d26f5fa81a99c77ed86d449.tar.gz
+    sha256: d5084bb2064d0784f27023f96325af5e5d81477da21d8cdeb9b61d68065fe78f
+    target_directory: ubjs-src
+  - url: https://github.com/yisibl/resvg-js/archive/refs/tags/v2.6.2.tar.gz
+    sha256: a21eb27baac8e32b34ce950166382b487aac4877f0979495ac8eca27776a56af
+    target_directory: resvg-src
+  - url: https://raw.githubusercontent.com/trycua/cua/601c55558b5e298b6a11643f2c2efe20f7af48fd/libs/cua-driver/scripts/build-node-runtime.mjs
+    sha256: db02ec1345edbf6090f0093ddae3bd41d624d2984af58bcdce3a66cfcad373dc
+    target_directory: cua-src/scripts
+    file_name: build-node-runtime.mjs
+    patches:
+      - cua-runtime.patch
+  - url: https://raw.githubusercontent.com/trycua/cua/601c55558b5e298b6a11643f2c2efe20f7af48fd/libs/cua-driver/typescript/package.json
+    sha256: ad0fb3c1c16f957d60ba41607e9836f151d9b235e8624c0860616c75de3ee15f
+    target_directory: cua-src/typescript
+    file_name: package.json
+  - url: https://raw.githubusercontent.com/trycua/cua/601c55558b5e298b6a11643f2c2efe20f7af48fd/LICENSE.md
+    sha256: c0779290c1d4783169aa3dbfb55feb505e563ef8a004bbf55298ceffcfbda8d9
+    target_directory: cua-src
+    file_name: LICENSE.md
+
+build:
+  number: 0
+  variant:
+    ignore_keys:
+      - python
+
+requirements:
+  build:
+    - ${{ compiler("c") }}
+    - ${{ compiler("cxx") }}
+    - ${{ compiler("rust") }}
+    - ${{ compiler("go-nocgo") }}
+    - ${{ stdlib("c") }}
+    - ${{ "msbuild" if win else "make" }}
+    - esbuild
+    - cargo-bundle-licenses
+    # Keep the Node running node-gyp aligned with the host Node variant.
+    - nodejs
+    - node-gyp
+    - pnpm ==12.24.0
+    - pnpm-licenses
+    - python
+  host:
+    - nodejs
+    - pnpm ==12.24.0
+    - pnpm-licenses
+    - if: linux
+      then:
+      - libxcb
+      - libxkbcommon
+      - xorg-libx11
+      - xorg-libxi
+  run:
+    - nodejs >=24.16,!=25.*
+
+tests:
+  - script:
+      - openclaw --version
+      - openclaw --help
+      - if: win
+        then:
+          - pushd "%PREFIX%\node_modules\openclaw"
+        else:
+          - pushd "${PREFIX}/lib/node_modules/openclaw"
+      - node -e "require('web-tree-sitter'); console.log('web-tree-sitter ok')"
+      - node -e "require('sqlite-vec'); console.log('sqlite-vec ok')"
+      - node -e "require('@lydell/node-pty'); console.log('node-pty ok')"
+      - node -e "require('@openclaw/fs-safe'); require('@openclaw/proc-safe'); console.log('safe native modules ok')"
+      - node -e "require('@ubjs/node'); console.log('ubjs native ok')"
+      - node -e "const q=String.fromCharCode(34); const {Resvg}=require('@resvg/resvg-js'); const r=new Resvg('<svg xmlns='+q+'http://www.w3.org/2000/svg'+q+' width='+q+'2'+q+' height='+q+'2'+q+'></svg>'); if (!r.render().asPng().length) process.exit(1); console.log('resvg native ok')"
+      - node -e "const e=require('esbuild'); if (!e.transformSync('const answer = 42').code) process.exit(1); console.log('esbuild ok')"
+      - node -e "const fs=require('fs'),path=require('path'); const d=path.resolve('node_modules/@trycua'); const p=fs.readdirSync(d).find(n=>n.startsWith('cua-driver-'+process.platform+'-'+process.arch)); if (!p) throw Error('cua-driver platform package missing'); require(path.join(d,p,'cua_driver_node_runtime.node')); console.log('cua runtime native ok')"
+      - node -e "const p=require('path'); const os=process.platform; const name=os==='linux'?'linux-platform-x11.node':os+'-platform.node'; require(p.resolve('node_modules/@earendil-works/pi-tui/native',os,'prebuilds',os+'-'+process.arch,name)); console.log('pi-tui native ok')"
+      - popd
+
+about:
+  homepage: https://openclaw.com
+  documentation: https://openclaw.com/guide
+  repository: https://github.com/openclaw/openclaw
+  license: MIT AND MPL-2.0
+  license_file:
+    - LICENSE
+    - third-party-licenses.txt
+    - esbuild-src/LICENSE.md
+    - esbuild-src/go-sys/LICENSE
+    - fs-safe-src/LICENSE
+    - fs-safe-src/THIRDPARTY.yml
+    - proc-safe-src/LICENSE
+    - proc-safe-src/THIRDPARTY.yml
+    - node-pty-src/LICENSE
+    - node-pty-src/node_modules/node-addon-api/LICENSE.md
+    - ubjs-src/LICENSE
+    - ubjs-src/THIRDPARTY.yml
+    - resvg-src/LICENSE
+    - resvg-src/THIRDPARTY.yml
+    - cua-src/THIRDPARTY.yml
+    - cua-src/LICENSE.md
+  summary: Your own personal AI assistant. Any OS. Any Platform. The lobster way. 🦞
+  description: |
+    OpenClaw is a personal AI assistant you run on your own devices.
+    It answers you on the channels you already use.
+    It can speak and listen on macOS/iOS/Android, and can render a live Canvas you control.
+    The Gateway is just the control plane — the product is the assistant.
+extra:
+  recipe-maintainers:
+    - eunos-1128
