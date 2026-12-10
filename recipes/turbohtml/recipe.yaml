@@ -1,0 +1,90 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json
+schema_version: 1
+
+context:
+  version: "1.16.5"
+  meson_min: "1.12.1"
+  meson_python_min: "0.22.1"
+  python_sbom_min: "0.2"
+
+package:
+  name: turbohtml
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/t/turbohtml/turbohtml-${{ version }}.tar.gz
+  sha256: 2d098eb40fceaa7db0e1b32bdf816d08b693d20c75cea2a0eb97adc0179148b0
+
+build:
+  number: 0
+  script:
+    # can't --check-build-dependencies because of PyPI/conda-forge impedence
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation --disable-pip-version-check
+  python:
+    entry_points:
+      - turbohtml = turbohtml.__main__:main
+
+requirements:
+  build:
+    - ${{ compiler("c") }}
+    - ${{ stdlib("c") }}
+    - ninja >=1.13.2
+    - pkgconf
+    - if: linux
+      then:
+        - patchelf >=0.11
+    - if: build_platform != target_platform
+      then:
+        - meson >=${{ meson_min }}
+        - meson-python >=${{ meson_python_min }}
+        - pip
+        - python
+        - python-sbom >=${{ python_sbom_min }}
+  host:
+    - meson >=${{ meson_min }}
+    - meson-python >=${{ meson_python_min }}
+    - pip
+    - python
+    - python-sbom >=${{ python_sbom_min }}
+  run:
+    - python
+
+tests:
+  - package_contents:
+      strict: true
+      files:
+        - if: unix
+          then:
+            - bin/turbohtml
+          else:
+            - Scripts/turbohtml-script.py
+            - Scripts/turbohtml.exe
+      site_packages:
+        - turbohtml/**
+        - turbohtml-${{ version }}.dist-info/**
+  - python:
+      imports: turbohtml
+      pip_check: true
+  - requirements:
+      run:
+        - pip
+        - python
+    script:
+      - turbohtml --help
+
+about:
+  summary: A fast, fully typed HTML toolkit for Python, powered by a C-accelerated core.
+  license: BSD-3-Clause AND Apache-2.0 AND BSD-2-Clause AND MIT
+  license_file:
+    - LICENSE
+    - licenses/LICENSE-LIBPHONENUMBER
+    - licenses/LICENSE-WHATWG
+    - licenses/LICENSE-CHARDETNG
+    - licenses/LICENSE-WHATLANG
+  homepage: https://pypi.org/project/turbohtml
+  repository: https://github.com/tox-dev/turbohtml
+  documentation: https://turbohtml.readthedocs.io
+
+extra:
+  recipe-maintainers:
+    - bollwyvl
