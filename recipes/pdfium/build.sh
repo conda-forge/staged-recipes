@@ -8,7 +8,7 @@ set -euxo pipefail
 sed -i -E 's|"public/(.+)"|"../\1"|' public/cpp/*.h
 # Export the public API symbols.
 sed -i 's|#if defined(COMPONENT_BUILD)|#if 1  // defined(COMPONENT_BUILD)|' public/fpdfview.h
-# Build a single shared library that bundles internal deps (abseil, ...).
+# Build a single shared library instead of a component build.
 sed -i 's|component("pdfium")|shared_library("pdfium")|' BUILD.gn
 # Use the python from the build environment.
 sed -i -E "s|(script_executable) = \"(.+)\"|\1 = \"${BUILD_PREFIX}/bin/python\"|" .gn
@@ -36,6 +36,59 @@ GNI
 # Unbundle ICU.
 mkdir -p third_party/icu
 cp build/linux/unbundle/icu.gn third_party/icu/BUILD.gn
+
+# --- Unbundle abseil, highway and fast_float (provided by conda-forge) ---
+# pdfium includes them through their vendored paths; use the system headers.
+grep -rlE '"third_party/(abseil-cpp/absl|highway/src/hwy|fast_float/src/include/fast_float)/' \
+    core fpdfsdk fxjs public testing \
+  | xargs sed -i -E \
+      -e 's#"third_party/abseil-cpp/(absl/[^"]+)"#"\1"#' \
+      -e 's#"third_party/highway/src/(hwy/[^"]+)"#"\1"#' \
+      -e 's#"third_party/fast_float/src/include/(fast_float/[^"]+)"#"\1"#'
+if grep -rqE '"third_party/(abseil-cpp|highway/src|fast_float/src)/' core fpdfsdk fxjs public; then
+  echo "vendored include paths left over"; exit 1
+fi
+
+mkdir -p third_party/abseil-cpp third_party/simdutf
+cat > third_party/abseil-cpp/BUILD.gn <<'GNI'
+import("//build/config/linux/pkg_config.gni")
+
+pkg_config("system_absl") {
+  packages = [ "absl_cleanup", "absl_flat_hash_set", "absl_inlined_vector" ]
+}
+
+group("absl") {
+  public_configs = [ ":system_absl" ]
+}
+GNI
+
+cat > third_party/highway/BUILD.gn <<'GNI'
+import("//build/config/linux/pkg_config.gni")
+
+pkg_config("system_libhwy") {
+  packages = [ "libhwy" ]
+  # Same target restrictions as pdfium's bundled highway config.
+  if (target_cpu == "arm64") {
+    defines = [ "HWY_BROKEN_TARGETS=HWY_ALL_SVE" ]
+  }
+}
+
+group("libhwy") {
+  public_configs = [ ":system_libhwy" ]
+}
+GNI
+
+# Header-only; found through -isystem $PREFIX/include.
+cat > third_party/fast_float/BUILD.gn <<'GNI'
+group("fast_float") {
+}
+GNI
+
+# simdutf is only used by pdfium's test utilities, which are not built.
+cat > third_party/simdutf/BUILD.gn <<'GNI'
+group("simdutf") {
+}
+GNI
 
 case "${target_platform}" in
   linux-64)      TARGET_CPU=x64 ;;

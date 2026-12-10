@@ -13,7 +13,11 @@ import subprocess
 import sys
 import urllib.request
 
-DEPS_KEYS = ["build", "abseil", "fast_float", "simdutf", "dragonbox", "highway"]
+# Vendored as git sources in recipe.yaml.
+DEPS_KEYS = ["build", "dragonbox"]
+# Taken from conda-forge instead; their DEPS revisions are printed for
+# comparison with the conda-forge versions (libabseil, libhwy, fast_float).
+UNBUNDLED_KEYS = ["abseil", "highway", "fast_float"]
 
 
 def ls_remote(url, pattern):
@@ -46,6 +50,10 @@ def main(build):
         if not m:
             sys.exit(f"{key}_revision not found in DEPS")
         print(f"  {key}_rev: {m.group(1)}")
+    print("\n# Unbundled, check that conda-forge is recent enough:")
+    for key in UNBUNDLED_KEYS:
+        m = re.search(rf"'{key}_revision': '(\w+)'", deps)
+        print(f"#   {key}: {m.group(1) if m else 'not in DEPS'}")
     m = re.search(r"'gn_version': 'git_revision:(\w+)'", deps)
     if not m:
         sys.exit("gn_version not found in DEPS")
