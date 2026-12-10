@@ -1,0 +1,82 @@
+schema_version: 1
+
+context:
+  version: "3.13.0"
+
+package:
+  name: meteorjson
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/m/meteorjson/meteorjson-${{ version }}.tar.gz
+  sha256: 0e88f4df859e88580cda521e9c84a22260f35cddd94fe9be91b2938e6ba35cdd
+
+build:
+  number: 0
+  # upstream's build.rs rejects free-threaded Python by default
+  skip: is_freethreading
+  script:
+    - if: win
+      then: set PYO3_USE_RAW_DYLIB=0
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+    - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - crossenv
+        - maturin >=1,<2
+    - ${{ compiler("c") }}
+    - ${{ compiler("rust") }}
+    - ${{ stdlib("c") }}
+    - cargo-bundle-licenses
+  host:
+    - python
+    - pip
+    - maturin >=1,<2
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - meteorjson
+      pip_check: true
+  - script:
+      interpreter: python
+      content: |
+        import meteorjson
+
+        obj = {"a": [1, 2.5, None, True], "b": {"c": "é"}}
+        data = meteorjson.dumps(obj)
+        assert isinstance(data, bytes)
+        assert meteorjson.loads(data) == obj
+
+about:
+  summary: Temporary, API-compatible fork of the orjson JSON library with security fixes
+  description: |
+    meteorjson is a fork of orjson maintained by Trail of Bits. It keeps the
+    orjson 3.13.0 API under the import name `meteorjson` and fixes security
+    vulnerabilities that had no patched orjson release when it was published.
+    It is intended as a temporary package to help during migration: upstream
+    has committed to maintaining it until 2027-05-31.
+  license: MPL-2.0 AND (Apache-2.0 OR MIT)
+  license_file:
+    - LICENSE-APACHE
+    - LICENSE-MIT
+    - LICENSE-MPL-2.0
+    - THIRDPARTY.yml
+    # BSD-3-Clause part of encoding_rs, not picked up by cargo-bundle-licenses
+    - include/cargo/encoding_rs-*/LICENSE-WHATWG
+    # the bundled yyjson C sources carry their MIT license text in the file header
+    - include/yyjson/yyjson.h
+  homepage: https://github.com/trailofbits/meteorjson
+  repository: https://github.com/trailofbits/meteorjson
+  documentation: https://github.com/trailofbits/meteorjson/blob/main/README.md
+
+extra:
+  recipe-maintainers:
+    - iamthebot
