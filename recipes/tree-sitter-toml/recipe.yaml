@@ -1,0 +1,78 @@
+schema_version: 1
+
+context:
+  version: "0.7.0"
+
+package:
+  name: tree-sitter-toml
+  version: ${{ version }}
+
+source:
+  # The PyPI sdist leaves out the src/tree_sitter headers, the queries and the
+  # Python tests, so build from the tag.
+  url: https://github.com/tree-sitter-grammars/tree-sitter-toml/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 7d52a7d4884f307aabc872867c69084d94456d8afcdc63b0a73031a8b29036dc
+
+build:
+  number: 0
+  skip: is_abi3 and not is_python_min
+  script: ${{ PYTHON }} -m pip install . -vv
+  python:
+    version_independent: ${{ is_abi3 }}
+
+requirements:
+  build:
+    - ${{ compiler("c") }}
+    - ${{ stdlib("c") }}
+    - if: build_platform != host_platform
+      then:
+        - python
+        - cross-python_${{ host_platform }}
+  host:
+    - if: is_abi3
+      then: python-abi3
+    - python
+    - pip
+    - setuptools >=42
+    - wheel
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - tree_sitter_toml
+      python_version:
+        - if: is_abi3
+          then: ${{ python_min }}.*
+        - "*"
+  - files:
+      source:
+        - bindings/python/tests/
+    requirements:
+      run:
+        - tree_sitter
+    script:
+      - cd bindings/python/tests
+      - python -m unittest -v test_binding
+      - python -c "import tree_sitter_toml; assert tree_sitter_toml.HIGHLIGHTS_QUERY"
+  - if: is_abi3
+    then:
+      requirements:
+        run:
+          - abi3audit
+      script:
+        - if: unix
+          then: abi3audit $SP_DIR/tree_sitter_toml/_binding.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+          else: abi3audit %SP_DIR%\tree_sitter_toml\_binding.pyd -s -v --assume-minimum-abi3 ${{ python_min }}
+
+about:
+  homepage: https://github.com/tree-sitter-grammars/tree-sitter-toml
+  repository: https://github.com/tree-sitter-grammars/tree-sitter-toml
+  summary: TOML grammar for tree-sitter
+  license: MIT
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - killua156
