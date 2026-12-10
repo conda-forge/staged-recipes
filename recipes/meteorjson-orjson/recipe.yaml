@@ -1,0 +1,97 @@
+schema_version: 1
+
+context:
+  version: "0.1.0"
+
+package:
+  name: meteorjson-orjson
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/m/meteorjson-orjson/meteorjson_orjson-${{ version }}.tar.gz
+  sha256: b43973a9496bf1c36de33bd3a065e1031f2fc6e3c6779024d774e8c3ba02a652
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - uv-build >=0.13.13,<0.14
+  run:
+    - python >=${{ python_min }}
+    - meteorjson >=3.12,<4
+
+tests:
+  - python:
+      imports:
+        - orjson
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - package_contents:
+      strict: true
+      files:
+        - site-packages/meteorjson_orjson_startup.pth
+        - site-packages/meteorjson_orjson_startup.start
+      site_packages:
+        - _meteorjson_orjson/__init__.py
+        - _meteorjson_orjson/orjson/__init__.py
+        - orjson-stubs/*.pyi
+        - meteorjson_orjson-${{ version }}.dist-info/*
+  # without the real orjson: `import orjson` gives meteorjson
+  - script:
+      interpreter: python
+      content: |
+        from importlib.metadata import PackageNotFoundError, version
+
+        import meteorjson
+        import orjson
+
+        try:
+            version("orjson")
+        except PackageNotFoundError:
+            pass
+        else:
+            raise AssertionError("orjson should not be installed in this test")
+        assert orjson.loads is meteorjson.loads
+        assert orjson.dumps is meteorjson.dumps
+        assert orjson.loads(orjson.dumps({"a": [1, None]})) == {"a": [1, None]}
+  # with the real orjson installed as well: meteorjson still takes precedence
+  - script:
+      interpreter: python
+      content: |
+        from importlib.metadata import version
+
+        import meteorjson
+        import orjson
+
+        assert version("orjson")
+        assert orjson.loads is meteorjson.loads
+        assert orjson.dumps is meteorjson.dumps
+        assert orjson.loads(orjson.dumps({"a": [1, None]})) == {"a": [1, None]}
+    requirements:
+      run:
+        - orjson
+
+about:
+  summary: Opt-in orjson import compatibility for meteorjson
+  description: |
+    Installing this package makes `import orjson` load meteorjson, including for
+    imports made by other packages, through a Python startup file. It does not
+    replace the orjson conda package: packages that depend on orjson still
+    install it, and meteorjson takes precedence at import time.
+  license: MPL-2.0
+  # not in the sdist; copied from the upstream repository
+  license_file: LICENSE-MPL-2.0
+  homepage: https://github.com/trailofbits/meteorjson
+  repository: https://github.com/trailofbits/meteorjson
+  documentation: https://github.com/trailofbits/meteorjson/blob/main/README.md
+
+extra:
+  recipe-maintainers:
+    - iamthebot
