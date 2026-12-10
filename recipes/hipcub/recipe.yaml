@@ -1,0 +1,66 @@
+schema_version: 1
+
+context:
+  version: "7.2.4"
+
+package:
+  name: libhipcub-devel
+  version: ${{ version }}
+
+source:
+  url: https://github.com/ROCm/rocm-libraries/releases/download/rocm-${{ version }}/hipcub.tar.gz
+  sha256: 2b08b0e7fc8d97717bc9656a0cc0e502dd221770f34deb8721ced2239939d779
+
+build:
+  number: 0
+  skip:
+    - not linux
+    - hip_compiler_version in (None, "None")
+  script: build.sh
+
+requirements:
+  build:
+    - ${{ compiler('clang') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('clangxx') }}
+    - ${{ compiler('hip') }}
+    - cmake
+    - ninja
+  host:
+    # rocm-core is a host dependency by convention, see
+    # https://github.com/conda-forge/rocm-core-feedstock/issues/21
+    - rocm-core ${{ version }}.*
+    - rocm-cmake
+    - librocprim-devel ${{ version }}.*
+  run:
+    - hip-devel
+    - librocprim-devel
+
+tests:
+  - requirements:
+      run:
+        - cmake-package-check
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+    script:
+      - cmake-package-check hipcub --targets hip::hipcub
+  - package_contents:
+      include:
+        - hipcub/hipcub.hpp
+      files:
+        exists:
+          - lib/cmake/hipcub/hipcub-config.cmake
+
+about:
+  homepage: https://rocm.docs.amd.com/projects/hipCUB/en/latest/
+  repository: https://github.com/ROCm/rocm-libraries
+  license: BSD-3-Clause
+  license_family: BSD
+  license_file: LICENSE.txt
+  summary: "HIP CUB: thin header-only wrapper on top of rocPRIM or CUB"
+
+extra:
+  feedstock-name: hipcub
+  recipe-maintainers:
+    - flferretti
+    - conda-forge/rocm-core
