@@ -28,6 +28,5 @@ case "${target_platform:?}" in
         ;;
 esac
 
-cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
 "$PYTHON" -m pip install "$SRC_DIR/crates/pyo3-empiroar" --no-build-isolation --no-deps -v \
     --config-settings="build-args=--locked --compatibility off"
