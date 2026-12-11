@@ -1,0 +1,78 @@
+context:
+  version: "1.8.2"
+
+package:
+  name: opencsg
+  version: ${{ version }}
+
+source:
+  url: https://github.com/floriankirsch/OpenCSG/archive/refs/tags/opencsg-${{ version | replace(".", "-") }}-release.tar.gz
+  sha256: 63c74513f8197ceaef68bd90502c096b64146997d67e0979a82e0e8db2928527
+
+build:
+  number: 0
+  script:
+    - if: unix
+      then: |
+        cmake -S . -B build -G Ninja ${CMAKE_ARGS} \
+          -DBUILD_EXAMPLE=OFF \
+          -DBUILD_SHARED_LIBS=ON
+        cmake --build build --parallel ${CPU_COUNT}
+        cmake --install build
+      else: |
+        cmake -S . -B build -G Ninja %CMAKE_ARGS% ^
+          -DBUILD_EXAMPLE=OFF ^
+          -DBUILD_SHARED_LIBS=ON ^
+          -DCMAKE_WINDOWS_EXPORT_ALL_SYMBOLS=ON
+        if %ERRORLEVEL% neq 0 exit 1
+        cmake --build build --parallel %CPU_COUNT%
+        if %ERRORLEVEL% neq 0 exit 1
+        cmake --install build
+        if %ERRORLEVEL% neq 0 exit 1
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+  host:
+    - if: linux
+      then: libgl-devel
+  run_exports:
+    - ${{ pin_subpackage('opencsg', upper_bound='x') }}
+
+tests:
+  - package_contents:
+      include:
+        - opencsg.h
+      lib:
+        - opencsg
+  - script:
+      - if: unix
+        then: ${CXX} -I${PREFIX}/include test_opencsg.cpp -L${PREFIX}/lib -Wl,-rpath,${PREFIX}/lib -lopencsg -o test_opencsg
+      - if: unix
+        then: ./test_opencsg
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+    files:
+      recipe:
+        - test_opencsg.cpp
+
+about:
+  homepage: https://opencsg.org
+  repository: https://github.com/floriankirsch/OpenCSG
+  summary: Image-based Constructive Solid Geometry (CSG) rendering library using OpenGL
+  # src/glad is generated code under Apache-2.0 and MIT
+  license: GPL-2.0-or-later AND Apache-2.0 AND MIT
+  license_file:
+    - copying.txt
+    - doc/license/gpl-2.0.txt
+    - doc/license/gpl-3.0.txt
+    - licenses/glad.txt
+
+extra:
+  recipe-maintainers:
+    - roaldarbol
