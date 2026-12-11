@@ -1,0 +1,93 @@
+context:
+  name: anchormap
+  version: "0.1.1"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
+  sha256: 7c7f69af41689dbd7bfebec371b3ecf8adfc427e43769f21e1eeb88391920671
+  patches:
+    # setup.py picks the x86-64-v3/v2 libraries from platform.machine(), i.e. the build machine; let the recipe name
+    # the target so cross-compiled osx-arm64 / linux-aarch64 builds get the single generic `_lib` (upstream in jacobgil/anchormap#4; drop after 0.1.1)
+    - target-machine.patch
+    # conda-forge's faiss-cpu installs the Python module as distribution `faiss` (PyPI: `faiss-cpu`); name it so
+    # that pip check sees the dependency as installed
+    - faiss-dist-name.patch
+
+build:
+  number: 0
+  # Windows: setup.py drives clang-cl from a fixed LLVM install with a static C++ runtime (/MT); not ported yet
+  skip:
+    - win
+  script:
+    env:
+      ANCHORMAP_TARGET_MACHINE: ${{ "x86_64" if x86_64 else "other" }}
+      # macOS: compile and link against conda-forge's llvm-openmp (the OpenMP runtime faiss uses)
+      LIBOMP_PREFIX: ${{ PREFIX if osx else "" }}
+    content: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - if: osx
+      then: llvm-openmp
+  host:
+    - python
+    - pip
+    - setuptools >=77
+    - wheel
+    - if: osx
+      then: llvm-openmp
+  run:
+    - python
+    - numpy >=1.22
+    - scipy >=1.8
+    - faiss-cpu >=1.7.4
+  run_constraints:
+    # optional GPU engine (pip extra `gpu`); not installed by default
+    - pytorch >=2.1
+
+tests:
+  - python:
+      imports:
+        - anchormap
+        - anchormap._native
+      pip_check: true
+  - files:
+      source:
+        - tests_pkg/
+    requirements:
+      run:
+        - pytest
+    script:
+      env:
+        # the packaged prebuilt library must be found; never fall back to compiling at run time
+        ANCHORMAP_NO_BUILD: "1"
+      content:
+        - python -c "import anchormap._native as n; n.lib(); print(n._prebuilt())"
+        - pytest -v -p no:cacheprovider --import-mode=importlib tests_pkg/test_anchormap.py
+
+about:
+  homepage: https://jacobgil.github.io/anchormap/
+  repository: https://github.com/jacobgil/anchormap
+  summary: Fast dimensionality reduction that preserves the global layout (GPU and CPU, 2-D and 3-D)
+  description: |
+    AnchorMap computes 2-D and 3-D embeddings that keep local neighbourhoods (t-SNE quality) and the global layout
+    of the data. The CPU engine is a native OpenMP library loaded with ctypes; the optional GPU engine needs PyTorch.
+  license: BSD-3-Clause
+  license_file:
+    - LICENSE
+    - anchormap/_native/POCKETFFT_LICENSE.md
+
+extra:
+  recipe-maintainers:
+    - jacobgil
