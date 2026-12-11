@@ -1,5 +1,5 @@
 @echo on
-cmake -S . -B build -G Ninja ^
+cmake %CMAKE_ARGS% -S . -B build -G Ninja ^
   -DCMAKE_BUILD_TYPE=Release ^
   -DCMAKE_INSTALL_PREFIX=%LIBRARY_PREFIX% ^
   -DCMAKE_PREFIX_PATH=%LIBRARY_PREFIX%
