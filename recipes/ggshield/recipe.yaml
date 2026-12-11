@@ -1,0 +1,119 @@
+schema_version: 1
+
+context:
+  version: "1.57.0"
+
+package:
+  name: ggshield
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/g/ggshield/ggshield-${{ version }}.tar.gz
+  sha256: dec40be023a1c763c4df3da274b482e2280a243e10206a7f3f068e421e6c188c
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv
+  python:
+    entry_points:
+      - ggshield = ggshield.__main__:main
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - hatchling
+    - pip
+  run:
+    - python >=${{ python_min }}
+    - platformdirs >=4.2,<5.dev0
+    - charset-normalizer >=3.1.0,<3.2.dev0
+    - click >=8.1.0,<9
+    - configupdater >=3.2,<4
+    - cryptography >=43.0.1,<51
+    - marshmallow >=3.18,<5
+    - marshmallow-dataclass >=8.7.0,<9
+    - oauthlib >=3.2.1,<5
+    - packaging >=22.0
+    - pygitguardian >=1.36.0,<1.37.dev0
+    - pyjwt >=2.13.0,<3
+    - python-dotenv >=0.21.0,<2
+    - pyyaml >=6.0.1,<7
+    - requests >=2.32.0,<3
+    - ruamel.yaml >=0.19,<0.20
+    - rich >=13.0,<14.dev0
+    - sigstore >=4.0.0,<5
+    - typing_extensions >=4.14,<5.dev0
+    - urllib3 >=2.2.2,<3
+    - truststore >=0.10.1
+    - notify-py >=0.3.43
+    - keyring >=25.0.0,<26
+    - tomlkit >=0.13.3,<0.16
+    - filelock >=3.19.1
+    - unearth >=0.18.2
+
+tests:
+  - python:
+      imports:
+        - ggshield
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - '*'
+  - script:
+      - ggshield --version
+      - ggshield --help
+      - ggshield secret scan --help
+  - script:
+      content:
+        # -o addopts="" overrides upstream's addopts (which needs ipython).
+        # Tests marked uses_gitguardian_api need network + an API key.
+        # pytest-voluptuous is not on conda-forge, so test files that
+        # import it are skipped.
+        # The deselected tests assume the cwd is a git checkout with a HEAD
+        # commit (as in upstream's repo); the test files dir is not one.
+        - >-
+          pytest tests/unit
+          -m "not uses_gitguardian_api"
+          -o addopts=""
+          -p no:cacheprovider
+          -n ${{ 4 if unix else 0 }}
+          --ignore=tests/unit/core/plugin
+          --ignore=tests/unit/scripts
+          --ignore=tests/unit/verticals/secret/output/test_json_output.py
+          --ignore=tests/unit/verticals/secret/output/test_sarif_output.py
+          --ignore=tests/unit/cmd/test_config.py
+          --ignore=tests/unit/cmd/test_status.py
+          --ignore=tests/unit/cmd/honeytoken/test_honeytoken.py
+          --deselect=tests/unit/utils/test_git_shell.py::test_is_git_dir
+          --deselect=tests/unit/utils/test_git_shell.py::test_is_valid_git_commit_ref
+          --deselect=tests/unit/utils/test_git_shell.py::test_check_git_dir
+          --deselect=tests/unit/core/scan/test_commit_utils.py::test_get_file_sha_in_ref
+    requirements:
+      run:
+        - pytest
+        - pytest-mock
+        - pytest-socket
+        - pytest-xdist
+        - syrupy
+        - jsonschema
+        - vcrpy >=5.1.0
+        - voluptuous <0.15.0
+        - pyfakefs >=5.7.0
+        - factory_boy >=3.3.1
+        - git
+    files:
+      source:
+        - tests/
+        - doc/
+        - scripts/
+
+about:
+  summary: Detect secrets from all sources using GitGuardian's brains
+  license: MIT
+  license_file: LICENSE
+  homepage: https://github.com/GitGuardian/ggshield
+
+extra:
+  recipe-maintainers:
+    - jsmolic
