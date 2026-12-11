@@ -1,0 +1,262 @@
+context:
+  name: nextcloud-client
+  version: "35.0.3"
+
+recipe:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://github.com/nextcloud/desktop/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 8e79f3df02e04740e03cf1d254c9016265ce2fac88cbd3a745c41d9659fc0134
+  patches:
+    # bundle-only plist install targets an absolute path; cmake --install fails
+    # without this guard
+    - patches/0001-guard-app-bundle-install-for-non-bundle-builds.patch
+    # Qt >= 6.12.1 dropped the transitive qfileinfo.h include
+    - patches/0002-add-missing-qfileinfo-include.patch
+
+build:
+  number: 0
+
+outputs:
+  # single full build; the package outputs select files from this prefix
+  - staging:
+      name: nextcloud-build
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+        - pkgconf
+        # SVG->PNG icon conversion at configure time; only rsvg is on conda-forge
+        - librsvg
+      host:
+        - qt6-main >=6.5.0
+        - qt6-keychain
+        - extra-cmake-modules >=6.0.0
+        - openssl >=1.1.0
+        - sqlite >=3.9.0
+        - zlib
+        - libp11
+        - kdsingleapplication
+        - kf6-karchive
+        # notification sounds: guarded by UNIX AND NOT APPLE upstream
+        - if: linux
+          then:
+            - libcanberra
+    build:
+      script:
+        - build
+
+  # sync engine: libraries, VFS plugins, headers (win/unix), sync-exclude.lst
+  - package:
+      name: libnextcloudsync
+      version: ${{ version }}
+    inherit: nextcloud-build
+    build:
+      files:
+        - if: win
+          then:
+            - Library/bin/CfApiShellExtensions.dll
+            - Library/bin/nextcloud_csync.dll
+            - Library/bin/nextcloudsync.dll
+            - Library/bin/nextcloudsync_vfs_cfapi.dll
+            - Library/bin/nextcloudsync_vfs_suffix.dll
+            - Library/config/Nextcloud/sync-exclude.lst
+            - Library/include/nextcloudsync/**
+            - Library/lib/nextcloud_csync.lib
+            - Library/lib/nextcloudsync.lib
+            - Library/lib/nextcloudsync_vfs_cfapi.lib
+            - Library/lib/nextcloudsync_vfs_suffix.lib
+          else:
+            - etc/Nextcloud/sync-exclude.lst
+            - if: osx
+              then:
+                - lib/libnextcloud_csync.dylib
+                - lib/libnextcloud_csync.0.dylib
+                - lib/libnextcloud_csync.35.0.3.dylib
+                - lib/libnextcloudsync.dylib
+                - lib/libnextcloudsync.0.dylib
+                - lib/libnextcloudsync.35.0.3.dylib
+                - plugins/nextcloudsync_vfs_suffix.dylib
+              else:
+                - include/nextcloudsync/**
+                - lib/libnextcloud_csync.so
+                - lib/libnextcloud_csync.so.0
+                - lib/libnextcloud_csync.so.35.0.3
+                - lib/libnextcloudsync.so
+                - lib/libnextcloudsync.so.0
+                - lib/libnextcloudsync.so.35.0.3
+                - lib/nextcloudsync_vfs_suffix.so
+                - lib/nextcloudsync_vfs_xattr.so
+    requirements:
+      run:
+        - qt6-main >=6.5.0
+        - qt6-keychain
+        - openssl >=1.1.0
+        - sqlite >=3.9.0
+        - zlib
+        - libp11
+        - kf6-karchive
+      run_exports:
+        - ${{ pin_subpackage('libnextcloudsync') }}
+    about:
+      summary: Nextcloud sync engine (nextcloudsync, csync, VFS plugins)
+      description: |
+        The synchronization engine shared by the Nextcloud desktop client
+        (nextcloud-client) and the command-line client (nextcloud-cmd):
+        the nextcloudsync engine library, the csync file-level sync library,
+        the virtual file system plugins, development headers, and the
+        default sync-exclude list. Install nextcloud-client or nextcloud-cmd
+        for the user-facing programs; this package is pulled in as their
+        dependency.
+    tests:
+      # on win a bare lib name requires both Library/bin/x.dll and Library/lib/x.lib
+      - package_contents:
+          lib:
+            - nextcloudsync
+            - nextcloud_csync
+            - if: win
+              then:
+                - nextcloudsync_vfs_cfapi
+                - nextcloudsync_vfs_suffix
+                # the shell extension ships no import lib
+                - CfApiShellExtensions.dll
+          include:
+            - if: not osx
+              then:
+                - nextcloudsync/**
+          files:
+            - if: win
+              then:
+                - Library/config/Nextcloud/sync-exclude.lst
+              else:
+                - etc/Nextcloud/sync-exclude.lst
+                - if: osx
+                  then:
+                    - plugins/nextcloudsync_vfs_suffix.dylib
+                  else:
+                    - lib/nextcloudsync_vfs_suffix.so
+                    - lib/nextcloudsync_vfs_xattr.so
+
+  # the command-line sync client
+  - package:
+      name: nextcloud-cmd
+      version: ${{ version }}
+    inherit: nextcloud-build
+    build:
+      files:
+        - if: win
+          then:
+            - Library/bin/nextcloudcmd.exe
+          else:
+            - bin/nextcloudcmd
+    requirements:
+      run:
+        - ${{ pin_subpackage('libnextcloudsync', exact=True) }}
+        - qt6-main >=6.5.0
+        - qt6-keychain
+        - kf6-karchive
+        # nextcloudCore links KDSingleApplication
+        - kdsingleapplication
+        # notification sounds
+        - if: linux
+          then:
+            - libcanberra
+    about:
+      summary: Nextcloud command-line sync client
+      description: |
+        The Nextcloud command-line sync client (nextcloudcmd). It performs a
+        single synchronization run against a Nextcloud server and exits,
+        which makes it suitable for scripting and headless environments;
+        unlike the GUI client it does not monitor the file system or sync
+        repeatedly on its own.
+    tests:
+      - package_contents:
+          bin:
+            - nextcloudcmd
+      - script:
+        - nextcloudcmd --version
+
+  # the graphical client
+  - package:
+      name: nextcloud-client
+      version: ${{ version }}
+    inherit: nextcloud-build
+    build:
+      files:
+        - if: win
+          then:
+            - Library/bin/nextcloud.exe
+            - Library/bin/nextcloud.VisualElementsManifest.xml
+            - Library/bin/visualelements/70-Nextcloud-w10startmenu.png
+            - Library/bin/visualelements/150-Nextcloud-w10startmenu.png
+            - Library/i18n/**
+          else:
+            - bin/nextcloud
+            - share/applications/com.nextcloud.desktopclient.nextcloud.desktop
+            - share/icons/hicolor/**
+            - share/mime/packages/nextcloud.xml
+            - share/nextcloud/i18n/**
+            - if: osx
+              then:
+                - Applications/Nextcloud.app/**
+    requirements:
+      run:
+        - ${{ pin_subpackage('libnextcloudsync', exact=True) }}
+        - qt6-main >=6.5.0
+        - qt6-keychain
+        - kf6-karchive
+        # nextcloudCore links KDSingleApplication
+        - kdsingleapplication
+        # notification sounds
+        - if: linux
+          then:
+            - libcanberra
+    about:
+      summary: Nextcloud desktop client (GUI)
+      description: |
+        The Nextcloud desktop client (nextcloud) synchronizes files between
+        a Nextcloud server and the local file system. File-manager shell
+        integrations (Nautilus/Dolphin on Linux, Finder Sync on macOS) and
+        the macOS auto-updater (Sparkle) are not built. For headless use
+        install nextcloud-cmd instead.
+    tests:
+      - package_contents:
+          bin:
+            - nextcloud
+          files:
+            - if: win
+              then:
+                - Library/bin/nextcloud.VisualElementsManifest.xml
+                - Library/bin/visualelements/70-Nextcloud-w10startmenu.png
+                - Library/bin/visualelements/150-Nextcloud-w10startmenu.png
+                - Library/i18n/**
+              else:
+                - share/applications/com.nextcloud.desktopclient.nextcloud.desktop
+                - share/icons/hicolor/**
+                - share/mime/packages/nextcloud.xml
+                - share/nextcloud/i18n/**
+                - if: osx
+                  then:
+                    - Applications/Nextcloud.app/**
+      # the GUI builds a QApplication even for --version -> offscreen plugin;
+      # on Windows the test hangs, so the win GUI is checked by content only
+      - if: not win
+        then:
+          - script:
+            - QT_QPA_PLATFORM=offscreen nextcloud --version
+
+about:
+  summary: Nextcloud desktop client (GUI) and command-line sync client
+  homepage: https://nextcloud.com/client/
+  repository: https://github.com/nextcloud/desktop
+  license: GPL-2.0-or-later
+  license_file: COPYING
+extra:
+  feedstock-name: nextcloud-client
+  recipe-maintainers:
+    - claudiushaag
