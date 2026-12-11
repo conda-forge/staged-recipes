@@ -26,6 +26,10 @@ case "${target_platform:?}" in
         export OPENBLAS_LIB_DIR="$PREFIX/lib"
         sed -i.bak 's/"openblas-static"/"openblas-system"/g' crates/empiroar-*/Cargo.toml
         ;;
+    osx-arm64)
+        # Rust 1.95's strip can misalign the Mach-O string table on macOS 27.
+        sed -i.bak 's/^strip = true$/strip = false/' crates/pyo3-empiroar/pyproject.toml
+        ;;
 esac
 
 "$PYTHON" -m pip install "$SRC_DIR/crates/pyo3-empiroar" --no-build-isolation --no-deps -v \
