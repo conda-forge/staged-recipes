@@ -40,3 +40,9 @@ meson setup build ${MESON_ARGS} \
 
 meson compile -C build -j "${CPU_COUNT:-2}"
 meson install -C build --no-rebuild
+
+# The executables compile src/backward.cpp against backward.hpp and do
+# not link the backward-cpp subproject's own library, which its meson.build
+# installs anyway. Drop that library and its header from the package.
+rm -f "${PREFIX}"/lib/libbackward-cpp*
+rm -rf "${PREFIX}/include/backward"
