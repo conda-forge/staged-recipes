@@ -1,0 +1,113 @@
+schema_version: 1
+
+context:
+  version: "7.2.4"
+
+recipe:
+  name: rocrand-split
+  version: ${{ version }}
+
+source:
+  url: https://github.com/ROCm/rocm-libraries/releases/download/rocm-${{ version }}/rocrand.tar.gz
+  sha256: 9b5ddd4ac403e5c1199728750234c37386effbf648aff873910c6f3299beadaf
+
+build:
+  number: 0
+  skip:
+    - not linux
+    - hip_compiler_version in (None, "None")
+
+outputs:
+  - staging:
+      name: rocrand-build
+    requirements:
+      build:
+        - ${{ compiler('clang') }}
+        - ${{ stdlib('c') }}
+        - ${{ compiler('clangxx') }}
+        - ${{ compiler('hip') }}
+        - cmake
+        - ninja
+      host:
+        # rocm-core is a host dependency by convention, see
+        # https://github.com/conda-forge/rocm-core-feedstock/issues/21
+        - rocm-core ${{ version }}.*
+        - rocm-cmake
+    build:
+      script: build.sh
+
+  - package:
+      name: librocrand
+    inherit: rocrand-build
+    build:
+      files:
+        include:
+          - "**/*"
+        exclude:
+          - include/**
+          - lib/*.a
+          - lib/cmake/**
+          - lib/pkgconfig/**
+          - share/pkgconfig/**
+          - share/doc/**
+    tests:
+      - package_contents:
+          lib:
+            - rocrand
+          files:
+            not_exists:
+              - include/**
+              - lib/*.a
+
+  - package:
+      name: librocrand-devel
+    inherit:
+      from: rocrand-build
+      run_exports: false
+    build:
+      files:
+        - include/**
+        - lib/*.a
+        - lib/cmake/**
+        - lib/pkgconfig/**
+        - share/pkgconfig/**
+        - share/doc/**
+    requirements:
+      run:
+        - hip-devel
+        - ${{ pin_subpackage('librocrand', exact=True) }}
+      run_exports:
+        - ${{ pin_subpackage('librocrand', upper_bound='x.x') }}
+    tests:
+      - requirements:
+          run:
+            - cmake-package-check
+            - ${{ compiler('clang') }}
+            - ${{ compiler('clangxx') }}
+        script:
+          - cmake-package-check rocrand --targets roc::rocrand
+      - package_contents:
+          include:
+            - rocrand/rocrand.h
+            - rocrand/rocrand_xorwow.h
+          files:
+            exists:
+              - lib/cmake/rocrand/rocrand-config.cmake
+
+about:
+  homepage: https://rocm.docs.amd.com/projects/rocRAND/en/latest/
+  repository: https://github.com/ROCm/rocm-libraries
+  license: MIT
+  license_family: MIT
+  license_file: LICENSE.md
+  summary: "ROCm random number generation library"
+  description: |
+    rocRAND is a library for generating pseudo-random and quasi-random numbers
+    on AMD GPUs using the ROCm platform. It provides implementations of various
+    random number generators including XORWOW, MRG32K3A, MTGP32, Philox, and Sobol.
+
+extra:
+  feedstock-name: rocrand
+  recipe-maintainers:
+    - flferretti
+    - conda-forge/rocm-core
