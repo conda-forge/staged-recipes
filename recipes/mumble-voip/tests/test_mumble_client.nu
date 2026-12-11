@@ -13,11 +13,17 @@ if not ($mumble_path | path exists) {
 print $"✓ Mumble executable found at ($mumble_path)"
 
 # Test 2: Try to get version information
-try {
+if ($nu.os-info.name == "linux") {
+  $env.QT_QPA_PLATFORM = "offscreen"
   let version_output = (^$mumble_path --version)
   print $"✓ Mumble version: ($version_output)"
-} catch {
-  print "WARNING: Could not get version info (expected in headless environment)"
+} else {
+  try {
+    let version_output = (^$mumble_path --version)
+    print $"✓ Mumble version: ($version_output)"
+  } catch {
+    print "WARNING: Could not get version info (expected in headless environment)"
+  }
 }
 
 # Test 3: Check library dependencies exist
