@@ -1,0 +1,110 @@
+schema_version: 1
+
+context:
+  name: prodimopy
+  version: "3.0.1"
+  # python_min comes from the conda-forge global pinning (3.11, as requires-python).
+  # Set it here only if requires-python is higher than the conda-forge default.
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/p/prodimopy/prodimopy-${{ version }}.tar.gz
+  sha256: fb789eb9bc2322c29214ff3f2223b71867a4712e65d0f45f318c1d27ab31ad0d
+  patches:
+    # The slab model dependencies hitran-api and spectres are not on conda-forge.
+    # Move all slab dependencies (also ultranest and corner) to the optional extra
+    # "slab". prodimopy imports them only inside the slab functions that need them.
+    - slab-deps-optional.patch
+
+build:
+  noarch: python
+  number: 0
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    entry_points:
+      - pcompare = prodimopy.script_compare:main
+      - pcpforrestart = prodimopy.script_cpforrestart:main
+      - pgrid = prodimopy.script_grid:main
+      - pparam = prodimopy.script_params:main
+      - pplot = prodimopy.script_plot:main
+      - pplot_models = prodimopy.script_plot_models:main
+      - prunprodimo = prodimopy.script_runprodimo:main
+      - pspecfit = prodimopy.slab_models:main
+      - pinput = prodimopy.script_input:main
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - setuptools >=64
+    - setuptools-scm >=8
+  run:
+    - python >=${{ python_min }}
+    - adjusttext >=1.0.4
+    - astropy-base >=6.1
+    - dust_extinction >=1.5
+    - f90nml >=1.4.4
+    - matplotlib-base >=3.8.4
+    - numpy >=2.0
+    - pandas >=2.2.2
+    - pyyaml >=6.0
+    - scipy >=1.13
+    - tqdm >=4.67
+    - typing_extensions >=4.12.1
+  # The slab model dependencies are in the optional extra "slab" (see the patch).
+  # Users install them if needed:
+  #   conda install ultranest corner h5py
+  #   pip install spectres hitran-api
+
+tests:
+  - python:
+      imports:
+        - prodimopy
+        - prodimopy.read
+        - prodimopy.plot
+        - prodimopy.plot_models
+        - prodimopy.read_mc
+        - prodimopy.plot_mc
+        - prodimopy.slab_models
+        - prodimopy.slab_lines
+        - prodimopy.slab_physics
+        - prodimopy.slab_plot
+        - prodimopy.compare
+        - prodimopy.postprocessing
+        - prodimopy.modelinput
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+      pip_check: true
+  - requirements:
+      run:
+        - python ${{ python_min }}.*
+    script:
+      - pcompare --help
+      - pcpforrestart --help
+      - pgrid --help
+      - pparam --help
+      - pplot --help
+      - pplot_models --help
+      - prunprodimo --help
+      - pspecfit --help
+      - pinput --help
+
+about:
+  homepage: https://gitlab.astro.rug.nl/prodimo/prodimopy
+  license: MIT
+  license_file: LICENSE
+  summary: Python tools for ProDiMo and slab models
+  description: |
+    prodimopy is a Python package to read, plot and analyse the output of the
+    ProDiMo (Protoplanetary Disk Model) thermo-chemical code, and to run and
+    fit 0D slab models.
+  repository: https://gitlab.astro.rug.nl/prodimo/prodimopy
+  documentation: https://prodimopy.readthedocs.io/en/stable/
+
+extra:
+  recipe-maintainers:
+    - chrab
