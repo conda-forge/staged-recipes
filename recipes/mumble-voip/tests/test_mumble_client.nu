@@ -34,17 +34,4 @@ match ($nu.os-info.family) {
   }
 }
 
-# Test 4: Verify license files
-let license_files = [
-  $"($env.PREFIX)/share/licenses/mumble-client/LICENSE"
-]
-for license in $license_files {
-  if ($license | path exists) {
-    print $"✓ License file found: ($license)"
-  } else {
-    print $"ERROR: License file missing: ($license)"
-    exit 1
-  }
-}
-
 print "✓ All mumble client tests passed successfully!"

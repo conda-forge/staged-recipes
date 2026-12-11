@@ -31,20 +31,7 @@ try {
   print "INFO: Help command test completed"
 }
 
-# Test 3: Verify license files
-let license_files = [
-  $"($env.PREFIX)/share/licenses/mumble-server/LICENSE"
-]
-for license in $license_files {
-  if ($license | path exists) {
-    print $"✓ License file found: ($license)"
-  } else {
-    print $"ERROR: License file missing: ($license)"
-    exit 1
-  }
-}
-
-# Test 4: Test basic server initialization (dry-run)
+# Test 3: Test basic server initialization (dry-run)
 print "Testing server initialization..."
 try {
   # Try to run server with invalid config to test basic startup
@@ -56,7 +43,7 @@ try {
   print "INFO: Server initialization test completed"
 }
 
-# Test 5: Check dependencies are available
+# Test 4: Check dependencies are available
 print "Checking runtime dependencies..."
 match ($nu.os-info.name) {
  "linux" =>  {

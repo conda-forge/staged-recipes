@@ -15,10 +15,9 @@ export PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
 # empty. Remove it so Mumble uses the package's pkg-config metadata.
 rm -rf "${PREFIX}/lib/cmake/speexdsp"
 
-CMAKE_ARGS=(
+mumble_cmake_args=(
     -B build
     -G Ninja
-    -DCMAKE_BUILD_TYPE=Release
     -DCMAKE_CXX_STANDARD=20
     -DCMAKE_CXX_STANDARD_REQUIRED=ON
     -Dspeechd=OFF
@@ -31,10 +30,6 @@ CMAKE_ARGS=(
     -Dserver=OFF
     "-DCMAKE_PREFIX_PATH=${PREFIX}"
     "-DBOOST_ROOT=${PREFIX}"
-    "-DCMAKE_INSTALL_PREFIX=${PREFIX}"
-    "-DCMAKE_INSTALL_LIBDIR=${PREFIX}/lib"
-    "-DCMAKE_INSTALL_BINDIR=${PREFIX}/bin"
-    "-DCMAKE_INSTALL_INCLUDEDIR=${PREFIX}/include"
     "-DMUMBLE_INSTALL_LIBDIR=${PREFIX}/lib/mumble"
     "-DMUMBLE_INSTALL_PLUGINDIR=${PREFIX}/lib/mumble/plugins"
     "-DCMAKE_INCLUDE_PATH=${PREFIX}/include"
@@ -60,10 +55,7 @@ CMAKE_ARGS=(
 if [[ "$(uname)" == "Linux" ]]; then
     export CPPFLAGS="-I${PREFIX}/include ${CPPFLAGS:-}"
     export LDFLAGS="-L${PREFIX}/lib ${LDFLAGS:-}"
-    # Include sysroot in library search so cmake can find system libs like librt
-    SYSROOT="${BUILD_PREFIX}/x86_64-conda-linux-gnu/sysroot"
-    CMAKE_ARGS+=("-DCMAKE_FIND_ROOT_PATH=${PREFIX};${SYSROOT}")
-    CMAKE_ARGS+=(
+    mumble_cmake_args+=(
         "-DCMAKE_CXX_FLAGS=-Wno-error=cpp -Wno-cpp -Wno-deprecated-declarations"
         "-DCMAKE_C_FLAGS=-Wno-error=cpp -Wno-cpp -std=c11"
         "-DX11_INCLUDE_DIR=${PREFIX}/include"
@@ -81,8 +73,7 @@ if [[ "$(uname)" == "Linux" ]]; then
         -DUSE_ALSA=ON
     )
 elif [[ "$(uname)" == "Darwin" ]]; then
-    CMAKE_ARGS+=(
-        "-DCMAKE_OSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET}"
+    mumble_cmake_args+=(
         "-DCMAKE_CXX_FLAGS=-Wno-deprecated-declarations -D_LIBCPP_DISABLE_AVAILABILITY"
         "-DCMAKE_C_FLAGS=-Wno-deprecated-declarations -std=c11"
         "-DOpus_ROOT=${PREFIX}"
@@ -96,7 +87,9 @@ elif [[ "$(uname)" == "Darwin" ]]; then
     )
 fi
 
-cmake "${CMAKE_ARGS[@]}"
+# Conda compiler activation supplies CMAKE_ARGS as a space-separated string.
+# shellcheck disable=SC2086
+cmake ${CMAKE_ARGS:-} "${mumble_cmake_args[@]}"
 cmake --build build -j "${CPU_COUNT:-4}"
 cmake --install build
 
@@ -104,11 +97,4 @@ if [[ "$(uname)" == "Darwin" ]]; then
     # Keep the native app bundle and expose its executable on the conda PATH.
     mkdir -p "${PREFIX}/bin"
     ln -s ../Mumble.app/Contents/MacOS/Mumble "${PREFIX}/bin/mumble"
-fi
-
-# Install license files
-mkdir -p "${PREFIX}/share/licenses/mumble-client"
-cp "${SRC_DIR}/src/mumble/LICENSE" "${PREFIX}/share/licenses/mumble-client/"
-if [[ -d "${SRC_DIR}/src/mumble/3rdPartyLicenses" ]]; then
-    cp -r "${SRC_DIR}/src/mumble/3rdPartyLicenses" "${PREFIX}/share/licenses/mumble-client/"
 fi

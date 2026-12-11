@@ -20,9 +20,8 @@ if exist "%LIBRARY_PREFIX%\lib\cmake\speexdsp" (
 python -c "from pathlib import Path; p = Path(r'%LIBRARY_PREFIX%\lib\pkgconfig\speexdsp.pc'); p.write_text(p.read_text().replace('Libs.private: -lm', 'Libs.private:'))"
 if not "%ERRORLEVEL%"=="0" exit /b 1
 
-cmake -B build ^
+cmake %CMAKE_ARGS% -B build ^
     -G Ninja ^
-    -DCMAKE_BUILD_TYPE=Release ^
     -DCMAKE_CXX_STANDARD=20 ^
     -DCMAKE_CXX_STANDARD_REQUIRED=ON ^
     -Dspeechd=OFF ^
@@ -35,7 +34,6 @@ cmake -B build ^
     -Dserver=OFF ^
     "-DCMAKE_PREFIX_PATH=%LIBRARY_PREFIX%" ^
     "-DBOOST_ROOT=%LIBRARY_PREFIX%" ^
-    "-DCMAKE_INSTALL_PREFIX=%LIBRARY_PREFIX%" ^
     "-DCMAKE_INSTALL_LIBDIR=%LIBRARY_PREFIX%\lib" ^
     "-DCMAKE_INSTALL_BINDIR=%LIBRARY_PREFIX%\bin" ^
     "-DCMAKE_INSTALL_INCLUDEDIR=%LIBRARY_PREFIX%\include" ^
@@ -76,10 +74,3 @@ if not "%ERRORLEVEL%"=="0" exit /b 1
 
 cmake --install build
 if not "%ERRORLEVEL%"=="0" exit /b 1
-
-:: Install license files
-mkdir "%PREFIX%\share\licenses\mumble-client"
-copy "%SRC_DIR%\src\mumble\LICENSE" "%PREFIX%\share\licenses\mumble-client\LICENSE"
-if exist "%SRC_DIR%\src\mumble\3rdPartyLicenses" (
-    xcopy /s /e /i "%SRC_DIR%\src\mumble\3rdPartyLicenses" "%PREFIX%\share\licenses\mumble-client\3rdPartyLicenses"
-)

@@ -81,11 +81,11 @@ endif()
 # Platform-specific configuration
 if(APPLE)
     # macOS-specific conda-forge integration
-    if(DEFINED ENV{PREFIX})
+    if(NOT DEFINED CMAKE_OSX_SYSROOT AND DEFINED ENV{CONDA_BUILD_SYSROOT})
         set(CMAKE_OSX_SYSROOT "$ENV{CONDA_BUILD_SYSROOT}")
-        if(DEFINED ENV{MACOSX_DEPLOYMENT_TARGET})
-            set(CMAKE_OSX_DEPLOYMENT_TARGET "$ENV{MACOSX_DEPLOYMENT_TARGET}")
-        endif()
+    endif()
+    if(NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET AND DEFINED ENV{MACOSX_DEPLOYMENT_TARGET})
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "$ENV{MACOSX_DEPLOYMENT_TARGET}")
     endif()
 elseif(UNIX AND NOT APPLE)
     # Linux-specific conda-forge integration
