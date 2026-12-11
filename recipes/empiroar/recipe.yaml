@@ -1,0 +1,85 @@
+schema_version: 1
+
+context:
+  version: "0.3.0"
+
+package:
+  name: empiroar
+  version: ${{ version }}
+
+source:
+  url: https://github.com/empirico-oss/empiROAR/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: eff76847a2a490e52f27e4801bcd399f860e38f9a6f2a4ef206340a9b2d5159d
+
+build:
+  number: 0
+  skip: not (linux64 or (linux and aarch64) or (osx and arm64)) or not is_python_min
+  python:
+    version_independent: true
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }} >=1.95
+    - cargo-bundle-licenses
+    - pkgconf
+  host:
+    - python
+    - python-abi3
+    - pip
+    - maturin >=1.16,<2
+    - zstd
+    - if: linux64
+      then: mkl-devel
+    - if: linux and aarch64
+      then:
+        - openblas
+        - libopenblas
+  run:
+    - python >=3.11
+    - pyarrow >=26.0.1
+    - obstore >=0.3
+    - arro3-core >=0.4
+    - fsspec >=2024
+    - universal_pathlib >=0.3.10
+    - s3fs >=2026.6.0
+    - gcsfs >=2026.7.0
+    - boto3 >=1.40.0
+
+tests:
+  - python:
+      imports:
+        - empiroar.core._empiroar
+        - empiroar.results
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - requirements:
+      run:
+        - abi3audit
+    script:
+      - abi3audit "$SP_DIR/empiroar/core/_empiroar.abi3.so" -s -v --assume-minimum-abi3 3.11
+      - empiroar --help
+      - test "$(empiroar --version)" = "empiroar ${{ version }}"
+      - empiroar citation --bibtex | grep -F 'version = {${{ version }}}'
+
+about:
+  homepage: https://docs.empiroar.io
+  summary: High-performance genetic analysis toolkit with a Python API and command-line interface
+  description: |
+    empiROAR provides genotype quality control, linkage disequilibrium,
+    principal component analysis, whole-genome regression, genome-wide
+    association studies, and meta-analysis.
+  license: MIT
+  license_file:
+    - LICENSE
+    - THIRD_PARTY_NOTICES.md
+    - THIRDPARTY.yml
+  documentation: https://docs.empiroar.io
+  repository: https://github.com/empirico-oss/empiroar
+
+extra:
+  recipe-maintainers:
+    - zyd14
