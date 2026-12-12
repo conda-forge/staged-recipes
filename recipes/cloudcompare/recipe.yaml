@@ -1,0 +1,133 @@
+schema_version: 1
+
+context:
+  name: cloudcompare
+  tag: v2.14.beta4
+  version: 2.14.beta4
+  cccorelib: 82175eb35c1d16816f2745fe55074b1fff3abe34
+  qpcp: 275118e4fa958b2a5c160c18fa3c753a4d54404e
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/CloudCompare/CloudCompare/archive/refs/tags/${{ tag }}.tar.gz
+    sha256: 699b5e4c2807fc7eff4d9ab98acbe9fb44aab08a7b2278b5b63db6658ca441f2
+  # git submodule, not in the release archive: CloudCompare's own core library
+  - url: https://github.com/CloudCompare/CCCoreLib/archive/${{ cccorelib }}.tar.gz
+    sha256: 144f65a590edceb921900c720f99bc956b6c79edfc664421b75aa98b85ac82bf
+    target_directory: libs/qCC_db/extern/CCCoreLib
+  # git submodule, not in the release archive: Parallel Cut Pursuit, used by
+  # CloudCompare
+  - url: https://github.com/farmakis/qPCP/archive/${{ qpcp }}.tar.gz
+    sha256: 7ffa26119f4ed705be6abcfdba20a8f43c28f5745a0d28de68452b7df2967d33
+    target_directory: libs/qPCP
+    patches:
+      # a shared library installed with CloudCompare's own, instead of static
+      - patches/qpcp/0001-Build-qPCP-as-a-shared-library.patch
+
+build:
+  number: 0
+  script:
+    - if: unix
+      then: bash ${RECIPE_DIR}/build.sh
+      else: call %RECIPE_DIR%\build.bat
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('cxx') }}
+    - cmake
+    - ninja
+    - pkgconf
+    # the dark and light themes' style sheets, compiled into the applications
+    - qdarkstyle
+  host:
+    - qt6-main
+    - laszip
+    # 1.6.3 build 1: CMake package usable by native builds (conda-forge/shapelib-feedstock#17)
+    - shapelib >=1.6.3
+    - libe57format
+    - dxflib
+    - qcustomplot
+    - xerces-c
+    - nanoflann
+    - eigen
+    - tbb-devel
+    - cgal-cpp
+    - libboost-devel
+    - gmp
+    - mpfr
+    - zlib
+    - if: linux
+      then:
+        - libgl-devel
+        - libegl-devel
+
+  run:
+    # no run_export
+    - laszip
+
+tests:
+  # qPCP is installed as a shared library next to CloudCompare's own
+  - package_contents:
+      lib:
+        - if: unix
+          then: cloudcompare/libQPCP_LIB
+      # on Windows the lib check looks in Library/bin (and for an import
+      # library), but the DLL is next to CloudCompare.exe
+      files:
+        - if: win
+          then: Library/CloudCompare/QPCP_LIB.dll
+  - script:
+      # the command line converts a cloud to PLY, as for CloudCompare .bin files
+      - if: unix
+        then:
+          # no display on CI
+          - export QT_QPA_PLATFORM=offscreen
+          - CloudCompare -SILENT -AUTO_SAVE OFF -O test_cloud.asc -C_EXPORT_FMT PLY -SAVE_CLOUDS FILE test_cloud.ply
+          - test -s test_cloud.ply
+          # CloudCompare's own .bin (read back) and E57 (installed libE57Format)
+          - CloudCompare -SILENT -AUTO_SAVE OFF -O test_cloud.asc -C_EXPORT_FMT BIN -SAVE_CLOUDS FILE test_cloud.bin
+          - CloudCompare -SILENT -AUTO_SAVE OFF -O test_cloud.bin -C_EXPORT_FMT E57 -SAVE_CLOUDS FILE test_cloud.e57
+          - test -s test_cloud.e57
+      - if: win
+        then:
+          - call CloudCompare.bat -SILENT -AUTO_SAVE OFF -O test_cloud.asc -C_EXPORT_FMT PLY -SAVE_CLOUDS FILE test_cloud.ply
+          - if not exist test_cloud.ply exit 1
+          - call CloudCompare.bat -SILENT -AUTO_SAVE OFF -O test_cloud.asc -C_EXPORT_FMT BIN -SAVE_CLOUDS FILE test_cloud.bin
+          - call CloudCompare.bat -SILENT -AUTO_SAVE OFF -O test_cloud.bin -C_EXPORT_FMT E57 -SAVE_CLOUDS FILE test_cloud.e57
+          - if not exist test_cloud.e57 exit 1
+    files:
+      recipe:
+        - test_cloud.asc
+
+about:
+  homepage: https://www.cloudcompare.org
+  repository: https://github.com/CloudCompare/CloudCompare
+  documentation: https://www.cloudcompare.org/doc/wiki
+  summary: 3D point cloud and mesh processing software
+  description: |
+    CloudCompare compares, edits and processes 3D point clouds and meshes
+    (from laser scanners, photogrammetry, ...). This package has the
+    CloudCompare and ccViewer applications and the command line, with the
+    M3C2, LAS, E57, core and additional I/O plugins and the EDL and SSAO
+    shaders.
+  # CloudCompare (GPL-2.0-or-later); CCCoreLib (LGPL-2.0-or-later, CMake files
+  # MIT); qPCP (GPL-3.0-or-later per its file headers; its repository has no
+  # license file, so the GPL-3.0 text is in the recipe); QDarkStyleSheet's
+  # style sheets, compiled in from the qdarkstyle package (MIT code, CC-BY-4.0
+  # images)
+  license: GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.0-or-later AND MIT AND CC-BY-4.0
+  license_file:
+    - license.txt
+    - libs/qCC_db/extern/CCCoreLib/LICENSE.txt
+    - libs/qCC_db/extern/CCCoreLib/LICENSE-MIT.txt
+    - QDarkStyleSheet-LICENSE.rst
+    - qPCP-LICENSE.txt
+
+extra:
+  recipe-maintainers:
+    - Tobias-Fischer
