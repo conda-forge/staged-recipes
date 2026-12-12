@@ -11,11 +11,14 @@ sed -i.bak "s/^version = \"0\.0\.0\"$/version = \"$PKG_VERSION\"/" \
     crates/pyo3-empiroar/pyproject.toml
 sed -i.bak '/"target-cpu=native"/d' .cargo/config.toml
 
+maturin_args="--locked --compatibility off"
 case "${target_platform:?}" in
     linux-64)
-        # Keep the sequential LP64 layer while linking to conda-forge's MKL.
+        # lax 0.18 only links the MKL crate with the explicit dynamic feature.
         export MKLROOT="$PREFIX"
-        sed -i.bak 's/"intel-mkl-static"/"intel-mkl-system"/g' crates/empiroar-*/Cargo.toml
+        sed -i.bak 's/"intel-mkl-static"/"intel-mkl-dynamic-lp64-seq"/g' crates/empiroar-*/Cargo.toml
+        # MKL's layers do not declare ELF dependencies on each other.
+        maturin_args+=" -- -C link-arg=-Wl,--push-state,--no-as-needed,-lmkl_intel_lp64,-lmkl_sequential,-lmkl_core,--pop-state"
         sed -i.bak 's/mkl_static/mkl_dynamic/g; s/Intel MKL (static)/Intel MKL (dynamic)/g' \
             crates/empiroar-runtime/build.rs crates/empiroar-runtime/src/run_metadata.rs
         sed -i.bak 's/Intel MKL (static sequential layer)/Intel MKL (sequential layer)/g' \
@@ -29,7 +32,7 @@ case "${target_platform:?}" in
 esac
 
 "$PYTHON" -m pip install "$SRC_DIR/crates/pyo3-empiroar" --no-build-isolation --no-deps -v \
-    --config-settings="build-args=--locked --compatibility off"
+    --config-settings="build-args=$maturin_args"
 
 if [[ "$target_platform" == osx-arm64 ]]; then
     # LLVM 23 rewrites the Mach-O string table with the alignment macOS 27 requires.
