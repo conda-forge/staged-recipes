@@ -1,0 +1,53 @@
+From c70f3253330f5e5784a31c0d1175b2205f5dc9d9 Mon Sep 17 00:00:00 2001
+From: Matthew Feickert <matthew.feickert@cern.ch>
+Date: Sat, 12 Dec 2026 02:50:59 -0700
+Subject: [PATCH] Delete Delphes before its reader and writer
+
+DetectorDelphes::Finalize deletes the ExRootConfReader and the
+ExRootTreeWriter before the Delphes object, whose destructor clears a
+TFolder that still points to both. This use after free makes the job crash
+at random after the last event, with "segmentation violation" in
+TCollection::GarbageCollect called from Delphes::~Delphes, and MadAnalysis 5
+reports the run as aborted.
+
+Delete the Delphes object first, as the Delphes readers do. Fixed the same
+way for Delphes on the upstream multiweight-light branch; the fix for
+DelphesMA5tune is the same change. Drop this patch at the first release
+made from that branch.
+---
+ tools/SampleAnalyzer/Interfaces/delphes/DetectorDelphes.cpp    | 3 ++-
+ .../Interfaces/delphesMA5tune/DetectorDelphesMA5tune.cpp       | 3 ++-
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/tools/SampleAnalyzer/Interfaces/delphes/DetectorDelphes.cpp b/tools/SampleAnalyzer/Interfaces/delphes/DetectorDelphes.cpp
+index 0cfa92f..4a0400a 100644
+--- a/tools/SampleAnalyzer/Interfaces/delphes/DetectorDelphes.cpp
++++ b/tools/SampleAnalyzer/Interfaces/delphes/DetectorDelphes.cpp
+@@ -233,9 +233,10 @@ void DetectorDelphes::Finalize()
+   modularDelphes_->FinishTask();
+   if (output_) treeWriter_->Write();
+ 
++  // Delphes' folder points to the reader and the writer: delete it first
++  delete modularDelphes_; modularDelphes_=0;
+   delete confReader_; confReader_=0;
+   delete treeWriter_; treeWriter_=0;
+-  delete modularDelphes_; modularDelphes_=0;
+ }
+ 
+ void DetectorDelphes::StoreEventHeader(SampleFormat& mySample, EventFormat& myEvent)
+diff --git a/tools/SampleAnalyzer/Interfaces/delphesMA5tune/DetectorDelphesMA5tune.cpp b/tools/SampleAnalyzer/Interfaces/delphesMA5tune/DetectorDelphesMA5tune.cpp
+index 9156dde..acb3b3e 100644
+--- a/tools/SampleAnalyzer/Interfaces/delphesMA5tune/DetectorDelphesMA5tune.cpp
++++ b/tools/SampleAnalyzer/Interfaces/delphesMA5tune/DetectorDelphesMA5tune.cpp
+@@ -238,9 +238,10 @@ void DetectorDelphesMA5tune::Finalize()
+   modularDelphes_->FinishTask();
+   if (output_) treeWriter_->Write();
+ 
++  // Delphes' folder points to the reader and the writer: delete it first
++  delete modularDelphes_; modularDelphes_=0;
+   delete confReader_; confReader_=0;
+   delete treeWriter_; treeWriter_=0;
+-  delete modularDelphes_; modularDelphes_=0;
+ }
+ 
+ void DetectorDelphesMA5tune::TranslateMA5toDELPHES(SampleFormat& mySample, EventFormat& myEvent)

@@ -1,0 +1,373 @@
+From a1a4da1253939d937327b23d57fa0a44a583c6d8 Mon Sep 17 00:00:00 2001
+From: Matthew Feickert <matthew.feickert@cern.ch>
+Date: Fri, 11 Dec 2026 13:08:36 -0700
+Subject: [PATCH] Fix invalid escape sequences in string literals
+
+Python 3.12 turned invalid escape sequences such as "\e" or "\_" in
+ordinary string literals from a DeprecationWarning into a SyntaxWarning,
+so MadAnalysis 5 prints a SyntaxWarning for each of them when its modules
+are compiled, and a future Python release will make them errors.
+
+Use raw strings for these literals (LaTeX labels, the regular expression
+in fastsim/ast.py, the escaped spaces in the interpreter's completion, the
+ASCII-art banner). Where a literal also contains an intended escape, as in
+one line of the banner, double the backslashes instead. The value of every
+string is unchanged: the AST of each modified module is identical before
+and after.
+---
+ .../IOinterface/latex_report_writer.py        |  4 +-
+ madanalysis/IOinterface/text_report.py        |  4 +-
+ madanalysis/core/launcher.py                  | 12 ++--
+ madanalysis/fastsim/ast.py                    |  2 +-
+ madanalysis/interpreter/interpreter.py        |  6 +-
+ madanalysis/layout/plotflow.py                |  6 +-
+ madanalysis/observable/observable_list.py     | 58 +++++++++----------
+ 7 files changed, 46 insertions(+), 46 deletions(-)
+
+diff --git a/madanalysis/IOinterface/latex_report_writer.py b/madanalysis/IOinterface/latex_report_writer.py
+index b88a7c0..24cf22e 100644
+--- a/madanalysis/IOinterface/latex_report_writer.py
++++ b/madanalysis/IOinterface/latex_report_writer.py
+@@ -187,13 +187,13 @@ class LATEXReportWriter(TextFileWriter.TextFileWriter):
+             logging.getLogger('MA5').warning("The number of the current column is larger than the total number of declared columns.")
+         if self.first_cell==True:
+             if span>1:
+-                self.file.write('      \multicolumn{' + str(span) + '}{c}{\\cellcolor{'+ColorType.convert2string(color)+"}")
++                self.file.write(r'      \multicolumn{' + str(span) + '}{c}{\\cellcolor{'+ColorType.convert2string(color)+"}")
+             else:
+                 self.file.write("      {\\cellcolor{"+ColorType.convert2string(color)+"}")
+             self.first_cell=False
+         else:
+             if span>1:
+-                self.file.write('}& \multicolumn{' + str(span) + '}{c}{\\cellcolor{'+ColorType.convert2string(color)+"}")
++                self.file.write(r'}& \multicolumn{' + str(span) + '}{c}{\\cellcolor{'+ColorType.convert2string(color)+"}")
+             else:
+                 self.file.write("}& {\\cellcolor{"+ColorType.convert2string(color)+"}")
+ 
+diff --git a/madanalysis/IOinterface/text_report.py b/madanalysis/IOinterface/text_report.py
+index 130aad6..f8d0568 100644
+--- a/madanalysis/IOinterface/text_report.py
++++ b/madanalysis/IOinterface/text_report.py
+@@ -33,8 +33,8 @@ class TextReport():
+ 
+     class FormattedText():
+         
+-        dicolatex = {'#':'\#','%':'\%','_':'\_','/':'/\-', \
+-                     '{':'\{', '}':'\}','^':'\^{}'}
++        dicolatex = {'#':r'\#','%':r'\%','_':r'\_','/':r'/\-', \
++                     '{':r'\{', '}':r'\}','^':r'\^{}'}
+             
+         def __init__(self,text,font,color,script):
+             self.text   = text
+diff --git a/madanalysis/core/launcher.py b/madanalysis/core/launcher.py
+index 56dad5b..fb8dcca 100644
+--- a/madanalysis/core/launcher.py
++++ b/madanalysis/core/launcher.py
+@@ -236,12 +236,12 @@ def MainSession(mode,arglist,ma5dir,version,date):
+     logging.getLogger('MA5').info("*                                                           *")
+     logging.getLogger('MA5').info("*        W E L C O M E  to  M A D A N A L Y S I S  5        *")
+     logging.getLogger('MA5').info("*                         ______  ______                    *")
+-    logging.getLogger('MA5').info("*                 /'\_/`\/\  __ \/\  ___\                   *")
+-    logging.getLogger('MA5').info("*                /\      \ \ \_\ \ \ \__/                   *")
+-    logging.getLogger('MA5').info("*                \ \ \__\ \ \  __ \ \___``\                 *")
+-    logging.getLogger('MA5').info("*                 \ \ \_/\ \ \ \/\ \/\ \_\ \                *")
+-    logging.getLogger('MA5').info("*                  \ \_\\\ \_\ \_\ \_\ \____/                *")
+-    logging.getLogger('MA5').info("*                   \/_/ \/_/\/_/\/_/\/___/                 *")
++    logging.getLogger('MA5').info(r"*                 /'\_/`\/\  __ \/\  ___\                   *")
++    logging.getLogger('MA5').info(r"*                /\      \ \ \_\ \ \ \__/                   *")
++    logging.getLogger('MA5').info(r"*                \ \ \__\ \ \  __ \ \___``\                 *")
++    logging.getLogger('MA5').info(r"*                 \ \ \_/\ \ \ \/\ \/\ \_\ \                *")
++    logging.getLogger('MA5').info("*                  \\ \\_\\\\ \\_\\ \\_\\ \\_\\ \\____/                *")
++    logging.getLogger('MA5').info(r"*                   \/_/ \/_/\/_/\/_/\/___/                 *")
+     logging.getLogger('MA5').info("*                                                           *")
+     logging.getLogger('MA5').info("*   MA5 release : " + "%-24s" % main.archi_info.ma5_version + \
+                                   "%+15s" % main.archi_info.ma5_date  + "   *")
+diff --git a/madanalysis/fastsim/ast.py b/madanalysis/fastsim/ast.py
+index ab361b6..623e3b7 100644
+--- a/madanalysis/fastsim/ast.py
++++ b/madanalysis/fastsim/ast.py
+@@ -191,7 +191,7 @@ class AST:
+         self.logger.debug("  ** ToBasicLeaves formula: " + str(formula));
+         for elem in formula:
+             # constants
+-            if re.match("""(?x) ^ [+-]?\ *  (  \d+ ( \.\d* )? |\.\d+ ) ([eE][+-]?\d+)? $""", elem):
++            if re.match(r"""(?x) ^ [+-]?\ *  (  \d+ ( \.\d* )? |\.\d+ ) ([eE][+-]?\d+)? $""", elem):
+                 new_leaf = Leaf(self.size(), 'cst', elem, [], [])
+                 new_formula.append(new_leaf)
+                 self.leaves.append(new_leaf)
+diff --git a/madanalysis/interpreter/interpreter.py b/madanalysis/interpreter/interpreter.py
+index b812564..a56bcf7 100644
+--- a/madanalysis/interpreter/interpreter.py
++++ b/madanalysis/interpreter/interpreter.py
+@@ -506,12 +506,12 @@ class Interpreter(InterpreterBase):
+                 compfunc = self.completenames
+                 
+             # correct wrong splittion with '\ '
+-            if line and begidx > 2 and line[begidx-2:begidx] == '\ ':
++            if line and begidx > 2 and line[begidx-2:begidx] == r'\ ':
+                 Ntext = line.split(os.path.sep)[-1]
+-                self.completion_prefix = Ntext.rsplit('\ ', 1)[0] + '\ '
++                self.completion_prefix = Ntext.rsplit(r'\ ', 1)[0] + r'\ '
+                 to_rm = len(self.completion_prefix) - 1
+                 Nbegidx = len(line.rsplit(os.path.sep, 1)[0]) + 1
+-                data = compfunc(Ntext.replace('\ ', ' '), line, Nbegidx, endidx)
++                data = compfunc(Ntext.replace(r'\ ', ' '), line, Nbegidx, endidx)
+                 self.completion_matches = [p[to_rm:] for p in data 
+                                               if len(p)>to_rm]                
+             # correct wrong splitting with '-'
+diff --git a/madanalysis/layout/plotflow.py b/madanalysis/layout/plotflow.py
+index 6ef6f69..e993fb5 100644
+--- a/madanalysis/layout/plotflow.py
++++ b/madanalysis/layout/plotflow.py
+@@ -663,7 +663,7 @@ class PlotFlow:
+         for ind in range(len(histos)-1,-1,-1):
+             myweight = 'y'+histos[ind].name+'_'+str(ind)+'_weights'
+             mytitle  = '"'+PlotFlow.NiceTitleMatplotlib(self.main.datasets[ind].title)+'"'
+-            mytitle  = mytitle.replace('_','\_')
++            mytitle  = mytitle.replace('_',r'\_')
+ 
+             if not stackmode:
+                 myweights='y'+histos[ind].name+'_'+str(ind)+'_weights'
+@@ -845,7 +845,7 @@ class PlotFlow:
+             scale2one = True
+ 
+         if scale2one:
+-            axis_titleY += " $(#mathrm{scaled}\ #mathrm{to}# #mathrm{one})$"
++            axis_titleY += r" $(#mathrm{scaled}\ #mathrm{to}# #mathrm{one})$"
+         elif self.main.normalize == NormalizeType.LUMI or \
+            self.main.normalize == NormalizeType.LUMI_WEIGHT:
+             axis_titleY += " $(#mathcal{L}_{#mathrm{int}} = " + str(self.main.lumi)+ "# #mathrm{fb}^{-1})$ "
+@@ -958,7 +958,7 @@ class PlotFlow:
+             for bin in range(0,xnbin):
+                 if bin>=1:
+                     outputPy.write(',')
+-                outputPy.write('"'+str(histos[0].stringlabels[bin]).replace('_','\_')+'"')
++                outputPy.write('"'+str(histos[0].stringlabels[bin]).replace('_',r'\_')+'"')
+             outputPy.write('])\n')
+             outputPy.write('    plt.xticks(xData, xLabels, rotation="vertical")\n')
+             outputPy.write('\n')
+diff --git a/madanalysis/observable/observable_list.py b/madanalysis/observable/observable_list.py
+index 4708c4f..c33f8c9 100644
+--- a/madanalysis/observable/observable_list.py
++++ b/madanalysis/observable/observable_list.py
+@@ -47,7 +47,7 @@ SQRTS = ObservableBase(
+     cut_event=True,
+     cut_candidate=True,
+     tlatex="#sqrt{#hat{s}}",
+-    latex="$\sqrt{\hat{s}}$",
++    latex=r"$\sqrt{\hat{s}}$",
+ )
+ 
+ SCALE = ObservableBase(
+@@ -162,7 +162,7 @@ MET = ObservableBase(
+     cut_event=True,
+     cut_candidate=True,
+     tlatex="#slash{E}_{T}",
+-    latex="$\slash{E}_T$",
++    latex=r"$\slash{E}_T$",
+ )
+ 
+ THT = ObservableBase(
+@@ -219,7 +219,7 @@ MHT = ObservableBase(
+     cut_event=True,
+     cut_candidate=True,
+     tlatex="#slash{H}_{T}",
+-    latex="$\slash{H}_T$",
++    latex=r"$\slash{H}_T$",
+ )
+ 
+ WEIGHTS = ObservableBase(
+@@ -238,7 +238,7 @@ WEIGHTS = ObservableBase(
+     cut_event=True,
+     cut_candidate=False,
+     tlatex="#omega",
+-    latex="$\omega$",
++    latex=r"$\omega$",
+ )
+ 
+ 
+@@ -659,7 +659,7 @@ DELTAR = ObservableBase(
+     cut_event=True,
+     cut_candidate=True,
+     tlatex="#DeltaR",
+-    latex="$\Delta R$",
++    latex=r"$\Delta R$",
+ )
+ 
+ vDELTAR = DELTAR
+@@ -668,7 +668,7 @@ dDELTAR = dvDELTAR = vdDELTAR = ObservableBase.Clone(
+     name="dDELTAR",
+     combination=CombinationType.DIFFVECTOR,
+     tlatex="d#DeltaR",
+-    latex="$d\Delta R$",
++    latex=r"$d\Delta R$",
+ )
+ 
+ DPHI_0_PI = ObservableBase(
+@@ -687,7 +687,7 @@ DPHI_0_PI = ObservableBase(
+     cut_event=True,
+     cut_candidate=True,
+     tlatex="#Delta#Phi_{0,#pi}",
+-    latex="$\Delta\Phi_{0,\pi}$",
++    latex=r"$\Delta\Phi_{0,\pi}$",
+ )
+ 
+ DPHI_0_2PI = ObservableBase(
+@@ -706,7 +706,7 @@ DPHI_0_2PI = ObservableBase(
+     cut_event=True,
+     cut_candidate=True,
+     tlatex="#Delta#Phi_{0,2#pi}",
+-    latex="$\Delta\Phi_{0,2\pi}$",
++    latex=r"$\Delta\Phi_{0,2\pi}$",
+ )
+ 
+ RECOIL = ObservableBase(
+@@ -725,7 +725,7 @@ RECOIL = ObservableBase(
+     cut_event=True,
+     cut_candidate=True,
+     tlatex="#Delta M",
+-    latex="$\Delta M$",
++    latex=r"$\Delta M$",
+ )
+ 
+ 
+@@ -745,21 +745,21 @@ ETA = ObservableBase(
+     cut_event=True,
+     cut_candidate=True,
+     tlatex="#eta",
+-    latex="$\eta$",
++    latex=r"$\eta$",
+ )
+ 
+ vETA = ETA
+ sETA = ObservableBase.Clone(
+-    ETA, name="sETA", combination=CombinationType.SUMSCALAR, tlatex="s#eta", latex="$s\eta$"
++    ETA, name="sETA", combination=CombinationType.SUMSCALAR, tlatex="s#eta", latex=r"$s\eta$"
+ )
+ sdETA = dsETA = ObservableBase.Clone(
+-    ETA, name="sdETA", combination=CombinationType.DIFFSCALAR, tlatex="sd#eta", latex="$sd\eta$"
++    ETA, name="sdETA", combination=CombinationType.DIFFSCALAR, tlatex="sd#eta", latex=r"$sd\eta$"
+ )
+ dETA = dvETA = vdETA = ObservableBase.Clone(
+-    ETA, name="dETA", combination=CombinationType.DIFFVECTOR, tlatex="d#eta", latex="$d\eta$"
++    ETA, name="dETA", combination=CombinationType.DIFFVECTOR, tlatex="d#eta", latex=r"$d\eta$"
+ )
+ rETA = ObservableBase.Clone(
+-    ETA, name="rETA", combination=CombinationType.RATIO, tlatex="r#eta", latex="$r\eta$"
++    ETA, name="rETA", combination=CombinationType.RATIO, tlatex="r#eta", latex=r"$r\eta$"
+ )
+ 
+ ABSETA = ObservableBase(
+@@ -778,7 +778,7 @@ ABSETA = ObservableBase(
+     cut_event=True,
+     cut_candidate=True,
+     tlatex="|#eta|",
+-    latex="$|\eta|$",
++    latex=r"$|\eta|$",
+ )
+ 
+ vABSETA = ABSETA
+@@ -787,24 +787,24 @@ sABSETA = ObservableBase.Clone(
+     name="sABSETA",
+     combination=CombinationType.SUMSCALAR,
+     tlatex="s|#eta|",
+-    latex="$s|\eta|$",
++    latex=r"$s|\eta|$",
+ )
+ sdABSETA = dsABSETA = ObservableBase.Clone(
+     ABSETA,
+     name="sdABSETA",
+     combination=CombinationType.DIFFSCALAR,
+     tlatex="sd|#eta|",
+-    latex="$sd|\eta|$",
++    latex=r"$sd|\eta|$",
+ )
+ dABSETA = dvABSETA = vdABSETA = ObservableBase.Clone(
+     ABSETA,
+     name="dABSETA",
+     combination=CombinationType.DIFFVECTOR,
+     tlatex="d|#eta|",
+-    latex="$d|\eta|$",
++    latex=r"$d|\eta|$",
+ )
+ rABSETA = ObservableBase.Clone(
+-    ABSETA, name="rABSETA", combination=CombinationType.RATIO, tlatex="r|#eta|", latex="$r|\eta|$"
++    ABSETA, name="rABSETA", combination=CombinationType.RATIO, tlatex="r|#eta|", latex=r"$r|\eta|$"
+ )
+ 
+ 
+@@ -865,7 +865,7 @@ PHI = ObservableBase(
+     cut_event=True,
+     cut_candidate=True,
+     tlatex="#phi",
+-    latex="$\phi$",
++    latex=r"$\phi$",
+ )
+ 
+ vPHI = PHI
+@@ -874,7 +874,7 @@ sPHI = ObservableBase.Clone(
+     name="sPHI",
+     combination=CombinationType.SUMSCALAR,
+     tlatex="s#phi",
+-    latex="$s\phi$",
++    latex=r"$s\phi$",
+     plot_xmin=-2.0 * math.pi - 0.01,
+     plot_xmax=2.0 * math.pi + 0.01,
+ )
+@@ -883,15 +883,15 @@ sdPHI = dsPHI = ObservableBase.Clone(
+     name="sdPHI",
+     combination=CombinationType.DIFFSCALAR,
+     tlatex="sd#phi",
+-    latex="$sd\phi$",
++    latex=r"$sd\phi$",
+     plot_xmin=-2.0 * math.pi - 0.01,
+     plot_xmax=2.0 * math.pi + 0.01,
+ )
+ dPHI = dvPHI = vdPHI = ObservableBase.Clone(
+-    PHI, name="dPHI", combination=CombinationType.DIFFVECTOR, tlatex="d#phi", latex="$d\phi$"
++    PHI, name="dPHI", combination=CombinationType.DIFFVECTOR, tlatex="d#phi", latex=r"$d\phi$"
+ )
+ rPHI = ObservableBase.Clone(
+-    PHI, name="rPHI", combination=CombinationType.RATIO, tlatex="r#phi", latex="$r\phi$"
++    PHI, name="rPHI", combination=CombinationType.RATIO, tlatex="r#phi", latex=r"$r\phi$"
+ )
+ 
+ 
+@@ -976,29 +976,29 @@ GAMMA = ObservableBase(
+     cut_event=True,
+     cut_candidate=True,
+     tlatex="#gamma",
+-    latex="$\gamma$",
++    latex=r"$\gamma$",
+ )
+ 
+ vGAMMA = GAMMA
+ sGAMMA = ObservableBase.Clone(
+-    GAMMA, name="sGAMMA", combination=CombinationType.SUMSCALAR, tlatex="s#gamma", latex="$s\gamma$"
++    GAMMA, name="sGAMMA", combination=CombinationType.SUMSCALAR, tlatex="s#gamma", latex=r"$s\gamma$"
+ )
+ sdGAMMA = dsGAMMA = ObservableBase.Clone(
+     GAMMA,
+     name="sdGAMMA",
+     combination=CombinationType.DIFFSCALAR,
+     tlatex="sd#gamma",
+-    latex="$sd\gamma$",
++    latex=r"$sd\gamma$",
+ )
+ dGAMMA = dvGAMMA = vdGAMMA = ObservableBase.Clone(
+     GAMMA,
+     name="dGAMMA",
+     combination=CombinationType.DIFFVECTOR,
+     tlatex="d#gamma",
+-    latex="$d\gamma$",
++    latex=r"$d\gamma$",
+ )
+ rGAMMA = ObservableBase.Clone(
+-    GAMMA, name="rGAMMA", combination=CombinationType.RATIO, tlatex="r#gamma", latex="$r\gamma$"
++    GAMMA, name="rGAMMA", combination=CombinationType.RATIO, tlatex="r#gamma", latex=r"$r\gamma$"
+ )
+ 
+ N = ObservableBase(
+-- 
+2.56.1
+
