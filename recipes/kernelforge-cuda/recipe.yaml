@@ -1,0 +1,145 @@
+# Builds the CUDA companion from the kernelforge sdist (no separate PyPI sdist)
+# via packaging/kernelforge-cuda, matching the PyPI companion layout.
+#
+# CUDA versions come from conda-forge-pinning (12.9, 13.4, …), not this recipe —
+# same pattern as torchvision / xformers / flash-attn.
+schema_version: 1
+
+context:
+  name: kernelforge-cuda
+  version: "2.0.1"
+  build_number: 0
+  # Same upstream tarball as CPU kernelforge (includes packaging/ + src/*.cu).
+  sha256: e500e3d1b6168d8d66d10cce118d48b9ac625e7bbc32460c8fa2845cfd4aa907
+  torch_proc_type: cuda
+  build_string_prefix: cuda${{ cuda_compiler_version | replace('.', '') }}
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/k/kernelforge/kernelforge-${{ version }}.tar.gz
+  sha256: ${{ sha256 }}
+
+build:
+  number: ${{ build_number }}
+  string: ${{ build_string_prefix }}_py${{ python | version_to_buildstring }}_h${{ hash }}_${{ build_number }}
+  # Linux + CUDA only; kernelforge requires CPython >=3.11. The CUDA versions
+  # come from conda-forge-pinning, so none are hardcoded here.
+  skip:
+    - win
+    - osx
+    - cuda_compiler_version == "None"
+    - match(python, "<3.11")
+  script:
+    file: build
+    env:
+      CMAKE_GENERATOR: Ninja
+      SETUPTOOLS_SCM_PRETEND_VERSION: ${{ version }}
+      TORCH_DONT_CHECK_COMPILER_ABI: "1"
+      # Lean list (flash-attn style). sm_60+ required for double atomicAdd;
+      # keep short to avoid OOM on staged-recipes Azure agents.
+      TORCH_CUDA_ARCH_LIST: 8.0;8.6;9.0+PTX
+      # Serialise nvcc; parallel fatbins OOMed ~8GB Azure VMs.
+      CMAKE_BUILD_PARALLEL_LEVEL: "1"
+      MAX_JOBS: "1"
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+    - if: cuda_compiler_version != "None"
+      then:
+        - ${{ compiler('cuda') }}
+        - cuda-version ==${{ cuda_compiler_version }}
+    - if: build_platform != host_platform
+      then:
+        - python
+        - cross-python_${{ host_platform }}
+        - numpy
+        - pytorch
+        - pytorch * [build=${{ torch_proc_type }}*]
+        - if: cuda_compiler_version != "None"
+          then:
+            - cuda-driver-dev
+            - cuda-cudart-dev
+            - cuda-nvrtc-dev
+            - cuda-nvtx-dev
+            - cuda-nvml-dev
+            - libcublas-dev
+  host:
+    - python
+    - pip
+    - scikit-build-core >=0.9
+    - setuptools-scm >=8
+    - setuptools
+    - pybind11
+    - numpy
+    - libblas
+    - libcblas
+    - liblapack
+    - libgomp
+    - pytorch
+    - pytorch * [build=${{ torch_proc_type }}*]
+    - libtorch
+    - libtorch * [build=${{ torch_proc_type }}*]
+    - if: cuda_compiler_version != "None"
+      then:
+        - cuda-version ==${{ cuda_compiler_version }}
+        - cuda-driver-dev
+        - cuda-cudart-dev
+        - cuda-nvrtc-dev
+        - cuda-nvtx-dev
+        - cuda-nvml-dev
+        - libcublas-dev
+        - libcusolver-dev
+        - libcusparse-dev
+        - libnvjitlink-dev
+  # The CUDA modules link only torch, cudart, cublas and cusolver. The packages below
+  # are needed to configure the build (torch's CMake config, KfBlas, OpenMP) but would
+  # otherwise add unused runtime dependencies through their run_exports.
+  ignore_run_exports:
+    by_name:
+      - libblas
+      - libcblas
+      - liblapack
+      - _openmp_mutex
+      - libcusparse
+      - libnvjitlink
+      - cuda-nvrtc
+      - cuda-nvtx
+  run:
+    - python
+    - numpy >=2
+    # CPU package must be present so cuda_*.so land in kernelforge/_ext/.
+    - kernelforge ==${{ version }}
+    - pytorch * [build=${{ torch_proc_type }}*]
+    - if: cuda_compiler_version != "None"
+      then:
+        - ${{ pin_compatible('cuda-version', lower_bound='x', upper_bound='x') }}
+
+tests:
+  - script:
+      # Builders have no GPU, but the extensions import without a driver. ext() also
+      # checks the companion's version equals kernelforge's and that each module was
+      # compiled against the installed torch minor version.
+      - python -c "from kernelforge import cuda; names = ['fchl18_kernel', 'fchl18_repr', 'fchl19_repr', 'global_kernels', 'invdist_repr', 'linalg', 'local_kernels', 'rff']; built = {cuda.ext('cuda_' + n).__torch_build_version__ for n in names}; print('loaded', len(names), 'CUDA modules built against torch', built)"
+
+about:
+  homepage: https://github.com/andersx/kernelforge
+  repository: https://github.com/andersx/kernelforge
+  license: MIT
+  license_file: LICENSE
+  summary: CUDA extensions for KernelForge (Linux)
+  description: |
+    Linux companion package that installs KernelForge CUDA extension modules
+    (cuda_*.so) into site-packages/kernelforge/_ext/. Requires the CPU kernelforge
+    package and a CUDA build of pytorch from conda-forge.
+
+extra:
+  recipe-maintainers:
+    - andersx
