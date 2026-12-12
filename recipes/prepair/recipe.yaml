@@ -1,0 +1,61 @@
+schema_version: 1
+
+context:
+  version: "3.0.3"
+
+package:
+  name: prepair
+  version: ${{ version }}
+
+source:
+  url: https://github.com/tudelft3d/prepair/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 150951a067e26b3aa37207740d72556cdb1992b51a348e7157540b7b692896b9
+
+build:
+  number: 0
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+  host:
+    - cgal-cpp
+    - gmp
+    - libboost-devel
+    - libgdal-core
+  run:
+    - libgdal-arrow-parquet
+
+tests:
+  - script:
+      content:
+        - prepair --help
+        - prepair -w "POLYGON((0 0, 0 10, 10 0, 10 10, 0 0))"
+        - prepair -w "POLYGON((0 0 0, 0 10 5, 10 0 10, 10 10 15, 0 0 0))"
+        - prepair -w "POLYGON((0 0, 0 10, 10 0, 10 10, 0 0))" -o test.gpkg
+        - if: unix
+          then: export GDAL_DRIVER_PATH=$PREFIX/lib/gdalplugins
+        - if: win
+          then: set GDAL_DRIVER_PATH=%LIBRARY_PREFIX%\lib\gdalplugins
+        - prepair -w "POLYGON((0 0, 0 10, 10 0, 10 10, 0 0))" -o test.parquet
+        - prepair -i test.parquet -o from_parquet.gpkg
+        - ogrinfo -so -al test.parquet
+
+about:
+  homepage: https://github.com/tudelft3d/prepair
+  summary: Automatic repair of invalid GIS polygons
+  description: |
+    prepair repairs invalid GIS polygons according to ISO 19107. It reads
+    WKT or GDAL/OGR data sources, repairs self-intersections, dangling edges,
+    unclosed rings and other defects, and writes WKT or GDAL/OGR outputs.
+    It also supports 3D polygons by fitting a plane.
+  license: GPL-3.0-or-later
+  license_file: LICENSE.txt
+  repository: https://github.com/tudelft3d/prepair
+  documentation: https://github.com/tudelft3d/prepair/blob/v3/README.md
+
+extra:
+  recipe-maintainers:
+    - kenohori
