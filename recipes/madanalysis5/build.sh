@@ -28,11 +28,22 @@ root_bin_path = ${PREFIX}/bin
 fastjet_bin_path = ${PREFIX}/bin
 zlib_includes = ${PREFIX}/include
 zlib_libs = ${PREFIX}/lib
-# conda-forge's delphes vendors FastJet and exports its symbols, which clash
-# with fastjet-cxx in the same process (segfault in FastJetFinder)
-delphes_veto = 1
+# DelphesMA5tune is a Delphes 3.5.0 that contains its own FastJet, whose
+# symbols clash with fastjet-cxx in the same process (crash in FastJetFinder)
 delphesMA5tune_veto = 1
 EOT
+
+# Present Delphes in the layout of a Delphes source tree, where MA5's own
+# 'install delphes' puts it. Do not use delphes_libs = ${PREFIX}/lib instead:
+# to switch to DelphesMA5tune, MA5 renames the directory that holds libDelphes
+# (InstallDelphes.Deactivate).
+mkdir -p "${MA5_BASE}/tools/delphes/external"
+for name in classes modules; do
+    ln -s "../../../../include/${name}" "${MA5_BASE}/tools/delphes/${name}"
+done
+ln -s ../../../../../include/ExRootAnalysis "${MA5_BASE}/tools/delphes/external/ExRootAnalysis"
+# MA5 looks for libDelphes.so on macOS too
+ln -s "../../../libDelphes${SHLIB_EXT}" "${MA5_BASE}/tools/delphes/libDelphes.so"
 
 mkdir -p "${PREFIX}/bin"
 ln -s ../lib/madanalysis5/bin/ma5 "${PREFIX}/bin/ma5"
@@ -49,7 +60,7 @@ echo "quit" > quit.ma5
 "${PREFIX}/bin/python" "${MA5_BASE}/bin/ma5" --forced --script quit.ma5
 
 # MA5 exits with status 0 when the build fails
-for name in commons process zlib fastjet root; do
+for name in commons process zlib fastjet root delphes; do
     test -f "${MA5_BASE}/tools/SampleAnalyzer/Lib/lib${name}_for_ma5.so"
 done
 test -x "${MA5_BASE}/tools/SampleAnalyzer/Bin/TestSampleAnalyzer"

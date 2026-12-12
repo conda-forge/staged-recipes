@@ -48,6 +48,12 @@ grep -A1 "nevents" example/Output/SAF/_zz/_zz.saf | grep -qE "^[^#]+ 10 "
 grep -q "Total number of processed events: 10\." job_log.txt
 if grep -qE "ERROR|Segmentation" job_log.txt; then exit 1; fi
 
+# Run the Delphes fast simulation, with the default (CMS) card
+ma5 --recolevel --forced --script example_delphes.ma5 2>&1 | tee delphes_log.txt
+if grep -qE "MA5-ERROR|segmentation violation" delphes_log.txt; then exit 1; fi
+grep -q "Total number of processed events: 10\." delphes_log.txt
+test -s example_delphes/Output/SAF/_zz/RecoEvents0_0/DelphesEvents.root
+
 python test_mg5_interface.py "${MA5_BASE}"
 
 find "${MA5_BASE}" -not -path '*/__pycache__*' | sort > files_after.txt

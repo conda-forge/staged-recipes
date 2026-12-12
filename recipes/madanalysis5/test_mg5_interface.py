@@ -39,4 +39,5 @@ archi_info = interpreter.main.archi_info
 assert archi_info.has_root
 assert archi_info.has_fastjet
 assert archi_info.has_zlib
+assert archi_info.has_delphes
 interpreter.init_parton()
