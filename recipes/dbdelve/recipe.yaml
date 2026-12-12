@@ -1,0 +1,93 @@
+context:
+  name: dbdelve
+  version: "0.8.0"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://github.com/ShayanAbbas1/dbdelve/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 6d1b8fa524bb9f2c0eca4824598de045e193dc06c309f7f6e7341faa230d4347
+
+build:
+  number: 0
+  script:
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    content:
+      - if: unix
+        then:
+          - cargo auditable install --locked --no-track --path . --target $CARGO_BUILD_TARGET --root ${{ PREFIX }}
+          - cargo-bundle-licenses --format yaml --output ./THIRDPARTY.yml
+          - mkdir -p ${{ PREFIX }}/Menu
+          - sed -e "s/__PKG_VERSION__/$PKG_VERSION/g" $RECIPE_DIR/menu.json > ${{ PREFIX }}/Menu/${PKG_NAME}_menu.json
+          - if: osx
+            then: cp assets/macos/DBDelve.icns ${{ PREFIX }}/Menu/dbdelve.icns
+            else: cp assets/linux/icons/dbdelve-256.png ${{ PREFIX }}/Menu/dbdelve.png
+        else:
+          - cargo auditable install --locked --no-track --path . --root %LIBRARY_PREFIX%
+          - cargo-bundle-licenses --format yaml --output ./THIRDPARTY.yml
+          - mkdir "%PREFIX%\Menu"
+          - powershell -Command "(Get-Content '%RECIPE_DIR%\menu.json') -replace '__PKG_VERSION__', '%PKG_VERSION%' | Set-Content '%PREFIX%\Menu\%PKG_NAME%_menu.json'"
+          - copy "assets\windows\dbdelve.ico" "%PREFIX%\Menu\dbdelve.ico"
+
+requirements:
+  build:
+    - ${{ compiler('rust') }}
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cargo-bundle-licenses
+    - cargo-auditable
+    - pkgconf
+    - cmake
+  host:
+    - if: linux
+      then:
+        # fontconfig.pc requires expat.pc
+        - expat
+        - fontconfig
+        - freetype
+        - libxcb
+        - libxkbcommon
+        - xorg-libx11
+        - wayland
+        - libvulkan-loader
+        - libglvnd
+
+tests:
+  - package_contents:
+      bin:
+        - dbdelve
+      files:
+        - Menu/dbdelve_menu.json
+        - if: osx
+          then: Menu/dbdelve.icns
+        - if: linux
+          then: Menu/dbdelve.png
+        - if: win
+          then: Menu/dbdelve.ico
+      strict: true
+
+about:
+  homepage: https://github.com/ShayanAbbas1/dbdelve
+  repository: https://github.com/ShayanAbbas1/dbdelve
+  summary: Fast, native, multi-engine database client
+  description: |
+    DBDelve is a native, cross-platform database client built with GPUI (the
+    GPU-accelerated UI framework from the Zed editor team). It supports Postgres,
+    MySQL, SQLite, DuckDB, SQL Server, Snowflake and more, with SSH tunneling,
+    per-connection access controls, inline cell editing, schema-aware
+    autocomplete and CSV/JSON export.
+  license: GPL-3.0-only
+  license_file:
+    - LICENSE
+    - NOTICES.md
+    - licenses/
+    - vendor/gpui-pre/LICENSE-APACHE
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - sumanth-manchala
