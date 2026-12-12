@@ -1,0 +1,95 @@
+context:
+  version: "2.9.0"
+  source_sha256: "551493a021f31638c1202226b5e9c910c230cb44e50c142a90834bbaabf5027a"
+  cli_name: "aceapex"
+  header_name: "aceapex.h"
+  library_name: "libaceapex"
+  # Released CLI argv, without executable. Use {input}, {output}, {offset}, {length}.
+  compress_argv: "c --in {input} --out {output}"
+  decompress_argv: "d --in {input} --out {output}"
+  region_argv: "r --in {input} --out {output} --region {offset} {length}"
+
+package:
+  name: aceapex
+  version: ${{ version }}
+source:
+  url: https://github.com/yasha1971-coder/aceapex/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: ${{ source_sha256 }}
+build:
+  number: 0
+  skip: win
+  script: build.sh
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+  host:
+    - zstd
+  # zstd and the compiler runtimes contribute run_exports.
+  # Add run_exports only after verifying the public ABI compatibility policy.
+tests:
+  - package_contents:
+      bin:
+        - ${{ cli_name }}
+      include:
+        - ${{ header_name }}
+      lib:
+        - ${{ library_name }}
+  - script:
+      interpreter: python
+      env:
+        ACE_CLI: ${{ cli_name }}
+        ACE_COMPRESS_ARGV: ${{ compress_argv }}
+        ACE_DECOMPRESS_ARGV: ${{ decompress_argv }}
+        ACE_REGION_ARGV: ${{ region_argv }}
+      content: |
+        import os
+        import shlex
+        import shutil
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        cli = shutil.which(os.environ["ACE_CLI"])
+        assert cli, "installed executable not in PATH"
+        assert Path(cli).resolve().is_relative_to(Path(os.environ["PREFIX"]).resolve()), cli
+
+        def run(var, **values):
+            spec = os.environ[var]
+            assert not spec.startswith("CONFIRM_"), var
+            args = [arg.format(**values) for arg in shlex.split(spec)]
+            subprocess.run([cli, *args], check=True)
+
+        raw = bytes((13 * i + 7 * (i // 256)) % 256 for i in range(8192))
+        with tempfile.TemporaryDirectory() as work:
+            source, archive, restored, region = [Path(work) / name for name in
+                ("fixture.bin", "archive.aet", "restored.bin", "region.bin")]
+            source.write_bytes(raw)
+            run("ACE_COMPRESS_ARGV", input=source, output=archive)
+            source.unlink()
+            run("ACE_DECOMPRESS_ARGV", input=archive, output=restored)
+            assert restored.read_bytes() == raw, "round-trip mismatch"
+            restored.unlink()
+            for offset, length in ((0, 1), (4096, 128), (251, 23), (8191, 1)):
+                run("ACE_REGION_ARGV", input=archive, output=region,
+                    offset=offset, length=length)
+                assert region.read_bytes() == raw[offset:offset + length], (offset, length)
+                region.unlink()
+            print("PASS: byte-exact round-trip and 4 byte ranges")
+    requirements:
+      run:
+        - python >=3.9
+about:
+  homepage: https://github.com/yasha1971-coder/aceapex
+  repository: https://github.com/yasha1971-coder/aceapex
+  license: MIT AND (Apache-2.0 WITH LLVM-exception)
+  license_file:
+    - LICENSE
+    - third_party/libsais/LICENSE
+  summary: Compression library and command-line tools for byte-range reads.
+extra:
+  recipe-maintainers:
+    - yasha1971-coder
