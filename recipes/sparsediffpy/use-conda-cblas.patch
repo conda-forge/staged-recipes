@@ -1,0 +1,109 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c9afec4..33877d5 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -5,15 +5,6 @@ add_subdirectory(SparseDiffEngine)
+ 
+ find_package(Python3 REQUIRED COMPONENTS Interpreter Development.Module NumPy)
+ 
+-# Linux: CMake find_package(BLAS) doesn't set include dirs;
+-# openblas puts cblas.h in /usr/include/openblas/
+-if(UNIX AND NOT APPLE)
+-    find_path(OPENBLAS_INCLUDE_DIR cblas.h PATHS /usr/include/openblas /usr/include)
+-    if(OPENBLAS_INCLUDE_DIR)
+-        target_include_directories(dnlp_diff PRIVATE ${OPENBLAS_INCLUDE_DIR})
+-    endif()
+-endif()
+-
+ python3_add_library(_sparsediffengine MODULE
+     sparsediffpy/_bindings/bindings.c
+ )
+diff --git a/SparseDiffEngine/sparsediff_linalg/CMakeLists.txt b/SparseDiffEngine/sparsediff_linalg/CMakeLists.txt
+index c6b22c2..ddeb945 100644
+--- a/SparseDiffEngine/sparsediff_linalg/CMakeLists.txt
++++ b/SparseDiffEngine/sparsediff_linalg/CMakeLists.txt
+@@ -103,53 +103,15 @@ endif()
+ 
+ # Find and link BLAS. Linked PUBLIC: the library's own kernels call CBLAS, and so
+ # may consumers, which inherit it through the target.
+-if(APPLE)
+-    find_library(ACCELERATE_FRAMEWORK Accelerate)
+-    target_link_libraries(sparsediff_linalg PUBLIC ${ACCELERATE_FRAMEWORK})
+-elseif(MSVC)
+-    find_package(OpenBLAS CONFIG QUIET)
+-    if(TARGET OpenBLAS::OpenBLAS)
+-        # vcpkg
+-        target_link_libraries(sparsediff_linalg PUBLIC OpenBLAS::OpenBLAS)
+-    else()
+-        # e.g. conda-forge's openblas ships openblas.lib and
+-        # include/openblas/cblas.h, but no imported target
+-        find_library(OPENBLAS_LIBRARY NAMES openblas libopenblas REQUIRED)
+-        get_filename_component(_sdl_openblas_libdir "${OPENBLAS_LIBRARY}" DIRECTORY)
+-        get_filename_component(_sdl_openblas_prefix "${_sdl_openblas_libdir}" DIRECTORY)
+-        find_path(OPENBLAS_INCLUDE_DIR cblas.h
+-                  HINTS "${_sdl_openblas_prefix}/include"
+-                  PATH_SUFFIXES openblas REQUIRED)
+-        target_link_libraries(sparsediff_linalg PUBLIC ${OPENBLAS_LIBRARY})
+-        target_include_directories(sparsediff_linalg PUBLIC ${OPENBLAS_INCLUDE_DIR})
+-    endif()
++if(WIN32)
++    set(cblas_prefix "$ENV{LIBRARY_PREFIX}")
+ else()
+-    find_package(BLAS REQUIRED)
+-    # conda-forge splits the CBLAS interface into libcblas next to libblas. Link
+-    # it explicitly (and before BLAS) so the package keeps working when users
+-    # switch BLAS implementations, even if the build-time libblas exports cblas_*.
+-    set(_sdl_cblas_include_hints)
+-    if(BLAS_LIBRARIES)
+-        list(GET BLAS_LIBRARIES 0 _sdl_blas_lib)
+-        get_filename_component(_sdl_blas_dir "${_sdl_blas_lib}" DIRECTORY)
+-        find_library(CBLAS_LIBRARY NAMES cblas
+-                     HINTS "${_sdl_blas_dir}" NO_DEFAULT_PATH)
+-        list(APPEND _sdl_cblas_include_hints "${_sdl_blas_dir}/../include")
+-    endif()
+-    if(CBLAS_LIBRARY)
+-        target_link_libraries(sparsediff_linalg PUBLIC ${CBLAS_LIBRARY})
+-    endif()
+-    target_link_libraries(sparsediff_linalg PUBLIC ${BLAS_LIBRARIES})
+-    # Some distributions ship cblas.h only under include/openblas. Export the
+-    # directory when it is found so library and consumer sources both compile; a
+-    # miss is not an error because cblas.h is normally on the default path.
+-    find_path(CBLAS_INCLUDE_DIR cblas.h
+-              HINTS ${_sdl_cblas_include_hints}
+-              PATH_SUFFIXES openblas)
+-    if(CBLAS_INCLUDE_DIR)
+-        target_include_directories(sparsediff_linalg PUBLIC ${CBLAS_INCLUDE_DIR})
+-    endif()
++    set(cblas_prefix "$ENV{PREFIX}")
+ endif()
++find_path(CBLAS_INCLUDE_DIR cblas.h PATHS "${cblas_prefix}/include" NO_DEFAULT_PATH REQUIRED)
++find_library(CBLAS_LIBRARY NAMES cblas PATHS "${cblas_prefix}/lib" NO_DEFAULT_PATH REQUIRED)
++target_include_directories(sparsediff_linalg PUBLIC ${CBLAS_INCLUDE_DIR})
++target_link_libraries(sparsediff_linalg PUBLIC ${CBLAS_LIBRARY})
+ 
+ # =============================================================================
+ # Tests
+diff --git a/SparseDiffEngine/sparsediff_linalg/include/sparsediff_linalg/cblas_wrapper.h b/SparseDiffEngine/sparsediff_linalg/include/sparsediff_linalg/cblas_wrapper.h
+index c3d3528..216966f 100644
+--- a/SparseDiffEngine/sparsediff_linalg/include/sparsediff_linalg/cblas_wrapper.h
++++ b/SparseDiffEngine/sparsediff_linalg/include/sparsediff_linalg/cblas_wrapper.h
+@@ -18,19 +18,6 @@
+ #ifndef CBLAS_WRAPPER_H
+ #define CBLAS_WRAPPER_H
+ 
+-#ifdef __APPLE__
+-#define ACCELERATE_NEW_LAPACK
+-/* Apple's Accelerate/LAPACK/Sparse headers trip a large, SDK-dependent set
+- * of -Wpedantic/GNU-extension warnings (nullability qualifiers, zero-arg
+- * variadic macros, etc.) that we cannot fix and do not want in our build
+- * output. Treat everything included below as a system header so all of its
+- * warnings are suppressed, while our own code keeps full -Wpedantic
+- * strictness. This file contains nothing but the include, so the marker is
+- * effectively scoped to Accelerate. */
+-#pragma clang system_header
+-#include <Accelerate/Accelerate.h>
+-#else
+ #include <cblas.h>
+-#endif
+ 
+ #endif /* CBLAS_WRAPPER_H */
