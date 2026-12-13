@@ -1,0 +1,62 @@
+context:
+  version: "1.0.0"
+
+package:
+  name: lammpsx
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/l/lammpsx/lammpsx-${{ version }}.tar.gz
+  sha256: 24945fa7fef562c2f2a5f6c0bd2b4b32181580cc0ff8ff64bd2827b34fd330e7
+
+build:
+  number: 0
+  skip:
+    - match(python, "<3.10")
+  script:
+    # MSVC can't build the vector extensions; conda's -O2 would override -O3
+    - if: win
+      then:
+        - set "CC=clang"
+        - set "CFLAGS="
+        - set "LDFLAGS="
+      else:
+        - export CFLAGS="$CFLAGS -O3"
+    - python -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - if: win
+      then: clang
+  host:
+    - python
+    - pip
+    - setuptools >=77
+  run:
+    - python
+    - numpy >=1.24
+
+tests:
+  - python:
+      imports:
+        - lammpsx
+      pip_check: true
+  - files:
+      source:
+        - tests/
+    script:
+      - python tests/run_tests.py
+
+about:
+  homepage: https://github.com/farismuhammad17/lammpsx
+  repository: https://github.com/farismuhammad17/lammpsx
+  summary: "The fastest LAMMPS dump reader: a C core with an MDAnalysis-style API, exact to the bit"
+  description: "lammpsx is the fastest of every LAMMPS dump reader we've benchmarked, including MDAnalysis, OVITO, ASE, and mdapy, with bit-identical output."
+  license: MIT
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - farismuhammad17
