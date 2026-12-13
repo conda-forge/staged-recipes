@@ -3,6 +3,8 @@ schema_version: 1
 # SuperDex native Python distributions.
 # One CMake build per precision (fp32, fp64) runs once in the staging output; each package
 # below picks its own files out of that install, matching the PyPI distribution split.
+# superdex-lab (pure Python) is a noarch output here, so it is only built where
+# superdex-physics is.
 
 context:
   version: "1.1.0"
@@ -422,6 +424,46 @@ outputs:
             - python tests/check_native_payload.py superdex_recorder_fp64/_native superdex.physics superdex.robotics
             - abi3audit $SP_DIR/superdex_recorder_fp64/_native/*.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
             - python tests/recorder_smoke.py
+
+  - package:
+      name: superdex-lab
+    build:
+      noarch: python
+      script: ${{ PYTHON }} -m pip install ./superdex_lab -vv --no-deps --no-build-isolation --disable-pip-version-check
+    requirements:
+      host:
+        - python ${{ python_min }}.*
+        - pip
+        - setuptools >=77
+        - wheel
+      run:
+        - python >=${{ python_min }}
+        - superdex-physics ==${{ version }}
+        - superdex-robotics ==${{ version }}
+        - gymnasium >=1.1.1
+        - h5py >=3.11.0
+        - numpy >=1.26.4
+    tests:
+      - python:
+          imports:
+            - superdex.lab
+            - superdex.lab.gym
+          # rerun-sdk (via superdex-physics) ships rerun-notebook metadata requiring ipykernel.
+          pip_check: false
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+      - requirements:
+          run:
+            - python ${{ python_min }}.*
+            - pip
+            - ipykernel <7  # rerun-notebook 0.33.0 metadata: ipykernel<7.0.0
+        script:
+          - pip check
+    about:
+      summary: Gymnasium-based environment and benchmarking surfaces for SuperDex
+      license: Apache-2.0
+      license_file: superdex_lab/LICENSE
 
 about:
   homepage: https://github.com/facebookresearch/project_superdex
