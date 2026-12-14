@@ -1,0 +1,65 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json
+schema_version: 1
+
+context:
+  version: "0.3.0"
+
+package:
+  name: kosmeo
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/k/kosmeo/kosmeo-${{ version }}.tar.gz
+  sha256: 90718e624795cbeaa5dcef4f0bdad4f92a8579d3af73b5df33c64852915cb2ca
+
+build:
+  number: 0
+  # the extension needs Python 3.13 or later
+  skip: match(python, "<3.13")
+  script:
+    - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin >=1.11.5,<2.0
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+  host:
+    - python
+    - pip
+    - maturin >=1.11.5,<2.0
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - kosmeo
+      pip_check: true
+  - script:
+      - python -c "import kosmeo; r = kosmeo.layout(3, [[0, 1], [1, 2]], preset='kosmeo'); print(r)"
+
+about:
+  homepage: https://kosmeo.dev
+  repository: https://github.com/GrafeoDB/kosmeo
+  documentation: https://kosmeo.dev
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+  summary: Fast, fully customisable, force-directed graph layout in 2D, 2.5D and 3D, from Rust
+  description: |
+    kosmeo lays out graphs in 2D, 2.5D and 3D. One call takes the graph as flat arrays, a named preset and any options
+    that override it, and returns positions. The engine is written in Rust and gives the same positions in Rust, in the
+    browser and in Python; this package is the Python binding (PyO3 and maturin), for Python 3.13 and later.
+
+extra:
+  recipe-maintainers:
+    - StevenBtw
