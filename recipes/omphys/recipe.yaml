@@ -1,0 +1,91 @@
+# conda-forge recipe (rattler-build v1 format, CEP 13) for conda-forge/staged-recipes.
+# Kept in step with the package's pyproject.toml (scripts/tests/test_conda_forge.py); the
+# sha256 comes from PyPI: packaging/conda-forge/update_sha.py. How to submit:
+# packaging/conda-forge/README.md.
+schema_version: 1
+
+context:
+  name: omphys
+  version: "1.0.1"
+  # requires-python >=3.12 (pyproject.toml), above conda-forge's global python_min.
+  python_min: "3.12"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys-${{ version }}.tar.gz
+  sha256: 79c6ede9f9f42a4dbf537542a0cbcff28372924e916657c8e15ab18cc6ebdc67
+
+build:
+  noarch: python
+  number: 0
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    entry_points:
+      - omphys = omphys.interfaces.cli.main:app
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - hatchling >=1.27
+    - pip
+  run:
+    - python >=${{ python_min }}
+    - packaging >=24
+    - pint >=0.24
+    - pydantic >=2.9
+    - pyyaml >=6
+    - typer >=0.15
+    # The FEM stack, as in environment.yml (dolfinx by minor release; PETSc, UFL, basix
+    # and FFCx follow it). No MPI implementation is pinned: fenics-dolfinx brings one
+    # (conda-forge's MPI variants); add mpich or openmpi to the install command to
+    # choose, as environment.yml does with mpich.
+    - fenics-dolfinx >=0.11,<0.12
+    - mpi4py
+    - petsc4py
+    - slepc4py
+    - numpy >=2.1
+    - python-gmsh
+    - threadpoolctl
+    # Periodic constraints (ADR 0052): dolfinx_mpc by the dolfinx minor release. conda-forge
+    # has no win-64 build of it, so the noarch package comes in two variants, chosen by
+    # the virtual packages __unix and __win (conda-forge, "noarch packages with
+    # OS-specific dependencies"; noarch_platforms in conda-forge.yml). On Windows,
+    # `omphys run` stops at a model with `constraints:` and says to use WSL.
+    - if: unix
+      then:
+        - __unix
+        - dolfinx_mpc >=0.11,<0.12
+      else:
+        - __win
+
+tests:
+  - python:
+      imports:
+        - omphys
+        - omphys.interfaces.cli.main
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+      pip_check: true
+  - script:
+      - omphys --help
+      - omphys --version
+      - omphys modules
+      - python -c "import dolfinx, gmsh, petsc4py, slepc4py, ufl"
+      - if: unix
+        then: python -c "import dolfinx_mpc"
+
+about:
+  homepage: https://github.com/janioanselmo/Omphys
+  repository: https://github.com/janioanselmo/Omphys
+  documentation: https://janioanselmo.github.io/Omphys/
+  summary: "Open, modular multiphysics simulation for STEM: physics-agnostic core."
+  license: BSD-3-Clause
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - janioanselmo
