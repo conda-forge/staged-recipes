@@ -1,0 +1,73 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json
+schema_version: 1
+
+context:
+  version: "1.61.1"
+
+package:
+  name: likec4
+  version: ${{ version }}
+
+source:
+  url: https://registry.npmjs.org/likec4/-/likec4-${{ version }}.tgz
+  sha256: 5d778c7adf94c81deef7c586c5585bfea9bf7a75478547cc80dfae5aa58f16ca
+
+build:
+  number: 0
+  # Bundles prebuilt @rolldown/binding-* and lightningcss-* N-API binaries from npm
+  dynamic_linking:
+    binary_relocation: false
+  prefix_detection:
+    ignore_binary_files: true
+  script:
+    - if: unix
+      then:
+        - npm pack --ignore-scripts
+        - npm install -ddd --global --ignore-scripts --no-fund --no-audit --prefix="${PREFIX}" "./likec4-${{ version }}.tgz"
+        - npm pkg delete devDependencies peerDependencies peerDependenciesMeta
+        - pnpm install --prod --ignore-scripts --no-frozen-lockfile
+        - pnpm licenses list --prod --json | pnpm-licenses generate-disclaimer --prod --json-input --output-file=third-party-licenses.txt
+      else:
+        - call npm pack --ignore-scripts
+        - if errorlevel 1 exit 1
+        - call npm install -ddd --global --ignore-scripts --no-fund --no-audit --prefix="%PREFIX%" ".\likec4-${{ version }}.tgz"
+        - if errorlevel 1 exit 1
+        - call npm pkg delete devDependencies peerDependencies peerDependenciesMeta
+        - if errorlevel 1 exit 1
+        - call pnpm install --prod --ignore-scripts --no-frozen-lockfile
+        - if errorlevel 1 exit 1
+        - cmd /c "pnpm licenses list --prod --json | pnpm-licenses generate-disclaimer --prod --json-input --output-file=third-party-licenses.txt"
+        - if errorlevel 1 exit 1
+
+requirements:
+  build:
+    - nodejs >=22.23.3
+    - pnpm
+    - pnpm-licenses
+  run:
+    - nodejs >=22.23.3
+
+tests:
+  - script:
+      - likec4 --version
+      - likec4 --help
+  - package_contents:
+      bin:
+        - likec4
+
+about:
+  homepage: https://likec4.dev
+  summary: Toolchain for your architecture diagrams
+  description: |
+    LikeC4 is a modeling language and toolchain for describing software
+    architecture as code and generating interactive C4 diagrams from it.
+  license: MIT
+  license_file:
+    - LICENSE
+    - third-party-licenses.txt
+  documentation: https://likec4.dev/docs/
+  repository: https://github.com/likec4/likec4
+
+extra:
+  recipe-maintainers:
+    - nathan-b-flya
