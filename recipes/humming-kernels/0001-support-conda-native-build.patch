@@ -1,6 +1,28 @@
+From 4bdf4d0cc315148acec45ac615d2f96b93a1f89d Mon Sep 17 00:00:00 2001
+From: Sherman Siu <s8siu@uwaterloo.ca>
+Date: Mon, 14 Dec 2026 15:15:01 -0500
+Subject: [PATCH] feat(packaging): support conda native build
+
+Conda lays out CUDA and PyTorch differently from the PyPI wheels, so the
+native build could not locate them in a conda environment.
+
+- Discover CUDA headers in the conda prefix, including
+  targets/<architecture>-linux, and reuse filter_cuda_paths for the build.
+- Fall back to the prefix lib directory when the torch libraries are not
+  inside the torch package.
+- Respect CC when building the CUDA stub library.
+
+Signed-off-by: Sherman Siu <s8siu@uwaterloo.ca>
+---
+ humming/build.py      | 18 ++++++------------
+ humming/utils/cuda.py | 22 ++++++++++++++++++++++
+ 2 files changed, 28 insertions(+), 12 deletions(-)
+
+diff --git a/humming/build.py b/humming/build.py
+index 3d03bf9..e04fc54 100644
 --- a/humming/build.py
 +++ b/humming/build.py
-@@ -11,7 +11,7 @@
+@@ -11,7 +11,7 @@ from torch.utils.cpp_extension import include_paths
  
  import humming.utils.jit as jit_utils
  from humming.utils.cubin import build_cubin_patcher
@@ -9,7 +31,7 @@
  from humming.utils.device import build_device_info_extension
  from humming.utils.nvrtc import build_nvrtc_compile_binary
  
-@@ -27,20 +27,14 @@
+@@ -27,20 +27,14 @@ def _architecture() -> str:
  
  
  def _find_cuda_include() -> Path:
@@ -34,7 +56,7 @@
      if not library.is_file():
          raise RuntimeError(f"{name} is required; build with a CUDA-enabled torch wheel")
      return library
-@@ -55,7 +49,7 @@
+@@ -55,7 +49,7 @@ def _build_cuda_stub(output_dir: Path) -> None:
      empty_source = output_dir / "empty.c"
      cuda_stub = output_dir / "libcuda.so"
      empty_source.write_text("void humming_cuda_stub(void) {}\n")
@@ -43,9 +65,11 @@
  
  
  def build_launcher(output: Path, compiler: str, cuda_library_dir: Path) -> None:
+diff --git a/humming/utils/cuda.py b/humming/utils/cuda.py
+index ab72c5b..c5a4798 100644
 --- a/humming/utils/cuda.py
 +++ b/humming/utils/cuda.py
-@@ -262,5 +262,27 @@
+@@ -262,5 +262,27 @@ def find_all_cuda_paths():
              }
          )
  
