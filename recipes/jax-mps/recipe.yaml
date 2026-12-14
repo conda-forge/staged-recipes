@@ -1,0 +1,102 @@
+schema_version: 1
+
+context:
+  name: jax-mps
+  version: "0.11.1"
+  xla_commit: "dcf304bc5dca1932b99f740b911dbd73631a1a69"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/tillahoffmann/jax-mps/archive/refs/tags/v${{ version }}.tar.gz
+    sha256: bb4bfe7d60e340d3c1886198266b87515d58689383bdc17401965a02c3632d7f
+    patches:
+      - patches/0001-use-conda-forge-shared-libs.patch
+      - patches/0002-guard-mlx-patch-10-rethrow.patch
+      - patches/0003-use-exported-mlx-synchronize.patch
+  # https://github.com/conda-forge/jaxlib-feedstock/issues/372
+  - url: https://raw.githubusercontent.com/openxla/xla/${{ xla_commit }}/xla/pjrt/c/pjrt_c_api.h
+    sha256: a38827698466b7ac81b2402ad144d027a8566714d94d649fba74a37be464ece4
+    target_directory: third_party/xla_headers/include/xla/pjrt/c
+  - url: https://raw.githubusercontent.com/openxla/xla/${{ xla_commit }}/xla/pjrt/c/pjrt_c_api_profiler_extension.h
+    sha256: 9ae899234c03c1a117ef88481f8a242bdfa6adf0014c88c1485aee3ffd26c70b
+    target_directory: third_party/xla_headers/include/xla/pjrt/c
+  - url: https://raw.githubusercontent.com/openxla/xla/${{ xla_commit }}/xla/backends/profiler/plugin/profiler_c_api.h
+    sha256: 755289b2997a99221fb1459eafedac68f22a1d495195a23f96e9dd38241cf3bb
+    target_directory: third_party/xla_headers/include/xla/backends/profiler/plugin
+
+build:
+  number: 0
+  skip:
+    - not (osx and arm64)
+    - match(python, "<3.12")
+  script: build.sh
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake >=3.20
+    - ninja
+    - libprotobuf
+  host:
+    - python
+    - pip
+    - scikit-build-core >=0.8
+    - mlx
+    - stablehlo
+    - mlir 23.1.*
+    - llvmdev 23.1.*
+    - libllvm23
+    - libmlir23
+    - libprotobuf
+    - libabseil
+    - zlib
+    - zstd
+  ignore_run_exports:
+    by_name:
+      - libzlib
+      - zstd
+      - libabseil
+  run:
+    - python
+    - jax >=0.11.0,<0.12
+    - jaxlib >=0.11.0,<0.12
+    - ${{ pin_compatible('mlx', upper_bound='x.x') }}
+
+tests:
+  - python:
+      imports:
+        - jax_plugins.mps
+      pip_check: true
+  - script:
+      - |
+        JAX_PLATFORMS=mps python -c "
+        import jax
+        import jax.numpy as jnp
+        devices = jax.devices()
+        print('Devices:', devices)
+        assert any(d.platform == 'mps' for d in devices), devices
+        x = jnp.ones((64, 64), dtype=jnp.float32)
+        y = jax.jit(lambda a: a @ a)(x)
+        y.block_until_ready()
+        assert float(y[0, 0]) == 64.0
+        print('MPS matmul verified:', y.device, float(y[0, 0]))
+        "
+
+about:
+  homepage: https://github.com/tillahoffmann/jax-mps
+  summary: JAX backend for Apple Silicon using MLX and Metal
+  description: |
+    A PJRT plugin that enables JAX to run on Apple Silicon GPUs via MLX and
+    Metal, lowering StableHLO programs to MLX operations without code changes.
+  license: Apache-2.0
+  license_file: LICENSE
+  repository: https://github.com/tillahoffmann/jax-mps
+
+extra:
+  recipe-maintainers:
+    - flferretti
