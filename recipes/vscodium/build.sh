@@ -88,14 +88,17 @@ seed_node_headers() {
   local headers="$2"
   local target="${XDG_CACHE_HOME}/node-gyp/${version}"
 
-  mkdir -p "${target}"
-  cp -r "${headers}/include" "${target}/"
+  mkdir -p "${target}/include"
+  cp -r "${headers}/include/node" "${target}/include/"
   echo 11 > "${target}/installVersion"
 }
 
 seed_node_headers "${ELECTRON_VERSION}" "${SRC_DIR}/headers-electron"
 seed_node_headers "${BUILD_NODE_VERSION}" "${SRC_DIR}/headers-node-22"
-seed_node_headers "${REMOTE_NODE_VERSION}" "${SRC_DIR}/headers-node-24"
+
+## The remote server module headers come from the nodejs package
+[ -d "${BUILD_PREFIX}/include/node" ] || { echo "Missing nodejs headers in ${BUILD_PREFIX}/include/node" >&2; exit 1; }
+seed_node_headers "${REMOTE_NODE_VERSION}" "${BUILD_PREFIX}"
 
 electron_cache="${XDG_CACHE_HOME}/electron/$( printf '%s' "https://github.com/electron/electron/releases/download/v${ELECTRON_VERSION}" | sha256sum | cut -d' ' -f1 )"
 mkdir -p "${electron_cache}"
