@@ -6,7 +6,7 @@ schema_version: 1
 
 context:
   name: omphys
-  version: "0.1.0"
+  version: "1.0.1"
   # requires-python >=3.12 (pyproject.toml), above conda-forge's global python_min.
   python_min: "3.12"
 
@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys-${{ version }}.tar.gz
-  sha256: 22658e9a3a498a2d4ea574e41afa1a21298697751339fc44f48edf61395f667e
+  sha256: 79c6ede9f9f42a4dbf537542a0cbcff28372924e916657c8e15ab18cc6ebdc67
 
 build:
   noarch: python
@@ -49,6 +49,17 @@ requirements:
     - numpy >=2.1
     - python-gmsh
     - threadpoolctl
+    # Periodic constraints (ADR 0052): dolfinx_mpc by the dolfinx minor release. conda-forge
+    # has no win-64 build of it, so the noarch package comes in two variants, chosen by
+    # the virtual packages __unix and __win (conda-forge, "noarch packages with
+    # OS-specific dependencies"; noarch_platforms in conda-forge.yml). On Windows,
+    # `omphys run` stops at a model with `constraints:` and says to use WSL.
+    - if: unix
+      then:
+        - __unix
+        - dolfinx_mpc >=0.11,<0.12
+      else:
+        - __win
 
 tests:
   - python:
@@ -64,6 +75,8 @@ tests:
       - omphys --version
       - omphys modules
       - python -c "import dolfinx, gmsh, petsc4py, slepc4py, ufl"
+      - if: unix
+        then: python -c "import dolfinx_mpc"
 
 about:
   homepage: https://github.com/janioanselmo/Omphys
