@@ -1,0 +1,82 @@
+# Build only the shared library, fix version metadata, and install Windows DLLs.
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2,7 +2,7 @@
+ # Copyright (c) 2021, Daan Leijen
+ # -----------------------------------------------------------------------------
+ cmake_minimum_required(VERSION 3.10)
+-project(libisocline C CXX ASM)
++project(libisocline C)
+ 
+ set(CMAKE_C_STANDARD   99)
+ set(CMAKE_CXX_STANDARD 11)
+@@ -140,16 +140,20 @@
+ 
+ 
+ # -----------------------------------------------------------------------------
+-# Static library (libisocline.a) and samples (example)
++# Shared library and samples
+ # -----------------------------------------------------------------------------
+ 
+-add_library(isocline STATIC ${ic_sources})
+-set_property(TARGET isocline PROPERTY POSITION_INDEPENDENT_CODE ON)
++add_library(isocline SHARED ${ic_sources})
++set_target_properties(isocline PROPERTIES
++    VERSION 1.1.0
++    SOVERSION 1
++    WINDOWS_EXPORT_ALL_SYMBOLS ON
++)
+ target_compile_options(isocline PRIVATE ${ic_cflags})
+ target_compile_definitions(isocline PRIVATE ${ic_cdefs})
+ target_include_directories(isocline PUBLIC
+     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+-    $<INSTALL_INTERFACE:${ic_install_dir}/include>
++    $<INSTALL_INTERFACE:include>
+ )
+ 
+ if (IC_BUILD_TESTS)
+@@ -165,32 +169,15 @@
+ endif()
+ 
+ # -----------------------------------------------------------------------------
+-# Shared library (libisocline.so)
+-# -----------------------------------------------------------------------------
+-
+-add_library(isocline_shared SHARED ${ic_sources})
+-set_target_properties(isocline_shared PROPERTIES
+-    OUTPUT_NAME isocline
+-    VERSION 1.0.9
+-    SOVERSION 1
+-)
+-target_compile_options(isocline_shared PRIVATE ${ic_cflags})
+-target_compile_definitions(isocline_shared PRIVATE ${ic_cdefs})
+-target_include_directories(isocline_shared PUBLIC
+-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+-    $<INSTALL_INTERFACE:include>
+-)
+-
+-
+-# -----------------------------------------------------------------------------
+ # Install rules
+ # -----------------------------------------------------------------------------
+ 
+ include(GNUInstallDirs)
+ 
+-install(TARGETS isocline isocline_shared
++install(TARGETS isocline
+     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
++    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+ )
+ 
+ install(FILES include/isocline.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+--- a/isocline.pc.in
++++ b/isocline.pc.in
+@@ -5,6 +5,6 @@
+ 
+ Name: isocline
+ Description: Portable alternative to GNU Readline
+-Version: 1.0.9
++Version: 1.1.0
+ Libs: -L${libdir} -lisocline
+ Cflags: -I${includedir}
