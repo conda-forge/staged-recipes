@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euxo pipefail
 
+# USE_HIPCXX=OFF until https://github.com/conda-forge/hip-feedstock/pull/33 lands
 cmake -S . -B build -G Ninja \
     ${CMAKE_ARGS} \
     -DUSE_HIPCXX=OFF \
