@@ -1,0 +1,79 @@
+schema_version: 1
+
+context:
+  name: spatialnnmf
+  version: "1.0"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
+  sha256: a8f57d00146edb0e05ba73f1fdaf2f23acf015d9fea09f31591166e977976172
+
+build:
+  number: 0
+  skip:
+    - match(python, "<3.12")
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake >=3.18
+    - ninja
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - nanobind
+  host:
+    - python
+    - pip
+    - scikit-build-core >=0.10
+    - nanobind >=2.4
+    - eigen 3.4.*  # CMakeLists asks for Eigen3 3.4; Eigen 5's CMake config may not accept that request
+    # Apple clang ships without OpenMP; without this the core runs single-threaded on macOS
+    - if: osx
+      then: llvm-openmp
+  run:
+    - python
+    - anndata >=0.13
+    - matplotlib-base >=3.8
+    - numpy >=1.26
+    - pandas >=2.1
+    - scipy >=1.12
+    - session-info2
+
+tests:
+  - python:
+      imports:
+        - spatialnnmf
+        - spatialnnmf.tl
+        - spatialnnmf.pp
+        - spatialnnmf.pl
+      pip_check: true
+  - script:
+      # small end-to-end fit: spatial NNMF on a 20 x 20 grid
+      - python -c "import numpy as np, anndata as ad, spatialnnmf as s; rng = np.random.default_rng(0); xy = np.stack(np.meshgrid(np.arange(20), np.arange(20)), -1).reshape(-1, 2).astype(float); a = ad.AnnData(rng.poisson(3, (400, 30)).astype(np.float32) + 1, obsm={'spatial': xy}); s.tl.nnmf(a, 3, max_iter=50); assert a.obsm['X_nnmf'].shape == (400, 3); print('threads', s._core.n_threads())"
+    requirements:
+      run:
+        - python
+
+about:
+  homepage: https://github.com/SamueleSoraggi/NNMF
+  repository: https://github.com/SamueleSoraggi/NNMF
+  documentation: https://spatialnnmf.readthedocs.io/
+  summary: Neighbourhood non-negative matrix factorization (NNMF) for spatial transcriptomics, for scverse/AnnData
+  description: |
+    spatialNNMF finds soft spatial domains and their gene programs in spatial transcriptomics
+    data stored as AnnData. It is Poisson/KL NMF with Gaussian smoothing over spatial neighbours
+    in every multiplicative update, with a sparse, multithreaded C++ (Eigen) core.
+  license: MIT
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - SamueleSoraggi
