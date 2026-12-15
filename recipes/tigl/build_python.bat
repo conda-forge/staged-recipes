@@ -1,36 +1,27 @@
-mkdir build
-cd build
+REM Builds only the python bindings (SWIG "internal" bindings + ctypes wrapper tigl3wrapper.py)
+REM against the libtigl that is installed in %LIBRARY_PREFIX% (built once by build_core.bat), see
+REM patches/build-bindings-against-installed-tigl.patch (TIGL_USE_INSTALLED_LIBRARY).
 
-REM We need own flags as conda turns on program size optimization
-REM which ends up in huge static library sizes
-set CFLAGS=
-set CXXFLAGS=
+mkdir build_python
+cd build_python
 
-REM Configure step
-REM TIGL_CREATOR_BUNDLE_DEPENDENCIES=OFF (patches/disable-creator-dependency-bundling.patch) and
-REM CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP=ON keep upstream's standalone-installer logic from copying
-REM Qt/tixi/MSVC runtime DLLs and Qt plugins into the package; conda provides those as dependencies.
 cmake %CMAKE_ARGS% -G "Ninja" -DCMAKE_INSTALL_PREFIX="%LIBRARY_PREFIX%" ^
  -DCMAKE_BUILD_TYPE=Release ^
- -DTIGL_USE_INTERNAL_BOOST=OFF ^
- -DTIGL_CREATOR_BUNDLE_DEPENDENCIES=OFF ^
- -DCMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP=ON ^
  -DCMAKE_PREFIX_PATH="%LIBRARY_PREFIX%" ^
  -DCMAKE_SYSTEM_PREFIX_PATH="%LIBRARY_PREFIX%" ^
- -DTIGL_CREATOR=ON ^
+ -DTIGL_USE_INSTALLED_LIBRARY=ON ^
+ -DTIGL_USE_INTERNAL_BOOST=OFF ^
+ -DTIGL_BINDINGS_PYTHON=ON ^
  -DTIGL_BINDINGS_PYTHON_INTERNAL=ON ^
  -DPythonOCC_SOURCE_DIR="%SRC_DIR%\thirdparty\pythonocc-core" ^
- -DTIGL_CONCAT_GENERATED_FILES=OFF ^
  -DPython3_FIND_STRATEGY=LOCATION ^
  -DPython3_FIND_REGISTRY=NEVER ^
  ..
 if errorlevel 1 exit 1
 
-REM Build step 
 cmake --build .
 if errorlevel 1 exit 1
 
-REM Install step
 cmake --build . --target install --config Release
 if errorlevel 1 exit 1
 
@@ -40,6 +31,7 @@ REM so files land under Lib\site-packages relative to CMAKE_INSTALL_PREFIX -- bu
 REM %LIBRARY_PREFIX% here (see the cmake call above), not %PREFIX%\Lib\site-packages (%SP_DIR%), so
 REM a move across that split is still required.
 move "%LIBRARY_PREFIX%\Lib\site-packages\tigl3" "%SP_DIR%"
+if errorlevel 1 exit 1
 
 REM The egg-info file is necessary because some packages,
 REM might require tigl3 in their setup.py.

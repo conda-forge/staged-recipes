@@ -1,10 +1,12 @@
 set -euxo pipefail
 
+# Builds only the python bindings (SWIG "internal" bindings + ctypes wrapper tigl3wrapper.py)
+# against the libtigl that is installed in $PREFIX (built once by build_core.sh), see
+# patches/build-bindings-against-installed-tigl.patch (TIGL_USE_INSTALLED_LIBRARY).
 
-mkdir -p build
-cd build
+mkdir -p build_python
+cd build_python
 
-# Configure step
 # Note: PythonOCC_SOURCE_DIR is explicitly pointed at the pythonocc-core SWIG sources vendored
 # into thirdparty/pythonocc-core via the second `source:` entry in recipe.yaml (an intermediate
 # solution until the pythonocc-core-feedstock ships these files directly). It must be set here
@@ -14,21 +16,16 @@ cd build
 cmake ${CMAKE_ARGS} -G "Ninja" -DCMAKE_INSTALL_PREFIX=$PREFIX \
  -DCMAKE_BUILD_TYPE=Release \
  -DCMAKE_PREFIX_PATH=$PREFIX \
+ -DTIGL_USE_INSTALLED_LIBRARY=ON \
  -DTIGL_USE_INTERNAL_BOOST=OFF \
- -DTIGL_CREATOR=ON \
- -DTIGL_CONCAT_GENERATED_FILES=OFF \
+ -DTIGL_BINDINGS_PYTHON=ON \
  -DTIGL_BINDINGS_PYTHON_INTERNAL=ON \
  -DPython3_FIND_STRATEGY=LOCATION \
  -DPython3_FIND_FRAMEWORK=NEVER \
  -DPythonOCC_SOURCE_DIR=$SRC_DIR/thirdparty/pythonocc-core \
- -DBUNDLE_APPLE=OFF \
  ..
 
-
-# Build step
 ninja
-
-# Install step
 ninja install
 
 # The egg-info file is necessary because some packages
