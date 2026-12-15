@@ -1,0 +1,57 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -41,6 +41,8 @@
+ endif()
+ 
+ option(TIGL_BINDINGS_INSTALL_CPP "Install TiGL's CPP bindings" OFF)
++option(TIGL_INSTALL_STATIC_LIBRARY "Install the static tigl3 library together with the CPP bindings" ON)
++option(TIGL_USE_INSTALLED_LIBRARY "Do not build the tigl3 library and TiGLCreator, only build the bindings against an installed tigl3 (installed with TIGL_BINDINGS_INSTALL_CPP=ON)" OFF)
+ 
+ OPTION(TIGL_NIGHTLY "Creates a nightly build of tigl (includes git sha into tigl version)" OFF)
+ mark_as_advanced(TIGL_NIGHTLY)
+@@ -120,10 +122,18 @@
+ add_custom_target(checkstyle)
+ add_custom_target(checkstylexml)
+ 
+-add_subdirectory(src)
+-add_subdirectory(TIGLCreator)
+-add_subdirectory(bindings)
+-add_subdirectory(examples)
++if (TIGL_USE_INSTALLED_LIBRARY)
++    if (NOT TARGET Boost::boost)
++        find_package(Boost REQUIRED COMPONENTS filesystem system thread atomic chrono date_time)
++    endif()
++    find_package(tigl3_cpp CONFIG REQUIRED)
++    add_subdirectory(bindings)
++else()
++    add_subdirectory(src)
++    add_subdirectory(TIGLCreator)
++    add_subdirectory(bindings)
++    add_subdirectory(examples)
++endif()
+ 
+ 
+ #create gtests, override gtest standard setting
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -245,12 +245,14 @@
+         @ONLY
+     )
+     
+-    install (TARGETS tigl3_static
+-             EXPORT tigl3_cpp-targets
+-             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+-             LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+-             ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+-    )
++    if (TIGL_INSTALL_STATIC_LIBRARY)
++        install (TARGETS tigl3_static
++                 EXPORT tigl3_cpp-targets
++                 RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
++                 LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
++                 ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
++        )
++    endif()
+ 
+     install(TARGETS tigl3_cpp EXPORT tigl3_cpp-targets COMPONENT cpp_bindings)
+     install (EXPORT tigl3_cpp-targets DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/tigl3_cpp)
