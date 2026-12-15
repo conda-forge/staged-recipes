@@ -1,0 +1,2909 @@
+CppInterOp GitHub Actions manifests and workflows for ClojureNative's pinned snapshot
+
+Base: https://github.com/compiler-research/CppInterOp/archive/refs/tags/v2.0.0.tar.gz
+Base SHA-256: 59c1118a02edd1b1a69b5ea2f223b849bc5f1cb51abec40930d33f432f7f1260
+Target: https://github.com/clojurenative/CppInterOp/archive/f7e840b4f99693741448f16f889855e29adecde6.tar.gz
+Target SHA-256: f536ae6612c0c245d2e2487b7e7451d708dfdc201fed1e658c506aad18615dc5
+
+These manifests and workflows are used by CppInterOp's GitHub CI.
+Apply this patch alongside cppinterop-v2.0.0-to-f7e840b4.patch from the unpacked base source directory.
+
+diff --git a/.github/actions/Build_LLVM/action.yml b/.github/actions/Build_LLVM/action.yml
+new file mode 100644
+index 0000000000000000000000000000000000000000..76ab8e5b5b6b7a02126aa6248059885432f3a7ac
+--- /dev/null
++++ b/.github/actions/Build_LLVM/action.yml
+@@ -0,0 +1,164 @@
++name: 'Builds LLVM'
++description: 'This action builds LLVM for native platforms'
++inputs:
++  cache-hit:
++    required: true
++
++runs:
++  using: composite
++  steps:
++    - name: Build LLVM/Cling if the cache is invalid
++      if: ${{ inputs.cache-hit != 'true'  && runner.os != 'Windows' }}
++      shell: bash
++      run: |
++        cling_on=$(echo "${{ matrix.cling }}" | tr '[:lower:]' '[:upper:]')
++        if [[ "${cling_on}" == "ON" ]]; then
++          git clone --depth=1 --branch v${{ matrix.cling-version }} https://github.com/root-project/cling.git
++          git clone --depth=1 -b ${{ matrix.root-llvm-tag }} https://github.com/root-project/llvm-project.git
++        else # repl
++          git clone --depth=1 -b release/${{ matrix.clang-runtime }}.x https://github.com/llvm/llvm-project.git
++        fi
++        cd llvm-project
++        # Build
++        mkdir build
++        if [[ "${cling_on}" == "ON" ]]; then
++          cd build
++          cmake -DLLVM_ENABLE_PROJECTS="${{ matrix.llvm_enable_projects }}" \
++                -DLLVM_EXTERNAL_PROJECTS=cling                     \
++                -DLLVM_EXTERNAL_CLING_SOURCE_DIR=../../cling       \
++                -DLLVM_TARGETS_TO_BUILD="${{ matrix.llvm_targets_to_build }}" \
++                -DCMAKE_BUILD_TYPE=Release                         \
++                -DLLVM_ENABLE_ASSERTIONS=ON                        \
++                -DCLANG_ENABLE_STATIC_ANALYZER=OFF                 \
++                -DCLANG_ENABLE_ARCMT=OFF                           \
++                -DCLANG_ENABLE_FORMAT=OFF                          \
++                -DCLANG_ENABLE_BOOTSTRAP=OFF                       \
++                -G Ninja                                           \
++                ../llvm
++          ninja clang -j ${{ env.ncpus }}
++          ninja LLVMOrcDebugging -j ${{ env.ncpus }}
++          ninja clingInterpreter -j ${{ env.ncpus }}
++        else
++          if [[ "${{ matrix.oop-jit }}" == "On" ]]; then
++            git apply -v ../patches/llvm/clang20-1-out-of-process.patch
++            echo "Apply clang20-1-out-of-process.patch:"
++          fi
++          cd build
++          cmake -DLLVM_ENABLE_PROJECTS="${{ matrix.llvm_enable_projects}}" \
++                -DLLVM_TARGETS_TO_BUILD="${{ matrix.llvm_targets_to_build }}"  \
++                -DCMAKE_BUILD_TYPE=Release                          \
++                -DLLVM_ENABLE_ASSERTIONS=ON                         \
++                -DCLANG_ENABLE_STATIC_ANALYZER=OFF                  \
++                -DCLANG_ENABLE_ARCMT=OFF                            \
++                -DCLANG_ENABLE_FORMAT=OFF                           \
++                -DCLANG_ENABLE_BOOTSTRAP=OFF                        \
++                -G Ninja                                            \
++                -DLLVM_INCLUDE_BENCHMARKS=OFF                   \
++                -DLLVM_INCLUDE_EXAMPLES=OFF                     \
++                -DLLVM_INCLUDE_TESTS=OFF                        \
++                ../llvm
++          ninja clang clangInterpreter clangStaticAnalyzerCore
++          if [[ "${{ matrix.oop-jit }}" == "On" ]]; then
++            if [[ "${{ matrix.os }}" == macos* ]]; then
++              SUFFIX="_osx"
++            elif [[ "${{ matrix.os }}" == ubuntu* ]]; then
++              SUFFIX="-x86_64"
++            fi
++            ninja llvm-jitlink-executor orc_rt${SUFFIX} -j ${{ env.ncpus }}       
++          fi
++          cd ./tools/
++          rm -rf $(find . -maxdepth 1 ! -name "clang" ! -name ".")
++          cd ..
++          rm compile_commands.json build.ninja
++        fi
++        cd ../
++        rm -rf $(find . -maxdepth 1 ! -name "build" ! -name "llvm" ! -name "clang" ! -name ".")
++        if [[ "${cling_on}" == "ON" ]]; then
++          cd ./llvm/
++          rm -rf $(find . -maxdepth 1 ! -name "include" ! -name "lib" ! -name "cmake" ! -name "utils" ! -name ".")
++          cd ../clang/
++          rm -rf $(find . -maxdepth 1 ! -name "include" ! -name "lib" ! -name "cmake" ! -name "utils" ! -name ".")
++          cd ../../cling/
++          rm -rf $(find . -maxdepth 1 ! -name "include" ! -name "lib" ! -name "cmake" ! -name ".")
++        else # repl
++          cd ./llvm/
++          rm -rf $(find . -maxdepth 1 ! -name "include" ! -name "lib" ! -name "cmake" ! -name ".")
++          cd ../clang/
++          rm -rf $(find . -maxdepth 1 ! -name "include" ! -name "lib" ! -name "cmake" ! -name ".")
++          cd ../..
++        fi
++
++
++    - name: Build LLVM/Cling on Windows systems if the cache is invalid
++      if: ${{ inputs.cache-hit != 'true'  && runner.os == 'Windows' }}
++      shell: powershell
++      run: |
++
++        if ( "${{ matrix.cling }}" -imatch "On" )
++        {
++          git clone --depth=1 --branch v${{ matrix.cling-version }} https://github.com/root-project/cling.git
++          git clone --depth=1 -b ${{ matrix.root-llvm-tag }} https://github.com/root-project/llvm-project.git
++          $env:PWD_DIR= $PWD.Path
++          $env:CLING_DIR="$env:PWD_DIR\cling"
++          echo "CLING_DIR=$env:CLING_DIR"
++        }
++        else
++        {
++          git clone --depth=1 -b release/${{ matrix.clang-runtime }}.x https://github.com/llvm/llvm-project.git
++        }
++
++        cd llvm-project
++        # Build
++        mkdir build
++        if ( "${{ matrix.cling }}" -imatch "On" )
++        {
++          cd build
++          cmake -DLLVM_ENABLE_PROJECTS="${{ matrix.llvm_enable_projects}}" `
++                -DLLVM_EXTERNAL_PROJECTS=cling                `
++                -DLLVM_EXTERNAL_CLING_SOURCE_DIR="$env:CLING_DIR"   `
++                -DLLVM_TARGETS_TO_BUILD="${{ matrix.llvm_targets_to_build }}" `
++                -DCMAKE_BUILD_TYPE=Release                         `
++                -DLLVM_ENABLE_ASSERTIONS=ON                        `
++                -DCLANG_ENABLE_STATIC_ANALYZER=OFF                 `
++                -DCLANG_ENABLE_ARCMT=OFF                           `
++                -DCLANG_ENABLE_FORMAT=OFF                          `
++                -DCLANG_ENABLE_BOOTSTRAP=OFF                       `
++                ..\llvm
++          cmake --build . --config Release --target clang --parallel ${{ env.ncpus }}
++          cmake --build . --config Release --target LLVMOrcDebugging --parallel ${{ env.ncpus }}
++          cmake --build . --config Release --target clingInterpreter --parallel ${{ env.ncpus }}
++        }
++        else
++        {
++          cd build
++          echo "Apply clang${{ matrix.clang-runtime }}-*.patch patches:"
++          cmake -DLLVM_ENABLE_PROJECTS="${{ matrix.llvm_enable_projects}}"                   `
++                -DLLVM_TARGETS_TO_BUILD="${{ matrix.llvm_targets_to_build }}"          `
++                -DCMAKE_BUILD_TYPE=Release                          `
++                -DLLVM_ENABLE_ASSERTIONS=ON                         `
++                -DCLANG_ENABLE_STATIC_ANALYZER=OFF                  `
++                -DCLANG_ENABLE_ARCMT=OFF                            `
++                -DCLANG_ENABLE_FORMAT=OFF                           `
++                -DCLANG_ENABLE_BOOTSTRAP=OFF                        `
++                ..\llvm
++          cmake --build . --config Release --target clang clangInterpreter clangStaticAnalyzerCore --parallel ${{ env.ncpus }}
++        }
++        cd ..\
++        rm -r -force $(find.exe . -maxdepth 1 ! -name "build" ! -name "llvm" ! -name "clang" ! -name ".")
++        if ( "${{ matrix.cling }}" -imatch "On" )
++        {
++          cd .\llvm\
++          rm -r -force $(find.exe . -maxdepth 1 ! -name "include" ! -name "lib" ! -name "cmake" ! -name "utils" ! -name ".")
++          cd ..\clang\
++          rm -r -force $(find.exe . -maxdepth 1 ! -name "include" ! -name "lib" ! -name "cmake" ! -name "utils" ! -name ".")
++          cd ..\..\cling\
++          rm -r -force $(find.exe . -maxdepth 1 ! -name "include" ! -name "lib" ! -name "cmake" ! -name ".")
++        }
++        else
++        {
++          cd .\llvm\
++          rm -r -force $(find.exe . -maxdepth 1 ! -name "include" ! -name "lib" ! -name "cmake" ! -name ".")
++          cd ..\clang\
++          rm -r -force $(find.exe . -maxdepth 1 ! -name "include" ! -name "lib" ! -name "cmake"  ! -name ".")
++          cd ..\..
++        }
+diff --git a/.github/actions/Build_and_Test_CppInterOp/action.yml b/.github/actions/Build_and_Test_CppInterOp/action.yml
+index e603f791cd160aede84fd44db81eb2bea9437364..a075bca29f7354e25fc2b8741e6245b3f1d3f67d 100644
+--- a/.github/actions/Build_and_Test_CppInterOp/action.yml
++++ b/.github/actions/Build_and_Test_CppInterOp/action.yml
+@@ -1,222 +1,67 @@
+ name: 'Builds and test CppInterOp'
+ description: 'This action builds and tests CppInterOp for native platforms'
+ 
+-# `${{ matrix.* }}` doesn't reach composite-action expressions under
+-# nektos/act; github-hosted runners propagate it. Forward via inputs
+-# (same pattern as Setup_Compiler post #957).
+-inputs:
+-  cling:
+-    required: false
+-    default: ''
+-    description: 'matrix.cling. Gates the find_package(Cling) cmake branch.'
+-  clang_runtime:
+-    required: true
+-    description: 'matrix.clang-runtime. /usr/lib/llvm-N paths + source-side fixture gates.'
+-  documentation:
+-    required: false
+-    default: ''
+-    description: 'matrix.documentation. Selects docs vs check-cppinterop targets.'
+-  sanitizer:
+-    required: false
+-    default: ''
+-    description: 'matrix.sanitizer. Forwarded to LLVM_USE_SANITIZER.'
+-  valgrind:
+-    required: false
+-    default: ''
+-    description: 'matrix.Valgrind. Gates the in-process valgrind run.'
+-  wasm:
+-    required: false
+-    default: 'false'
+-    description: 'matrix.wasm. Gates emscripten cross-build vs native steps.'
+-
+ runs:
+   using: composite
+   steps:
+     - name: Build and Test/Install CppInterOp (native shared library build)
+-      if: ${{ runner.os != 'Windows' && inputs.wasm != 'true' }}
++      if: ${{ runner.os != 'Windows' && !endsWith(matrix.name, '-emscripten') }}
+       shell: bash
+       run: |
+-        if [[ "${{ runner.environment }}" == "self-hosted" ]]; then
+-          LLVM_PREFIX="/usr/lib/llvm-${{ inputs.clang_runtime }}"
+-        else
+-          # setup-llvm exports $LLVM_DIR (cmake-config dir, three levels
+-          # deep); every matrix row goes through setup-llvm so a missing
+-          # $LLVM_DIR is a CI setup bug, not a fall-back case.
+-          LLVM_PREFIX="$(dirname "$(dirname "$(dirname "$LLVM_DIR")")")"
+-        fi
+-        LLVM_BUILD_DIR="$LLVM_PREFIX"
+-        cling_on=$(echo "${{ inputs.cling }}" | tr '[:lower:]' '[:upper:]')
++        LLVM_DIR="$(pwd)/llvm-project"
++        LLVM_BUILD_DIR="$(pwd)/llvm-project/build"
++        cling_on=$(echo "${{ matrix.cling }}" | tr '[:lower:]' '[:upper:]')
+         if [[ "${cling_on}" == "ON" ]]; then
+-          # Cling rides setup-llvm's `flavor: cling`: llvm-root recipe +
+-          # cling built on top, both shipped under $LLVM_PREFIX/.
+-          CLING_DIR="$LLVM_PREFIX"
+-          CLING_CMAKE_DIR="$LLVM_PREFIX/lib/cmake/cling"
++          CLING_DIR="$(pwd)/cling"
++          CLING_BUILD_DIR="$(pwd)/cling/build"
++          CPLUS_INCLUDE_PATH="${CLING_DIR}/tools/cling/include:${CLING_BUILD_DIR}/include:${LLVM_DIR}/llvm/include:${LLVM_DIR}/clang/include:${LLVM_BUILD_DIR}/include:${LLVM_BUILD_DIR}/tools/clang/include:$PWD/include"
++        else
++          CPLUS_INCLUDE_PATH="${LLVM_DIR}/llvm/include:${LLVM_DIR}/clang/include:${LLVM_BUILD_DIR}/include:${LLVM_BUILD_DIR}/tools/clang/include:$PWD/include"
+         fi
+ 
+-        # `rm -rf build` guards against a stale build/ from a prior run --
+-        # github-hosted runners start with an empty workspace, but
+-        # local reproductions via nektos/act reuse the host workspace
+-        # (or a persisted container's overlay) where build/ may
+-        # already exist; `mkdir build` would otherwise fail with
+-        # "File exists" under set -e.
+-        rm -rf build && mkdir build && cd build
++        export CB_PYTHON_DIR="$PWD/cppyy-backend/python"
++        export CPPINTEROP_DIR="$CB_PYTHON_DIR/cppyy_backend"
++
++        # Build CppInterOp next to cling and llvm-project.
++        mkdir build && cd build
+         export CPPINTEROP_BUILD_DIR=$PWD
+-        cling_on=$(echo "${{ inputs.cling }}" | tr '[:lower:]' '[:upper:]')
+-        # Propagate matrix.sanitizer to CppInterOp's cmake. CppInterOp's
+-        # CMakeLists tried to recover this from the LLVM build's
+-        # CMakeCache.txt via load_cache(); install trees don't ship
+-        # CMakeCache.txt (it's build state, not install state), so on
+-        # the recipe-cached path CppInterOp would compile without
+-        # -fsanitize=address while libLLVMSupport.a is asan-instrumented,
+-        # leaving __asan_* symbols unresolved at link.
+-        # -GNinja: outer cmake uses Ninja, ExternalProject inherits
+-        # the generator (so googletest's inner build is also Ninja).
+-        # Sidesteps the make->cmake->make recursive jobserver fd
+-        # inheritance that breaks under nektos/act's bash invocation
+-        # ("gmake[5]: *** write jobserver: Bad file descriptor").
+-        # ninja-build is in Install_Dependencies' apt list (github-
+-        # hosted + act); the self-hosted apt step in main.yml /
+-        # root.yml installs it explicitly. The adjacent fix to
+-        # cmake/modules/GoogleTest.cmake (correcting BUILD_BYPRODUCTS
+-        # to point at the real binary_dir) is what makes Ninja's
+-        # strict missing-rule semantics work for the
+-        # ExternalProject_Add output.
++        cling_on=$(echo "${{ matrix.cling }}" | tr '[:lower:]' '[:upper:]')
+         if [[ "${cling_on}" == "ON" ]]; then
+-          cmake -GNinja                                     \
+-                -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}        \
++          cmake -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}        \
+                 -DCPPINTEROP_USE_CLING=ON                                  \
+                 -DCPPINTEROP_USE_REPL=OFF                                  \
+-                -DCPPINTEROP_INCLUDE_DOCS=${{ inputs.documentation }} \
+-                -DCling_DIR=$CLING_CMAKE_DIR                    \
++                -DCPPINTEROP_INCLUDE_DOCS=${{ matrix.documentation }} \
++                -DCling_DIR=$LLVM_BUILD_DIR/tools/cling         \
+                 -DLLVM_DIR=$LLVM_BUILD_DIR/lib/cmake/llvm       \
+                 -DClang_DIR=$LLVM_BUILD_DIR/lib/cmake/clang     \
+-                -DLLVM_USE_SANITIZER="${{ inputs.sanitizer }}"  \
+                 -DBUILD_SHARED_LIBS=ON                          \
+                 -DCODE_COVERAGE=${{ env.CODE_COVERAGE }}        \
+                 -DCMAKE_INSTALL_PREFIX=$CPPINTEROP_DIR          \
+                 -DLLVM_ENABLE_WERROR=On                         \
+                 ../
+         else
+-          cmake -GNinja                                  \
+-                -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}     \
+-                -DCPPINTEROP_INCLUDE_DOCS=${{ inputs.documentation }} \
++          cmake -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}     \
++                -DCPPINTEROP_INCLUDE_DOCS=${{ matrix.documentation }} \
+                 -DLLVM_DIR=$LLVM_BUILD_DIR/lib/cmake/llvm    \
+                 -DClang_DIR=$LLVM_BUILD_DIR/lib/cmake/clang  \
+-                -DLLVM_USE_SANITIZER="${{ inputs.sanitizer }}" \
+                 -DBUILD_SHARED_LIBS=ON                       \
+                 -DCODE_COVERAGE=${{ env.CODE_COVERAGE }}     \
+                 -DCMAKE_INSTALL_PREFIX=$CPPINTEROP_DIR       \
+                 -DLLVM_ENABLE_WERROR=On                      \
++                -DLLVM_BUILT_WITH_OOP_JIT=${{ matrix.oop-jit }} \
+                 ../
+         fi
+-        docs_on=$(echo "${{ inputs.documentation }}" | tr '[:lower:]' '[:upper:]')
++        docs_on=$(echo "${{ matrix.documentation }}" | tr '[:lower:]' '[:upper:]')
+         if [[ "${docs_on}" == "ON" ]]; then
+           cmake --build . --target doxygen-cppinterop --parallel ${{ env.ncpus }}
+           cmake --build . --target sphinx-cppinterop --parallel ${{ env.ncpus }}
+         else
+-          if [[ "${{ runner.os }}" == "macOS" && -n "${CODE_COVERAGE:-}" ]]; then
+-            # Run without SDKROOT so CreateInterpreter's fallback detection executes
+-            unset SDKROOT
+-          fi
+-          if [[ "${cling_on}" == "ON" && "${{ inputs.sanitizer }}" == "Address" ]]; then
+-            # The cached LLVM is uninstrumented while cling/CppInterOp are:
+-            # inlined allocator poisoning (llvm/Support/Allocator.h) goes
+-            # unbalanced across the boundary and trips false use-after-poison.
+-            # Real use-after-free detection is unaffected.
+-            export ASAN_OPTIONS=allow_user_poisoning=0
+-            # cling teardown leaks, see etc/lsan-cling.supp.
+-            export LSAN_OPTIONS=suppressions=${GITHUB_WORKSPACE}/etc/lsan-cling.supp
+-          fi
+           cmake --build . --target check-cppinterop --parallel ${{ env.ncpus }}
+-          # Verify the source-side `LLVM_VERSION_MAJOR > 21 &&
+-          # !defined(_WIN32)` gate in unittests/CppInterOp/Utils.h:
+-          # `InProcessJIT` always registers; `OutOfProcessJIT` must
+-          # not register on clang-runtime <= 21. Missing OOP fixture
+-          # on clang-runtime >= 22 is currently allowed (transitional;
+-          # tighten to required once every cache row is rebuilt with
+-          # compiler-rt).
+-          TESTS_BIN=unittests/CppInterOp/bin/${{ env.BUILD_TYPE }}/CppInterOpTests
+-          if [[ -x "${TESTS_BIN}" ]]; then
+-            FIXTURES=$("${TESTS_BIN}" --gtest_list_tests 2>/dev/null | \
+-              grep '^CppInterOpTest/' || true)
+-            if ! echo "${FIXTURES}" | grep -q '^CppInterOpTest/InProcessJIT'; then
+-              echo "FAIL: InProcessJIT fixture missing -- typed-test setup broken"
+-              exit 1
+-            fi
+-            if [[ "${{ inputs.clang_runtime }}" -lt 22 ]]; then
+-              if echo "${FIXTURES}" | grep -q '^CppInterOpTest/OutOfProcessJIT'; then
+-                echo "FAIL: OutOfProcessJIT fixture registered on clang-runtime=${{ inputs.clang_runtime }}; LLVM_VERSION_MAJOR>21 source gate broken"
+-                exit 1
+-              fi
+-            fi
+-          fi
+-          # Install-layout smoke test: install into a scratch prefix
+-          # and assert the bundled runtime parts ship to
+-          # `<libdir>/cppinterop-rt/` with the right modes. Catches
+-          # install(FILES/PROGRAMS) destination/exec-bit regressions
+-          # the in-tree path doesn't see.
+-          INSTALL_DIR="${RUNNER_TEMP:-/tmp}/cppinterop-install-check"
+-          rm -rf "${INSTALL_DIR}"
+-          cmake --install . --prefix "${INSTALL_DIR}" >/dev/null
+-          ls "${INSTALL_DIR}"/lib/libclangCppInterOp.* >/dev/null 2>&1 || \
+-            { echo "FAIL: libclangCppInterOp not installed"; exit 1; }
+-          if [[ -d "${INSTALL_DIR}/lib/cppinterop-rt" ]]; then
+-            test -f "${INSTALL_DIR}/lib/cppinterop-rt/liborc_rt.a" || \
+-              { echo "FAIL: liborc_rt.a missing from install"; exit 1; }
+-            test -x "${INSTALL_DIR}/lib/cppinterop-rt/llvm-jitlink-executor" || \
+-              { echo "FAIL: llvm-jitlink-executor missing or not executable"; exit 1; }
+-            echo "OK: bundled OOP runtime installed under lib/cppinterop-rt/"
+-
+-            # Probe-chain validation: relocate the install and override
+-            # CPPINTEROP_RUNTIME_DIR. Both must keep the bundled runtime
+-            # discoverable -- assert no fallback warning fires.
+-            RELOC_MOVED="${INSTALL_DIR}-moved"
+-            rm -rf "${RELOC_MOVED}"
+-            mv "${INSTALL_DIR}" "${RELOC_MOVED}"
+-            LIB_KEY=LD_LIBRARY_PATH
+-            [[ "$(uname)" == "Darwin" ]] && LIB_KEY=DYLD_LIBRARY_PATH
+-            OOP_FILTER='CppInterOpTest/OutOfProcessJIT.*'
+-            assert_no_fallback() {
+-              local desc="$1" log="$2"
+-              if echo "${log}" | grep -q "bundled OOP runtime.*is missing"; then
+-                echo "FAIL: ${desc} -- OOP fallback warning fired"
+-                echo "${log}" | tail -10
+-                exit 1
+-              fi
+-              echo "OK: ${desc}"
+-            }
+-            # 1. dladdr probe finds runtime alongside the moved .so.
+-            out=$(env "${LIB_KEY}=${RELOC_MOVED}/lib" \
+-                  "${TESTS_BIN}" --gtest_filter="${OOP_FILTER}" 2>&1) || true
+-            assert_no_fallback "dladdr probe survives install relocation" "${out}"
+-            # 2. CPPINTEROP_RUNTIME_DIR override: stage runtime at a third
+-            #    location, wipe the bundled subdir, point the env-var at
+-            #    the staged copy.
+-            ENV_RT="${RUNNER_TEMP:-/tmp}/cppinterop-rt-env"
+-            rm -rf "${ENV_RT}"; mkdir -p "${ENV_RT}"
+-            cp "${RELOC_MOVED}/lib/cppinterop-rt/liborc_rt.a" "${ENV_RT}/"
+-            cp "${RELOC_MOVED}/lib/cppinterop-rt/llvm-jitlink-executor" "${ENV_RT}/"
+-            rm -rf "${RELOC_MOVED}/lib/cppinterop-rt"
+-            out=$(env "${LIB_KEY}=${RELOC_MOVED}/lib" \
+-                      "CPPINTEROP_RUNTIME_DIR=${ENV_RT}" \
+-                  "${TESTS_BIN}" --gtest_filter="${OOP_FILTER}" 2>&1) || true
+-            assert_no_fallback "CPPINTEROP_RUNTIME_DIR env-var override" "${out}"
+-          elif [[ "${{ inputs.clang_runtime }}" -lt 22 ]]; then
+-            echo "OK: lib/cppinterop-rt/ absent, expected for clang-runtime <= 21"
+-          else
+-            echo "INFO: lib/cppinterop-rt/ absent on clang-runtime=${{ inputs.clang_runtime }} (transitional cache row without compiler-rt)"
+-          fi
+-          if [[ "${{ runner.os }}" != "macOS" && "${{ inputs.valgrind }}" == "On" ]]; then
+-            CLANG_VERSION="${{ inputs.clang_runtime }}"
+-            # Per-major suppression file. Loaded when present; absent
+-            # files mean "no suppressions for this major" (valgrind runs
+-            # bare). Tracks llvm/llvm-project#194147 in clang-21 and
+-            # clang-22 today; older majors don't need a file because
+-            # they pre-date the regression. The OOP-JIT noise (fork/
+-            # exec/pipes) suppression that LLVM 22+ uniquely needs
+-            # also lives in the per-major file.
+-            SUPPRESSION_FILE="../etc/clang${CLANG_VERSION}-valgrind.supp"
+-            if [[ -f "${SUPPRESSION_FILE}" ]]; then
++          os="${{ matrix.os }}"
++          if [[ "${os}" != "macos"* && "${{ matrix.Valgrind }}" == "On" ]]; then
++            CLANG_VERSION="${{ matrix.clang-runtime }}"
++            if [[ "${{ matrix.oop-jit }}" == "On" ]]; then
++              SUPPRESSION_FILE="../etc/clang${CLANG_VERSION}-valgrind.supp"
+               valgrind --show-error-list=yes --track-origins=yes --error-exitcode=1 \
+                 --show-leak-kinds=definite,possible \
+                 --suppressions="${SUPPRESSION_FILE}" \
+@@ -232,40 +77,63 @@ runs:
+         echo "CPPINTEROP_BUILD_DIR=$CPPINTEROP_BUILD_DIR" >> $GITHUB_ENV
+         echo "CPPINTEROP_DIR=$CPPINTEROP_DIR" >> $GITHUB_ENV
+         echo "LLVM_BUILD_DIR=$LLVM_BUILD_DIR" >> $GITHUB_ENV
++        echo "CPLUS_INCLUDE_PATH=$CPLUS_INCLUDE_PATH" >> $GITHUB_ENV
+ 
+     - name: Build and Test/Install CppInterOp on Windows systems (native static library build)
+-      if: ${{ runner.os == 'Windows' && inputs.wasm != 'true' }}
++      if: ${{ runner.os == 'Windows' && !endsWith(matrix.name, '-emscripten') }}
+       shell: powershell
+       run: |
+         $env:PWD_DIR= $PWD.Path
+ 
+-        # Mirrors the bash branch: setup-llvm's $LLVM_DIR is the cmake-
+-        # config dir, three levels deep from the install root.
+-        $env:LLVM_PREFIX = (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $env:LLVM_DIR)))
+-        $env:LLVM_BUILD_DIR="$env:LLVM_PREFIX"
++        $env:LLVM_DIR="$env:PWD_DIR\llvm-project"
++        echo "LLVM_DIR=$env:LLVM_DIR"
++        echo "LLVM_DIR=$env:LLVM_DIR" >> $env:GITHUB_ENV
++
++        $env:LLVM_BUILD_DIR="$env:PWD_DIR\llvm-project\build"
++        echo "LLVM_BUILD_DIR=$env:LLVM_BUILD_DIR"
+         echo "LLVM_BUILD_DIR=$env:LLVM_BUILD_DIR" >> $env:GITHUB_ENV
+ 
+-        if ( "${{ inputs.cling }}" -imatch "On" )
++        if ( "${{ matrix.cling }}" -imatch "On" )
+         {
+-          $env:CLING_DIR="$env:LLVM_PREFIX"
+-          $env:CLING_CMAKE_DIR="$env:LLVM_PREFIX\lib\cmake\cling"
++          $env:CLING_DIR="$env:PWD_DIR\cling"
++          echo "CLING_DIR=$env:CLING_DIR"
+           echo "CLING_DIR=$env:CLING_DIR" >> $env:GITHUB_ENV
+-          echo "CLING_CMAKE_DIR=$env:CLING_CMAKE_DIR" >> $env:GITHUB_ENV
++
++          $env:CLING_BUILD_DIR="$env:PWD_DIR\cling\build"
++          echo "CLING_BUILD_DIR=$env:CLING_BUILD_DIR"
++          echo "CLING_BUILD_DIR=$env:CLING_BUILD_DIR" >> $env:GITHUB_ENV
++
++          $env:CPLUS_INCLUDE_PATH="$env:CLING_DIR\tools\cling\include;$env:CLING_BUILD_DIR\include;$env:LLVM_DIR\llvm\include;$env:LLVM_DIR\clang\include;$env:LLVM_BUILD_DIR\include;$env:LLVM_BUILD_DIR\tools\clang\include;$env:PWD_DIR\include;"
++          echo "CPLUS_INCLUDE_PATH=$env:CPLUS_INCLUDE_PATH"
++          echo "CPLUS_INCLUDE_PATH=$env:CPLUS_INCLUDE_PATH" >> $env:GITHUB_ENV
+         }
++        else
++        {
++          $env:CPLUS_INCLUDE_PATH="$env:LLVM_DIR\llvm\include;$env:LLVM_DIR\clang\include;$env:LLVM_BUILD_DIR\include;$env:LLVM_BUILD_DIR\tools\clang\include;$env:PWD_DIR\include;"
++          echo "CPLUS_INCLUDE_PATH=$env:CPLUS_INCLUDE_PATH"
++          echo "CPLUS_INCLUDE_PATH=$env:CPLUS_INCLUDE_PATH" >> $env:GITHUB_ENV
++        }
++
++        $env:CB_PYTHON_DIR="$env:PWD_DIR\cppyy-backend\python"
++        echo "CB_PYTHON_DIR=$env:CB_PYTHON_DIR"
++        echo "CB_PYTHON_DIR=$env:CB_PYTHON_DIR" >> $env:GITHUB_ENV
+ 
+-        # See bash site above re: stale build/ on local repro paths.
+-        if (Test-Path build) { Remove-Item -Recurse -Force build }
++        $env:CPPINTEROP_DIR="$env:CB_PYTHON_DIR\cppyy-backend"
++        echo "CPPINTEROP_DIR=$env:CPPINTEROP_DIR"
++        echo "CPPINTEROP_DIR=$env:CPPINTEROP_DIR" >> $env:GITHUB_ENV
++
++        # Build CppInterOp next to cling and llvm-project.
+         mkdir build
+         cd build
+         $env:CPPINTEROP_BUILD_DIR="$env:PWD_DIR"
+         echo "CPPINTEROP_BUILD_DIR=$env:CPPINTEROP_BUILD_DIR"
+         echo "CPPINTEROP_BUILD_DIR=$env:CPPINTEROP_BUILD_DIR" >> $env:GITHUB_ENV
+-        if ( "${{ inputs.cling }}" -imatch "On" )
++        if ( "${{ matrix.cling }}" -imatch "On" )
+         {
+           cmake -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}    `
+                 -DCPPINTEROP_USE_CLING=ON                                  `
+                 -DCPPINTEROP_USE_REPL=OFF                                  `
+-                -DCling_DIR="$env:CLING_CMAKE_DIR"   `
++                -DCling_DIR="$env:LLVM_BUILD_DIR\tools\cling"   `
+                 -DLLVM_DIR="$env:LLVM_BUILD_DIR" `
+                 -DLLVM_ENABLE_WERROR=On                          `
+                 -DClang_DIR="$env:LLVM_BUILD_DIR"  -DCODE_COVERAGE=${{ env.CODE_COVERAGE }} -DCMAKE_INSTALL_PREFIX="$env:CPPINTEROP_DIR"  ..\
+@@ -280,45 +148,34 @@ runs:
+         cmake --build . --config ${{ env.BUILD_TYPE }} --target check-cppinterop --parallel ${{ env.ncpus }}
+ 
+     - name: Emscripten build of CppInterOp on Unix systems (shared library)
+-      if: ${{ runner.os != 'Windows' && inputs.wasm == 'true' }}
++      if: ${{ runner.os != 'Windows' && endsWith(matrix.name, '-emscripten') }}
+       shell: bash -l {0}
+       run: |
+         set -e
+-        micromamba create -f environment-wasm.yml --platform=emscripten-wasm32 -c https://prefix.dev/emscripten-forge-bot/emscripten-forge-6x -c https://prefix.dev/conda-forge
+-        export SYSROOT_PATH=$PWD/emsdk-cache/emsdk-main/upstream/emscripten/cache/sysroot
++        ./emsdk/emsdk activate ${{matrix.emsdk_ver}}
++        source ./emsdk/emsdk_env.sh
++        micromamba create -f environment-wasm.yml --platform=emscripten-wasm32 -c https://prefix.dev/emscripten-forge-4x -c https://prefix.dev/conda-forge
++        export SYSROOT_PATH=$PWD/emsdk/upstream/emscripten/cache/sysroot
+         export PREFIX=$MAMBA_ROOT_PREFIX/envs/CppInterOp-wasm
+         export CMAKE_PREFIX_PATH=$PREFIX
+         export CMAKE_SYSTEM_PREFIX_PATH=$PREFIX
+ 
+-        # setup-recipe extracts the cell to $(pwd)/install/.
+-        LLVM_DIR="$(pwd)/install"
+-        LLVM_BUILD_DIR="$LLVM_DIR/build"
+-
+-        # The cell ships host tblgens at install/native_build/; we still
+-        # need a CppInterOp-side host build to generate the cppinterop-
+-        # specific .inc files via cppinterop-tblgen.
+-        NATIVE_LLVM_BUILD_DIR="$LLVM_DIR/native_build"
+-        mkdir -p native_cppinterop_build && pushd native_cppinterop_build
+-        cmake -G Ninja -DCMAKE_BUILD_TYPE=Release \
+-              -DLLVM_DIR=$NATIVE_LLVM_BUILD_DIR/lib/cmake/llvm \
+-              -DCPPINTEROP_ENABLE_TESTING=OFF \
+-              -DCMAKE_CXX_STANDARD=17 \
+-              -DLLVM_ENABLE_WERROR=On  \
+-              -DCPPINTEROP_BUILD_TABLEGEN_ONLY=ON \
+-              ../
+-        cmake --build . --target cppinterop-tblgen
+-        export CPPINTEROP_TBLGEN_EXE=$(find $PWD -name cppinterop-tblgen -type f | head -1)
+-        echo "Found cppinterop-tblgen at: $CPPINTEROP_TBLGEN_EXE"
+-        echo "CPPINTEROP_TBLGEN_EXE=$CPPINTEROP_TBLGEN_EXE" >> $GITHUB_ENV
+-        popd
++        LLVM_DIR="$(pwd)/llvm-project"
++        LLVM_BUILD_DIR="$(pwd)/llvm-project/build"
++        cling_on=$(echo "${{ matrix.cling }}" | tr '[:lower:]' '[:upper:]')
++        if [[ "${cling_on}" == "ON" ]]; then
++          CLING_DIR="$(pwd)/cling"
++          CLING_BUILD_DIR="$(pwd)/cling/build"
++          CPLUS_INCLUDE_PATH="${CLING_DIR}/tools/cling/include:${CLING_BUILD_DIR}/include:${LLVM_DIR}/llvm/include:${LLVM_DIR}/clang/include:${LLVM_BUILD_DIR}/include:${LLVM_BUILD_DIR}/tools/clang/include:$PWD/include"
++        else
++          CPLUS_INCLUDE_PATH="${LLVM_DIR}/llvm/include:${LLVM_DIR}/clang/include:${LLVM_BUILD_DIR}/include:${LLVM_BUILD_DIR}/tools/clang/include:$PWD/include"
++        fi
+ 
+         # Build CppInterOp next to cling and llvm-project.
+-        # See native-shared site above re: stale build/ on local repro.
+-        rm -rf build
+         mkdir build
+         cd build
+         if [[ "${cling_on}" == "ON" ]]; then
+-          emcmake cmake -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}        \
++          emcmake cmake -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}        \
+                 -DCPPINTEROP_USE_CLING=ON                                  \
+                 -DCPPINTEROP_USE_REPL=OFF                                  \
+                 -DCMAKE_PREFIX_PATH=$PREFIX                     \
+@@ -332,10 +189,9 @@ runs:
+                 -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ON            \
+                 -DLLVM_ENABLE_WERROR=On                      \
+                 -DSYSROOT_PATH=$SYSROOT_PATH               \
+-                -DCPPINTEROP_TABLEGEN_EXE=$CPPINTEROP_TBLGEN_EXE \
+                 ../
+         else
+-          emcmake cmake -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}    \
++          emcmake cmake -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}    \
+                 -DCMAKE_PREFIX_PATH=$PREFIX                      \
+                 -DLLVM_DIR=$LLVM_BUILD_DIR/lib/cmake/llvm       \
+                 -DLLD_DIR=$LLVM_BUILD_DIR/lib/cmake/lld         \
+@@ -346,10 +202,9 @@ runs:
+                 -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ON            \
+                 -DLLVM_ENABLE_WERROR=On                      \
+                 -DSYSROOT_PATH=$SYSROOT_PATH                     \
+-                -DCPPINTEROP_TABLEGEN_EXE=$CPPINTEROP_TBLGEN_EXE \
+                 ../
+         fi
+-        emmake ninja check-cppinterop
++        emmake make -j ${{ env.ncpus }} check-cppinterop
+         os="${{ matrix.os }}"
+         if [[ "${os}" != macos* ]] ; then
+           actual_size=$(stat -c%s "./lib/libclangCppInterOp.so")
+@@ -368,7 +223,7 @@ runs:
+         # --browser (name of browser on path)
+         # --kill_exit makes it so that when emrun finishes,
+         # that the headless browser we create is killed along with it
+-        # --timeout 90 is such that emrun is killed after 90 seconds if
++        # --timeout 60 is such that emrun is killed after 60 seconds if
+         # still running. emrun should have finished long before then,
+         # so if it is still running, something went wrong (such as a test
+         # which crashed the html file). This will cause the ci to fail,
+@@ -380,7 +235,7 @@ runs:
+         os="${{ matrix.os }}"
+         if [[ "${os}" == "macos"* ]]; then
+           # Install Firefox
+-          wget -q "https://download.mozilla.org/?product=firefox-latest&os=osx&lang=en-US" -O Firefox-latest.dmg
++          wget "https://download.mozilla.org/?product=firefox-latest&os=osx&lang=en-US" -O Firefox-latest.dmg
+           hdiutil attach Firefox-latest.dmg
+           cp -r /Volumes/Firefox/Firefox.app $PWD
+           hdiutil detach /Volumes/Firefox
+@@ -389,7 +244,7 @@ runs:
+           cd -
+ 
+           # Install Google Chrome
+-          wget -q https://dl.google.com/chrome/mac/stable/accept_tos%3Dhttps%253A%252F%252Fwww.google.com%252Fintl%252Fen_ph%252Fchrome%252Fterms%252F%26_and_accept_tos%3Dhttps%253A%252F%252Fpolicies.google.com%252Fterms/googlechrome.pkg
++          wget https://dl.google.com/chrome/mac/stable/accept_tos%3Dhttps%253A%252F%252Fwww.google.com%252Fintl%252Fen_ph%252Fchrome%252Fterms%252F%26_and_accept_tos%3Dhttps%253A%252F%252Fpolicies.google.com%252Fterms/googlechrome.pkg
+           pkgutil --expand-full googlechrome.pkg google-chrome
+           cd ./google-chrome/GoogleChrome.pkg/Payload/Google\ Chrome.app/Contents/MacOS/
+           export PATH="$PWD:$PATH"
+@@ -397,33 +252,33 @@ runs:
+ 
+           # Run tests in browsers
+           echo "Running CppInterOpTests in Firefox"
+-          emrun --browser="firefox" --kill_exit --timeout 90 --browser-args="--headless"  CppInterOpTests.html
++          emrun --browser="firefox" --kill_exit --timeout 60 --browser-args="--headless"  CppInterOpTests.html
+           echo "Running DynamicLibraryManagerTests in Firefox"
+-          emrun --browser="firefox" --kill_exit --timeout 90 --browser-args="--headless"  DynamicLibraryManagerTests.html
++          emrun --browser="firefox" --kill_exit --timeout 60 --browser-args="--headless"  DynamicLibraryManagerTests.html
+           echo "Running CppInterOpTests in Google Chrome"
+-          emrun --browser="Google Chrome" --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  CppInterOpTests.html
++          emrun --browser="Google Chrome" --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  CppInterOpTests.html
+           echo "Running DynamicLibraryManagerTests in Google Chrome"          
+-          emrun --browser="Google Chrome" --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html
++          emrun --browser="Google Chrome" --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html
+           sudo safaridriver --enable
+           python -m pip install selenium
+           echo "Running CppInterOpTests in Safari"
+-          emrun --no_browser --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  CppInterOpTests.html &
++          emrun --no_browser --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  CppInterOpTests.html &
+           python ../../../scripts/browser_tests_safari.py CppInterOpTests.html
+           echo "Running DynamicLibraryManagerTests in Safari"          
+-          emrun --no_browser --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html &
++          emrun --no_browser --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html &
+           python ../../../scripts/browser_tests_safari.py DynamicLibraryManagerTests.html
+         else
+           export ARCHITECHURE=$(uname -m)
+           if [[ "$ARCHITECHURE" != "aarch64" ]]; then
+             # Install Google Chrome
+-            wget -q https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
++            wget https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+             dpkg-deb -x google-chrome-stable_current_amd64.deb $PWD/chrome
+             cd ./chrome/opt/google/chrome/
+             export PATH="$PWD:$PATH"
+             cd -
+ 
+             # Install Firefox
+-            wget -q https://ftp.mozilla.org/pub/firefox/releases/138.0.1/linux-x86_64/en-GB/firefox-138.0.1.tar.xz
++            wget https://ftp.mozilla.org/pub/firefox/releases/138.0.1/linux-x86_64/en-GB/firefox-138.0.1.tar.xz
+             tar -xJf firefox-138.0.1.tar.xz
+             cd ./firefox
+             export PATH="$PWD:$PATH"
+@@ -431,16 +286,16 @@ runs:
+ 
+             # Run tests in browsers
+             echo "Running CppInterOpTests in Firefox"
+-            emrun --browser="firefox" --kill_exit --timeout 90 --browser-args="--headless"  CppInterOpTests.html
++            emrun --browser="firefox" --kill_exit --timeout 60 --browser-args="--headless"  CppInterOpTests.html
+             echo "Running DynamicLibraryManagerTests in Firefox"
+-            emrun --browser="firefox" --kill_exit --timeout 90 --browser-args="--headless"  DynamicLibraryManagerTests.html
++            emrun --browser="firefox" --kill_exit --timeout 60 --browser-args="--headless"  DynamicLibraryManagerTests.html
+             echo "Running CppInterOpTests in Google Chrome"
+-            emrun --browser="google-chrome" --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  CppInterOpTests.html
++            emrun --browser="google-chrome" --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  CppInterOpTests.html
+             echo "Running DynamicLibraryManagerTests in Google Chrome"          
+-            emrun --browser="google-chrome" --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html
++            emrun --browser="google-chrome" --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html
+           else
+             # Install Firefox
+-            wget -q https://ftp.mozilla.org/pub/firefox/releases/138.0.1/linux-aarch64/en-GB/firefox-138.0.1.tar.xz
++            wget https://ftp.mozilla.org/pub/firefox/releases/138.0.1/linux-aarch64/en-GB/firefox-138.0.1.tar.xz
+             tar -xJf firefox-138.0.1.tar.xz
+             cd ./firefox
+             export PATH="$PWD:$PATH"
+@@ -448,13 +303,13 @@ runs:
+ 
+             # Run tests in browsers
+             echo "Running CppInterOpTests in Firefox"
+-            emrun --browser="firefox" --kill_exit --timeout 90 --browser-args="--headless"  CppInterOpTests.html
++            emrun --browser="firefox" --kill_exit --timeout 60 --browser-args="--headless"  CppInterOpTests.html
+             echo "Running DynamicLibraryManagerTests in Firefox"
+-            emrun --browser="firefox" --kill_exit --timeout 90 --browser-args="--headless"  DynamicLibraryManagerTests.html
++            emrun --browser="firefox" --kill_exit --timeout 60 --browser-args="--headless"  DynamicLibraryManagerTests.html
+           fi
+         fi
+         cd ../..
+-        emmake ninja install
++        emmake make -j ${{ env.ncpus }} install
+         cd ..
+ 
+         echo "PATH=$PATH" >> $GITHUB_ENV
+@@ -462,20 +317,24 @@ runs:
+         echo "CB_PYTHON_DIR=$CB_PYTHON_DIR" >> $GITHUB_ENV
+         echo "CPPINTEROP_DIR=$CPPINTEROP_DIR" >> $GITHUB_ENV
+         echo "LLVM_BUILD_DIR=$LLVM_BUILD_DIR" >> $GITHUB_ENV
++        echo "CPLUS_INCLUDE_PATH=$CPLUS_INCLUDE_PATH" >> $GITHUB_ENV
+         echo "PREFIX=$PREFIX" >> $GITHUB_ENV
+   
+     - name: Emscripten build of CppInterOp on Unix systems (static library)
+-      if: runner.os != 'Windows' && inputs.wasm == 'true' && env.BUILD_STATIC_LIBRARY == 'On'
++      if: runner.os != 'Windows' && !(startsWith(matrix.os, 'ubuntu') && matrix.clang-runtime == '19' && endsWith(matrix.os, 'arm')) && endsWith(matrix.name, '-emscripten') && matrix.build_static_library == 'On' 
+       shell: bash -l {0}
+       run: |
++        # FIXME: Static library builds, but tests fail to build on Github runner for Ubuntu arm llvm 19 case
++        #        Disabled build for now
+         set -e
++        ./emsdk/emsdk activate ${{matrix.emsdk_ver}}
++        source ./emsdk/emsdk_env.sh
++
+         # Build CppInterOp next to cling and llvm-project.
+-        # See native-shared site above re: stale build/ on local repro.
+-        rm -rf build_static
+         mkdir build_static
+         cd build_static
+         if [[ "${cling_on}" == "ON" ]]; then
+-          emcmake cmake -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}        \
++          emcmake cmake -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}        \
+                 -DCPPINTEROP_USE_CLING=ON                                  \
+                 -DCPPINTEROP_USE_REPL=OFF                                  \
+                 -DCMAKE_PREFIX_PATH=${{ env.PREFIX }}                    \
+@@ -488,10 +347,9 @@ runs:
+                 -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ON            \
+                 -DLLVM_ENABLE_WERROR=On                      \
+                 -DSYSROOT_PATH=${{ env.SYSROOT_PATH }}              \
+-                -DCPPINTEROP_TABLEGEN_EXE=$CPPINTEROP_TBLGEN_EXE \
+                 ../
+         else
+-          emcmake cmake -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}    \
++          emcmake cmake -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}    \
+                 -DCMAKE_PREFIX_PATH=${{ env.PREFIX }}                      \
+                 -DLLVM_DIR=${{ env.LLVM_BUILD_DIR }}/lib/cmake/llvm       \
+                 -DLLD_DIR=${{ env.LLVM_BUILD_DIR }}/lib/cmake/lld         \
+@@ -501,108 +359,108 @@ runs:
+                 -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ON            \
+                 -DLLVM_ENABLE_WERROR=On                      \
+                 -DSYSROOT_PATH=${{ env.SYSROOT_PATH }}                  \
+-                -DCPPINTEROP_TABLEGEN_EXE=$CPPINTEROP_TBLGEN_EXE \
+                 ../
+         fi
+         os="${{ matrix.os }}"
+         if [[ "${os}" != macos* ]] ; then
+-          EMCC_CORES=1 emmake ninja -j 1 check-cppinterop
++          EMCC_CORES=1 emmake make -j 1 check-cppinterop
+         else
+-          emmake ninja -j ${{ env.ncpus }} check-cppinterop
++          emmake make -j ${{ env.ncpus }} check-cppinterop
+         fi
+         cd ./unittests/CppInterOp/
+         os="${{ matrix.os }}"
+         if [[ "${os}" == "macos"* ]]; then
+           # Run tests in browsers
+           echo "Running CppInterOpTests in Firefox"
+-          emrun --browser="firefox" --kill_exit --timeout 90 --browser-args="--headless"  CppInterOpTests.html
++          emrun --browser="firefox" --kill_exit --timeout 60 --browser-args="--headless"  CppInterOpTests.html
+           echo "Running DynamicLibraryManagerTests in Firefox"
+-          emrun --browser="firefox" --kill_exit --timeout 90 --browser-args="--headless"  DynamicLibraryManagerTests.html
++          emrun --browser="firefox" --kill_exit --timeout 60 --browser-args="--headless"  DynamicLibraryManagerTests.html
+           echo "Running CppInterOpTests in Google Chrome"
+-          emrun --browser="Google Chrome" --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  CppInterOpTests.html
++          emrun --browser="Google Chrome" --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  CppInterOpTests.html
+           echo "Running DynamicLibraryManagerTests in Google Chrome"          
+-          emrun --browser="Google Chrome" --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html
++          emrun --browser="Google Chrome" --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html
+           echo "Running CppInterOpTests in Safari"
+-          emrun --no_browser --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  CppInterOpTests.html &
++          emrun --no_browser --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  CppInterOpTests.html &
+           python ../../../scripts/browser_tests_safari.py CppInterOpTests.html
+           echo "Running DynamicLibraryManagerTests in Safari"          
+-          emrun --no_browser --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html &
++          emrun --no_browser --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html &
+           python ../../../scripts/browser_tests_safari.py DynamicLibraryManagerTests.html
+         else
+           export ARCHITECHURE=$(uname -m)
+           if [[ "$ARCHITECHURE" != "aarch64" ]]; then
+             # Run tests in browsers
+             echo "Running CppInterOpTests in Firefox"
+-            emrun --browser="firefox" --kill_exit --timeout 90 --browser-args="--headless"  CppInterOpTests.html
++            emrun --browser="firefox" --kill_exit --timeout 60 --browser-args="--headless"  CppInterOpTests.html
+             echo "Running DynamicLibraryManagerTests in Firefox"
+-            emrun --browser="firefox" --kill_exit --timeout 90 --browser-args="--headless"  DynamicLibraryManagerTests.html
++            emrun --browser="firefox" --kill_exit --timeout 60 --browser-args="--headless"  DynamicLibraryManagerTests.html
+             echo "Running CppInterOpTests in Google Chrome"
+-            emrun --browser="google-chrome" --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  CppInterOpTests.html
++            emrun --browser="google-chrome" --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  CppInterOpTests.html
+             echo "Running DynamicLibraryManagerTests in Google Chrome"          
+-            emrun --browser="google-chrome" --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html
++            emrun --browser="google-chrome" --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html
+           else
+             # Run tests in browsers
+             echo "Running CppInterOpTests in Firefox"
+-            emrun --browser="firefox" --kill_exit --timeout 90 --browser-args="--headless"  CppInterOpTests.html
++            emrun --browser="firefox" --kill_exit --timeout 60 --browser-args="--headless"  CppInterOpTests.html
+             echo "Running DynamicLibraryManagerTests in Firefox"
+-            emrun --browser="firefox" --kill_exit --timeout 90 --browser-args="--headless"  DynamicLibraryManagerTests.html
++            emrun --browser="firefox" --kill_exit --timeout 60 --browser-args="--headless"  DynamicLibraryManagerTests.html
+           fi
+         fi
+         cd ../../..
+ 
+     - name: Emscripten build of CppInterOp on Windows systems (shared library)
+-      if: ${{ runner.os == 'Windows' && inputs.wasm == 'true' }}
++      if: ${{ runner.os == 'Windows' && endsWith(matrix.name, '-emscripten') }}
+       shell: powershell
+       run: |
+-        micromamba create -f environment-wasm.yml --platform=emscripten-wasm32 -c https://prefix.dev/emscripten-forge-bot/emscripten-forge-6x -c https://prefix.dev/conda-forge
+-        $env:PWD_DIR= $PWD.Path.Replace('\', '/')
+-        $env:SYSROOT_PATH="$env:PWD_DIR/emsdk-cache/emsdk-main/upstream/emscripten/cache/sysroot"
++        micromamba create -f environment-wasm.yml --platform=emscripten-wasm32 -c https://prefix.dev/emscripten-forge-4x -c https://prefix.dev/conda-forge
++        .\emsdk\emsdk activate ${{matrix.emsdk_ver}}
++        .\emsdk\emsdk_env.ps1
++        $env:PWD_DIR= $PWD.Path
++        $env:SYSROOT_PATH="$env:EMSDK/upstream/emscripten/cache/sysroot"
++        echo "SYSROOT_PATH=$env:SYSROOT_PATH"
+         echo "SYSROOT_PATH=$env:SYSROOT_PATH" >> $env:GITHUB_ENV
+         
+         $env:PREFIX="$env:MAMBA_ROOT_PREFIX/envs/CppInterOp-wasm"
++        echo "PREFIX=$env:PREFIX"
+         echo "PREFIX=$env:PREFIX" >> $env:GITHUB_ENV
+         
+         $env:CMAKE_PREFIX_PATH=$env:PREFIX
+         $env:CMAKE_SYSTEM_PREFIX_PATH=$env:PREFIX
+         
+-        # setup-recipe extracts the cell to $PWD_DIR\install\.
+-        $env:LLVM_DIR="$env:PWD_DIR\install"
++        $env:LLVM_DIR="$env:PWD_DIR\llvm-project"
++        echo "LLVM_DIR=$env:LLVM_DIR"
+         echo "LLVM_DIR=$env:LLVM_DIR" >> $env:GITHUB_ENV
+ 
+-        $env:LLVM_BUILD_DIR="$env:LLVM_DIR\build"
++        $env:LLVM_BUILD_DIR="$env:PWD_DIR\llvm-project\build"
++        echo "LLVM_BUILD_DIR=$env:LLVM_BUILD_DIR"
+         echo "LLVM_BUILD_DIR=$env:LLVM_BUILD_DIR" >> $env:GITHUB_ENV
+ 
+-        # Build native cppinterop-tblgen for .inc file generation.
+-        mkdir native_cppinterop_build
+-        pushd native_cppinterop_build
+-        $env:NATIVE_LLVM_BUILD_DIR="$env:LLVM_DIR\native_build"
+-        # Use -G Ninja explicitly: cmake's default on Windows is the
+-        # Visual Studio multi-config generator, which ignores
+-        # CMAKE_BUILD_TYPE and builds Debug, then fails to link against
+-        # the Release LLVM static libs produced by the native LLVM build.
+-        cmake -G Ninja -DCMAKE_BUILD_TYPE=Release `
+-              -DLLVM_DIR="$env:NATIVE_LLVM_BUILD_DIR\lib\cmake\llvm" `
+-              -DCPPINTEROP_ENABLE_TESTING=OFF `
+-              -DCMAKE_CXX_STANDARD=17 -DLLVM_ENABLE_WERROR=On `
+-              -DCPPINTEROP_BUILD_TABLEGEN_ONLY=ON `
+-              ..\
+-        cmake --build . --target cppinterop-tblgen
+-        $env:CPPINTEROP_TBLGEN_EXE = (Get-ChildItem -Recurse -Filter "cppinterop-tblgen.exe" | Select-Object -First 1).FullName
+-        echo "Found cppinterop-tblgen at: $env:CPPINTEROP_TBLGEN_EXE"
+-        echo "CPPINTEROP_TBLGEN_EXE=$env:CPPINTEROP_TBLGEN_EXE" >> $env:GITHUB_ENV
+-        popd
++        if ( "${{ matrix.cling }}" -imatch "On" )
++        {
++          $env:CLING_DIR="$env:PWD_DIR\cling"
++          echo "CLING_DIR=$env:CLING_DIR"
++          echo "CLING_DIR=$env:CLING_DIR" >> $env:GITHUB_ENV
++
++          $env:CLING_BUILD_DIR="$env:PWD_DIR\cling\build"
++          echo "CLING_BUILD_DIR=$env:CLING_BUILD_DIR"
++          echo "CLING_BUILD_DIR=$env:CLING_BUILD_DIR" >> $env:GITHUB_ENV
++
++          $env:CPLUS_INCLUDE_PATH="$env:CLING_DIR\tools\cling\include;$env:CLING_BUILD_DIR\include;$env:LLVM_DIR\llvm\include;$env:LLVM_DIR\clang\include;$env:LLVM_BUILD_DIR\include;$env:LLVM_BUILD_DIR\tools\clang\include;$env:PWD_DIR\include;"
++          echo "CPLUS_INCLUDE_PATH=$env:CPLUS_INCLUDE_PATH"
++          echo "CPLUS_INCLUDE_PATH=$env:CPLUS_INCLUDE_PATH" >> $env:GITHUB_ENV
++        }
++        else
++        {
++          $env:CPLUS_INCLUDE_PATH="$env:LLVM_DIR\llvm\include;$env:LLVM_DIR\clang\include;$env:LLVM_BUILD_DIR\include;$env:LLVM_BUILD_DIR\tools\clang\include;$env:PWD_DIR\include;"
++          echo "CPLUS_INCLUDE_PATH=$env:CPLUS_INCLUDE_PATH"
++          echo "CPLUS_INCLUDE_PATH=$env:CPLUS_INCLUDE_PATH" >> $env:GITHUB_ENV
++        }
+ 
+         # Build CppInterOp next to cling and llvm-project.
+-        # See bash sites above re: stale build/ on local repro paths.
+-        # -G Ninja: emcmake's default on Windows is MinGW Makefiles, whose
+-        # mingw32-make runs every command through a shell -- costly when
+-        # each one is already emcc.bat, then python, then clang.
+-        if (Test-Path build) { Remove-Item -Recurse -Force build }
+         mkdir build
+         cd build
+-        if ( "${{ inputs.cling }}" -imatch "On" )
++        if ( "${{ matrix.cling }}" -imatch "On" )
+         {
+-          emcmake cmake -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}        `
++          emcmake cmake -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}        `
+                 -DCPPINTEROP_USE_CLING=ON                                  `
+                 -DCPPINTEROP_USE_REPL=OFF                                  `
+                 -DCMAKE_PREFIX_PATH="$env:PREFIX"                     `
+@@ -616,12 +474,11 @@ runs:
+                 -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ON            `
+                 -DLLVM_ENABLE_WERROR=On                      `
+                 -DSYSROOT_PATH="$env:SYSROOT_PATH"              `
+-                -DCPPINTEROP_TABLEGEN_EXE="$env:CPPINTEROP_TBLGEN_EXE" `
+                 ..\
+         }
+         else
+         {
+-          emcmake cmake -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}    `
++          emcmake cmake -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}    `
+                 -DCMAKE_PREFIX_PATH="$env:PREFIX"                      `
+                 -DLLVM_DIR="$env:LLVM_BUILD_DIR\lib\cmake\llvm"        `
+                 -DLLD_DIR="$env:LLVM_BUILD_DIR\lib\cmake\lld"        `
+@@ -632,7 +489,6 @@ runs:
+                 -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ON            `
+                 -DLLVM_ENABLE_WERROR=On                      `
+                 -DSYSROOT_PATH="$env:SYSROOT_PATH"                     `
+-                -DCPPINTEROP_TABLEGEN_EXE="$env:CPPINTEROP_TBLGEN_EXE" `
+                 ..\
+         }
+         function Error-OnFailure {
+@@ -647,36 +503,36 @@ runs:
+             exit $LASTEXITCODE
+          }
+         }
+-        Error-OnFailure{ emmake ninja check-cppinterop }
++        Error-OnFailure{ emmake make -j ${{ env.ncpus }} check-cppinterop }
+         cd .\unittests\CppInterOp\
+-        # curl.exe and tar.exe, not Invoke-WebRequest and Expand-Archive:
+-        # Windows PowerShell redraws a progress bar per chunk downloaded and
+-        # per file extracted, which can slow these down many times. Spelt
+-        # curl.exe because `curl` is an alias of Invoke-WebRequest here.
+-        Error-OnFailure { curl.exe -fsSL -o chrome-win.zip "https://commondatastorage.googleapis.com/chromium-browser-snapshots/Win/1411573/chrome-win.zip" }
+-        # Windows' own bsdtar, which reads zip: the tar.exe first on PATH
+-        # is Git's GNU tar, which does not.
+-        Error-OnFailure { & "$env:SystemRoot\System32\tar.exe" -xf chrome-win.zip }
+-        Error-OnFailure { curl.exe -fsSL -o firefox-setup.exe "https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=en-US" }
++        Invoke-WebRequest -Uri "https://commondatastorage.googleapis.com/chromium-browser-snapshots/Win/1411573/chrome-win.zip" -OutFile "$PWD\chrome-win.zip" -Verbose
++        Expand-Archive -Path "$PWD\chrome-win.zip" -DestinationPath "$PWD" -Force -Verbose
++        Invoke-WebRequest -Uri "https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=en-US" -OutFile "firefox-setup.exe" -Verbose
+         & "C:\Program Files\7-Zip\7z.exe" x "firefox-setup.exe"
+         $env:PATH="$PWD\core;$PWD\chrome-win;$env:PATH"
+         echo "PATH=$env:PATH"
+         echo "PATH=$env:PATH" >> $env:GITHUB_ENV
+         echo "Running CppInterOpTests in Firefox"
+-        Error-OnFailure { python.exe $env:EMSDK/upstream/emscripten/emrun.py --browser="firefox.exe" --kill_exit --timeout 90 --browser-args="--headless"  CppInterOpTests.html }
++        Error-OnFailure { emrun.bat --browser="firefox.exe" --kill_exit --timeout 60 --browser-args="--headless"  CppInterOpTests.html }
+         echo "Running DynamicLibraryManagerTests in Firefox"
+-        Error-OnFailure { python.exe $env:EMSDK/upstream/emscripten/emrun.py --browser="firefox.exe" --kill_exit --timeout 90 --browser-args="--headless"  DynamicLibraryManagerTests.html }
++        Error-OnFailure { emrun.bat --browser="firefox.exe" --kill_exit --timeout 60 --browser-args="--headless"  DynamicLibraryManagerTests.html }
+         echo "Running CppInterOpTests in Chromium"
+-        Error-OnFailure { python.exe $env:EMSDK/upstream/emscripten/emrun.py --browser="chrome.exe" --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  CppInterOpTests.html }
++        Error-OnFailure { emrun.bat --browser="chrome.exe" --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  CppInterOpTests.html }
+         echo "Running DynamicLibraryManagerTests in Chromium"
+-        Error-OnFailure { python.exe $env:EMSDK/upstream/emscripten/emrun.py --browser="chrome.exe" --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html }
++        Error-OnFailure { emrun.bat --browser="chrome.exe" --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html }
+         cd ..\..
+-        Error-OnFailure { emmake ninja install }
++        Error-OnFailure { emmake make -j ${{ env.ncpus }} install }
++        echo "SYSROOT_PATH=$env:SYSROOT_PATH" >> $GITHUB_ENV
++        echo "LLVM_BUILD_DIR=$env:LLVM_BUILD_DIR" >> $GITHUB_ENV
++        echo "CPLUS_INCLUDE_PATH=$env:CPLUS_INCLUDE_PATH" >> $GITHUB_ENV
++        echo "PREFIX=$env:PREFIX" >> $GITHUB_ENV
+ 
+     - name: Emscripten build of CppInterOp on Windows systems (static library)
+-      if: ${{ runner.os == 'Windows' && inputs.wasm == 'true' && env.BUILD_STATIC_LIBRARY == 'On' }}
++      if: ${{ runner.os == 'Windows' && endsWith(matrix.name, '-emscripten') && matrix.build_static_library == 'On' && matrix.build_static_library == 'On' }}
+       shell: powershell
+       run: |
++       .\emsdk\emsdk activate ${{matrix.emsdk_ver}}
++        .\emsdk\emsdk_env.ps1
+         function Error-OnFailure {
+           param (
+               [Parameter(Mandatory)]
+@@ -691,13 +547,11 @@ runs:
+         }
+ 
+         # Build CppInterOp next to cling and llvm-project.
+-        # See bash sites above re: stale build/ on local repro paths.
+-        if (Test-Path build_static) { Remove-Item -Recurse -Force build_static }
+         mkdir build_static
+         cd build_static
+-        if ( "${{ inputs.cling }}" -imatch "On" )
++        if ( "${{ matrix.cling }}" -imatch "On" )
+         {
+-          emcmake cmake -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}        `
++          emcmake cmake -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}        `
+                 -DCPPINTEROP_USE_CLING=ON                                  `
+                 -DCPPINTEROP_USE_REPL=OFF                                  `
+                 -DCMAKE_PREFIX_PATH=${{ env.PREFIX }}                     `
+@@ -710,12 +564,11 @@ runs:
+                 -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ON            `
+                 -DLLVM_ENABLE_WERROR=On                      `
+                 -DSYSROOT_PATH=${{ env.SYSROOT_PATH }}             `
+-                -DCPPINTEROP_TABLEGEN_EXE="${{ env.CPPINTEROP_TBLGEN_EXE }}" `
+                 ..\
+         }
+         else
+         {
+-          emcmake cmake -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}    `
++          emcmake cmake -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}    `
+                 -DCMAKE_PREFIX_PATH=${{ env.PREFIX }}                     `
+                 -DLLVM_DIR="${{ env.LLVM_BUILD_DIR }}\lib\cmake\llvm"        `
+                 -DLLD_DIR="${{ env.LLVM_BUILD_DIR }}\lib\cmake\lld"        `
+@@ -725,18 +578,15 @@ runs:
+                 -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ON            `
+                 -DLLVM_ENABLE_WERROR=On                      `
+                 -DSYSROOT_PATH=${{ env.SYSROOT_PATH }}                    `
+-                -DCPPINTEROP_TABLEGEN_EXE="${{ env.CPPINTEROP_TBLGEN_EXE }}" `
+                 ..\
+         }
+-        $env:EMCC_CORES=2
+-        Error-OnFailure { emmake ninja check-cppinterop -j 2 }
+-        $EMCC_CORES=4
++        Error-OnFailure { emmake make -j ${{ env.ncpus }} check-cppinterop }
+         cd .\unittests\CppInterOp\
+         echo "Running CppInterOpTests in Firefox"
+-        Error-OnFailure { python.exe $env:EMSDK/upstream/emscripten/emrun.py --browser="firefox.exe" --kill_exit --timeout 90 --browser-args="--headless"  CppInterOpTests.html }
++        Error-OnFailure { emrun.bat --browser="firefox.exe" --kill_exit --timeout 60 --browser-args="--headless"  CppInterOpTests.html }
+         echo "Running DynamicLibraryManagerTests in Firefox"
+-        Error-OnFailure { python.exe $env:EMSDK/upstream/emscripten/emrun.py --browser="firefox.exe" --kill_exit --timeout 90 --browser-args="--headless"  DynamicLibraryManagerTests.html }
++        Error-OnFailure { emrun.bat --browser="firefox.exe" --kill_exit --timeout 60 --browser-args="--headless"  DynamicLibraryManagerTests.html }
+         echo "Running CppInterOpTests in Chromium"
+-        Error-OnFailure { python.exe $env:EMSDK/upstream/emscripten/emrun.py --browser="chrome.exe" --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  CppInterOpTests.html }
++        Error-OnFailure { emrun.bat --browser="chrome.exe" --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  CppInterOpTests.html }
+         echo "Running DynamicLibraryManagerTests in Chromium"
+-        Error-OnFailure{ python.exe $env:EMSDK/upstream/emscripten/emrun.py --browser="chrome.exe" --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html }
++        Error-OnFailure{ emrun.bat --browser="chrome.exe" --kill_exit --timeout 60 --browser-args="--headless --no-sandbox"  DynamicLibraryManagerTests.html }  
+diff --git a/.github/actions/Build_and_Test_cppyy/action.yml b/.github/actions/Build_and_Test_cppyy/action.yml
+new file mode 100644
+index 0000000000000000000000000000000000000000..437526ee0cfef2136ab09fd9c0f64fb1d4a7f4d1
+--- /dev/null
++++ b/.github/actions/Build_and_Test_cppyy/action.yml
+@@ -0,0 +1,143 @@
++name: 'Builds and test cppyy'
++description: 'This action builds and tests cppyy for native platforms'
++
++runs:
++  using: composite
++  steps:
++    - name: Build and Install cppyy-backend
++      if: ${{ matrix.cppyy == 'On' && runner.os != 'Windows' }}
++      shell: bash
++      run: |
++        # Download cppyy-backend
++        git clone --depth=1 https://github.com/compiler-research/cppyy-backend.git
++        cd cppyy-backend
++        mkdir -p $CPPINTEROP_DIR/lib build && cd build
++        # Install CppInterOp
++        (cd $CPPINTEROP_BUILD_DIR && cmake --build . --target install --parallel ${{ env.ncpus }} )
++        # Build and Install cppyy-backend
++        cmake -DCppInterOp_DIR=$CPPINTEROP_DIR ..
++        cmake --build . --parallel ${{ env.ncpus }}
++        os="${{ matrix.os }}"
++        if [[ "${os}" == "macos"* ]]; then
++          cp libcppyy-backend.dylib $CPPINTEROP_DIR/lib/
++        else
++          cp libcppyy-backend.so $CPPINTEROP_DIR/lib/
++        fi
++        cd ..
++
++    - name: Install CPyCppyy
++      if: ${{ matrix.cppyy == 'On' && runner.os != 'Windows' }}
++      shell: bash
++      run: |
++        python3 -m venv .venv
++        source .venv/bin/activate
++        # Install CPyCppyy
++        git clone --depth=1 https://github.com/compiler-research/CPyCppyy.git
++        mkdir CPyCppyy/build
++        cd CPyCppyy/build
++        cmake ..
++        cmake --build . --parallel ${{ env.ncpus }}
++        #
++        export CPYCPPYY_DIR=$PWD
++        cd ../..
++        # We need CPYCPPYY_DIR later
++        echo "CPYCPPYY_DIR=$CPYCPPYY_DIR" >> $GITHUB_ENV
++
++    - name: Install cppyy
++      if: ${{ matrix.cppyy == 'On' && runner.os != 'Windows' }}
++      shell: bash
++      run: |
++        # source virtual environment
++        source .venv/bin/activate
++        # Install cppyy
++        git clone --depth=1 https://github.com/compiler-research/cppyy.git
++        cd cppyy
++        python -m pip install uv
++        python -m pip install --upgrade . --no-deps
++        cd ..
++
++    - name: Run cppyy
++      if: ${{ matrix.cppyy == 'On' && runner.os != 'Windows' }}
++      shell: bash
++      run: |
++        # Run cppyy
++        source .venv/bin/activate
++        export PYTHONPATH=$PYTHONPATH:$CPYCPPYY_DIR:$CB_PYTHON_DIR
++        python -c "import cppyy"
++        # We need PYTHONPATH later
++        echo "PYTHONPATH=$PYTHONPATH" >> $GITHUB_ENV
++
++    - name: Run the tests
++      if: ${{ matrix.cppyy == 'On' && runner.os != 'Windows' }}
++      shell: bash
++      run: |
++        # Run the tests
++        source .venv/bin/activate
++        cd cppyy/test
++        echo ::group::Prepare For Testing
++        make all
++        python -m pip install --upgrade pip
++        python -m pip install pytest
++        python -m pip install pytest-xdist
++        if [[ "${{ matrix.python-version }}" != "3.14" ]]; then
++          python -m uv pip install numba==0.61.2
++        fi
++        echo ::endgroup::
++        echo ::group::Run complete test suite
++        set -o pipefail
++        python -m pytest -sv -ra | tee complete_testrun.log 2>&1
++        set +o pipefail
++        echo ::group::Crashing Test Logs
++        # See if we don't have a crash that went away
++        # Comment out all xfails but the ones that have a run=False condition.
++        find . -name "*.py" -exec sed -i '/run=False/!s/^ *@mark.xfail\(.*\)/#&/' {} \;
++        python -m pytest -n 1 -m "xfail" --runxfail -sv -ra --max-worker-restart 512 | tee test_crashed.log 2>&1 || true
++        git checkout .
++        echo ::endgroup::
++        echo ::group::XFAIL Test Logs
++        # Rewrite all xfails that have a run clause to skipif. This way we will
++        # avoid conditionally crashing xfails
++        find . -name "*.py" -exec sed -i -E 's/(^ *)@mark.xfail\(run=(.*)/\1@mark.skipif(condition=not \2/g' {} \;
++        # See if we don't have an xfail that went away
++        python -m pytest --runxfail -sv -ra  | tee test_xfailed.log 2>&1 || true
++        git checkout .
++        echo ::endgroup::
++        echo ::group::Passing Test Logs
++
++        # Run the rest of the non-crashing tests.
++        declare -i RETCODE=0
++
++        set -o pipefail
++        os="${{ matrix.os }}"
++        if [[ "${os}" != "macos"* && "${{ matrix.Valgrind }}" == "On" ]]; then
++          echo "Running valgrind on passing tests"
++          CLANG_VERSION="${{ matrix.clang-runtime }}"
++
++          if [[ "${{ matrix.cling }}" == "On" ]]; then
++            CLANG_INTERPRETER="cling"
++          else
++            CLANG_INTERPRETER="clang"
++          fi
++        
++          if [[ "${{ matrix.os }}" == *"arm"* ]]; then
++            SUPPRESSION_FILE="../etc/${CLANG_INTERPRETER}${CLANG_VERSION}-valgrind_arm.supp"
++          else
++            SUPPRESSION_FILE="../etc/${CLANG_INTERPRETER}${CLANG_VERSION}-valgrind.supp"
++          fi
++          export IS_VALGRIND=true
++          valgrind --show-error-list=yes --error-exitcode=1 --track-origins=yes --gen-suppressions=all --suppressions="${SUPPRESSION_FILE}" --suppressions=../etc/valgrind-cppyy-cling.supp python -m pytest -m "not xfail" -sv -ra --ignore=test_leakcheck.py
++          unset IS_VALGRIND
++        fi
++        export RETCODE=+$?
++        echo ::endgroup::
++
++        RETCODE=+$?
++
++        echo "Complete Test Suite Summary: \n"
++        tail -n1 complete_testrun.log
++        echo "Crashing Summary: \n"
++        tail -n1 test_crashed.log
++        echo "XFAIL Summary:"
++        tail -n1 test_xfailed.log
++        echo "Return Code: ${RETCODE}"
++        exit $RETCODE
+diff --git a/.github/actions/Miscellaneous/Install_Dependencies/action.yml b/.github/actions/Miscellaneous/Install_Dependencies/action.yml
+index 1d3866380fd4d65a5aa81a94a0923d9418625c95..628ee3cb3b79c34c86d5777c4bd0eae26e832227 100644
+--- a/.github/actions/Miscellaneous/Install_Dependencies/action.yml
++++ b/.github/actions/Miscellaneous/Install_Dependencies/action.yml
+@@ -1,55 +1,52 @@
+-name: 'Install Dependencies'
+-description: 'This PR installs the dependencies needed'
+-
+-runs:
+-  using: composite
+-  steps:
+-
+-    - name: Install dependencies on MacOS
+-      if: runner.os == 'macOS'
+-      shell: bash
+-      run: |
+-        brew update --force
+-        if [[ "$(uname -m)" == "x86_64" ]]; then
+-          brew remove swiftlint
+-        else
+-          brew remove unxip
+-        fi
+-        # workaround for https://github.com/actions/setup-python/issues/577
+-        for pkg in $(brew list | grep '^python@'); do
+-          brew unlink "$pkg"
+-          brew link --overwrite "$pkg"
+-        done
+-        brew install ninja
+-        brew install eigen
+-        brew install boost
+-        brew install gnu-sed
+-        pip install distro pytest
+-
+-    - name: Install dependencies on Linux
+-      if: runner.os == 'Linux'
+-      shell: bash
+-      env:
+-        DEBIAN_FRONTEND: noninteractive
+-      run: |
+-        # One install call (one lock acquire, one resolve, one dpkg
+-        # trigger sweep) instead of four. --no-install-recommends to
+-        # skip the "suggests" closure (~30-60% smaller download).
+-        # cmake is preinstalled on github-hosted runners but absent
+-        # from nektos/act's lean act-XX.04 image, so list it
+-        # explicitly -- a no-op on github-hosted, makes act work.
+-        sudo apt-get update -qq
+-        sudo apt-get install -y --no-install-recommends \
+-          cmake ninja-build g++ git python3 ccache \
+-          valgrind libc6-dbg \
+-          libeigen3-dev libboost-dev \
+-          libedit-dev
+-        sudo apt-get clean
+-
+-
+-    - name: Install dependencies on Windows
+-      if: runner.os == 'Windows'
+-      shell: powershell
+-      run: |
+-        choco install findutils
+-        $env:PATH="C:\Program Files (x86)\GnuWin32\bin;$env:PATH"
++name: 'Install Dependencies'
++description: 'This PR installs the dependencies needed'
++
++runs:
++  using: composite
++  steps:
++
++    - name: Install dependencies on MacOS
++      if: runner.os == 'macOS'
++      shell: bash
++      run: |
++        brew update --force
++        if [[ "$(uname -m)" == "x86_64" ]]; then
++          brew remove swiftlint
++        else
++          brew remove unxip
++        fi
++        # workaround for https://github.com/actions/setup-python/issues/577
++        for pkg in $(brew list | grep '^python@'); do
++          brew unlink "$pkg"
++          brew link --overwrite "$pkg"
++        done
++        brew install ninja
++        brew install eigen
++        brew install boost
++        brew install gnu-sed
++        pip install distro pytest
++
++    - name: Install dependencies on Linux
++      if: runner.os == 'Linux'
++      shell: bash
++      run: |
++        # Install deps
++        sudo apt-get update
++        sudo apt-get install valgrind ninja-build
++        sudo apt-get install git g++ debhelper devscripts gnupg python3 doxygen graphviz python3-sphinx
++        sudo apt-get install -y libc6-dbg
++        sudo apt-get install valgrind
++        sudo apt autoremove
++        sudo apt clean
++        # Install libraries used by the cppyy test suite
++        sudo apt install libeigen3-dev
++        sudo apt install libboost-all-dev
++
++
++    - name: Install dependencies on Windows
++      if: runner.os == 'Windows'
++      shell: powershell
++      run: |
++        choco install findutils
++        $env:PATH="C:\Program Files (x86)\GnuWin32\bin;$env:PATH"
++        
+diff --git a/.github/actions/Miscellaneous/Save_PR_Info/action.yml b/.github/actions/Miscellaneous/Save_PR_Info/action.yml
+index a87aff530f78368efe53f61099f081aeffacec18..1e4b2a7027ff89a1039792ae97cd711146c00fbb 100644
+--- a/.github/actions/Miscellaneous/Save_PR_Info/action.yml
++++ b/.github/actions/Miscellaneous/Save_PR_Info/action.yml
+@@ -1,71 +1,58 @@
+-name: 'Save PR Info'
+-description: 'This PR saves the PR Info for the job'
+-
+-runs:
+-  using: composite
+-  steps:
+-
+-    - name: Save PR Info on Unix Systems
+-      if: ${{ runner.os != 'Windows' }}
+-      shell: bash
+-      run: |
+-        mkdir -p ./pr
+-        echo ${{ github.event.number }} > ./pr/NR
+-        echo ${{ github.repository }} > ./pr/REPO
+-
+-        # Build a readable, short cache-key tag from `git ls-remote`'s
+-        # SHA. Previously we piped the whole `<sha>\t<ref>` line through
+-        # `tr '\t' '-'`, which leaked the `refs/tags/...` git internals
+-        # into the cache key. Format: `<label>-<short-sha>` -- label first
+-        # so the key is greppable, 8-char SHA so it's still unique across
+-        # the few tags we care about without the 40-char eyesore.
+-        cling_on=$(echo "${{ matrix.cling }}" | tr '[:lower:]' '[:upper:]')
+-        if [[ "$cling_on" == "ON" ]]; then
+-          cling_version='${{ matrix.cling-version || env.CLING_VERSION }}'
+-          cling_sha=$(git ls-remote https://github.com/root-project/cling.git "refs/tags/v${cling_version}" | awk '{print $1}')
+-          export CLING_HASH="cling-v${cling_version}-${cling_sha:0:8}"
+-          llvm_sha=$(git ls-remote https://github.com/root-project/llvm-project.git "cling-llvm${{ matrix.clang-runtime }}" | awk '{print $1}')
+-          export LLVM_HASH="cling-llvm${{ matrix.clang-runtime }}-${llvm_sha:0:8}"
+-        else
+-          export CLING_HASH="Repl"
+-          # May need to revert back to both having same llvm_hash, as below cause llvm to be rebuilt everytime commit is made to llvm/llvm-project for release a.x
+-          # which could be quite often for new releases
+-          llvm_sha=$(git ls-remote https://github.com/llvm/llvm-project.git "refs/heads/release/${{ matrix.clang-runtime }}.x" | awk '{print $1}')
+-          export LLVM_HASH="llvm-release-${{ matrix.clang-runtime }}.x-${llvm_sha:0:8}"
+-        fi
+-
+-        echo "CLING_HASH=$CLING_HASH" >> $GITHUB_ENV
+-        echo "LLVM_HASH=$LLVM_HASH" >> $GITHUB_ENV
+-
+-    - name: Save PR Info on Windows systems
+-      if: runner.os == 'Windows'
+-      shell: powershell
+-      run: |
+-        #can be found
+-        mkdir  ./pr
+-        echo "${{ github.event.number }}" > ./pr/NR
+-        echo ${{ github.repository }} > ./pr/REPO
+-
+-        # See bash block above for the format rationale.
+-        if ( "${{ matrix.cling }}" -imatch "On" )
+-        {
+-          $cling_version = "${{ matrix.cling-version || env.CLING_VERSION }}"
+-          $cling_sha = ( git ls-remote https://github.com/root-project/cling.git "refs/tags/v$cling_version" ).Split("`t")[0]
+-          $env:CLING_HASH = "cling-v$cling_version-$($cling_sha.Substring(0, 8))"
+-          $llvm_sha = ( git ls-remote https://github.com/root-project/llvm-project.git "cling-llvm${{ matrix.clang-runtime }}" ).Split("`t")[0]
+-          $env:LLVM_HASH = "cling-llvm${{ matrix.clang-runtime }}-$($llvm_sha.Substring(0, 8))"
+-        }
+-        else
+-        {
+-          $env:CLING_HASH="Repl"
+-          # May need to revert back to both having same llvm_hash, as below cause llvm to be rebuilt everytime commit is made to llvm/llvm-project for release a.x
+-          # which could be quite often for new releases
+-          $llvm_sha = ( git ls-remote https://github.com/llvm/llvm-project.git "refs/heads/release/${{ matrix.clang-runtime }}.x" ).Split("`t")[0]
+-          $env:LLVM_HASH = "llvm-release-${{ matrix.clang-runtime }}.x-$($llvm_sha.Substring(0, 8))"
+-        }
+-
+-        echo "CLING_HASH=$env:CLING_HASH"
+-        echo "LLVM_HASH=$env:LLVM_HASH"
+-
+-        echo "CLING_HASH=$env:CLING_HASH" >> $GITHUB_ENV
+-        echo "LLVM_HASH=$env:LLVM_HASH" >> $GITHUB_ENV
++name: 'Save PR Info'
++description: 'This PR saves the PR Info for the job'
++
++runs:
++  using: composite
++  steps:
++
++    - name: Save PR Info on Unix Systems
++      if: ${{ runner.os != 'Windows' }}
++      shell: bash
++      run: |
++        mkdir -p ./pr
++        echo ${{ github.event.number }} > ./pr/NR
++        echo ${{ github.repository }} > ./pr/REPO
++
++        cling_on=$(echo "${{ matrix.cling }}" | tr '[:lower:]' '[:upper:]')
++        if [[ "$cling_on" == "ON" ]]; then
++          export CLING_HASH=$(git ls-remote https://github.com/root-project/cling.git refs/tags/v${{ matrix.cling-version }} | tr '\t' '-')
++          export LLVM_HASH=$(git ls-remote https://github.com/root-project/llvm-project.git cling-llvm${{ matrix.clang-runtime}} | tr '\t' '-')
++        else
++          export CLING_HASH="Repl"
++          # May need to revert back to both having same llvm_hash, as below cause llvm to be rebuilt everytime commit is made to llvm/llvm-project for release a.x
++          # which could be quite often for new releases
++          export LLVM_HASH=$(git ls-remote https://github.com/llvm/llvm-project.git refs/heads/release/${{ matrix.clang-runtime}}.x | tr '\t' '-')
++        fi
++
++        echo "CLING_HASH=$CLING_HASH" >> $GITHUB_ENV
++        echo "LLVM_HASH=$LLVM_HASH" >> $GITHUB_ENV
++
++    - name: Save PR Info on Windows systems
++      if: runner.os == 'Windows'
++      shell: powershell
++      run: |
++        #can be found
++        mkdir  ./pr
++        echo "${{ github.event.number }}" > ./pr/NR
++        echo ${{ github.repository }} > ./pr/REPO
++
++        if ( "${{ matrix.cling }}" -imatch "On" )
++        {
++          $env:CLING_HASH_TEMP = ( git ls-remote https://github.com/root-project/cling.git refs/tags/v${{ matrix.cling-version }} )
++          $env:CLING_HASH = $env:CLING_HASH_TEMP -replace "\t","-"
++        }
++        else
++        {
++          $env:CLING_HASH="Repl"
++          # May need to revert back to both having same llvm_hash, as below cause llvm to be rebuilt everytime commit is made to llvm/llvm-project for release a.x
++          # which could be quite often for new releases
++          $env:LLVM_HASH_TEMP = (git ls-remote https://github.com/llvm/llvm-project.git refs/heads/release/${{ matrix.clang-runtime}}.x )
++          $env:LLVM_HASH = $env:LLVM_HASH_TEMP -replace "\t","-"
++        }
++
++        echo "CLING_HASH=$env:CLING_HASH"
++        echo "LLVM_HASH=$env:LLVM_HASH"
++
++        echo "CLING_HASH=$env:CLING_HASH" >> $GITHUB_ENV
++        echo "LLVM_HASH=$env:LLVM_HASH" >> $GITHUB_ENV
++
+diff --git a/.github/actions/Miscellaneous/Select_Default_Build_Type/action.yml b/.github/actions/Miscellaneous/Select_Default_Build_Type/action.yml
+index de2b4f00cc37f13de2ae5474a5a299c05385e7b5..7b09c0cd41e69109fb62b017e3ce26584ba3e5b3 100644
+--- a/.github/actions/Miscellaneous/Select_Default_Build_Type/action.yml
++++ b/.github/actions/Miscellaneous/Select_Default_Build_Type/action.yml
+@@ -1,37 +1,27 @@
+-name: 'Select Default Build Type'
+-description: 'This action selects the default build typose'
+-
+-runs:
+-  using: composite
+-  steps:
+-    - name: Select default build type of Unix Systems
+-      if: runner.os != 'Windows'
+-      shell: bash
+-      run: |
+-        echo "BUILD_TYPE=Release" >> $GITHUB_ENV
+-        echo "CODE_COVERAGE=0" >> $GITHUB_ENV
+-        if [[ "${{ runner.os }}" == "macOS" ]]; then
+-          ncpus=$(sysctl -n hw.ncpu)
+-        else
+-          ncpus=$(nproc)
+-          if [[ -r /sys/fs/cgroup/cpu.max ]]; then
+-            read -r quota period < /sys/fs/cgroup/cpu.max || true
+-            if [[ "${quota:-max}" != "max" && "${period:-0}" -gt 0 ]]; then
+-              capped=$(( (quota + period - 1) / period ))
+-              if [[ "$capped" -ge 1 && "$capped" -lt "$ncpus" ]]; then
+-                ncpus="$capped"
+-              fi
+-            fi
+-          fi
+-        fi
+-        echo "ncpus=$ncpus" >> $GITHUB_ENV
+-
+-    - name: Select default build type on Windows
+-      if: runner.os == 'Windows'
+-      shell: powershell
+-      run: |
+-        echo "BUILD_TYPE=Release" >> $env:GITHUB_ENV
+-        echo "CODE_COVERAGE=0" >>  $env:GITHUB_ENV
+-        $env:ncpus=$([Environment]::ProcessorCount)
+-        echo "ncpus=$env:ncpus" >> $env:GITHUB_ENV
+-
++name: 'Select Default Build Type'
++description: 'This action selects the default build typose'
++
++runs:
++  using: composite
++  steps:
++    - name: Select default build type of Unix Systems
++      if: runner.os != 'Windows'
++      shell: bash
++      run: |
++        echo "BUILD_TYPE=Release" >> $GITHUB_ENV
++        echo "CODE_COVERAGE=0" >> $GITHUB_ENV
++        if [[ "${{ matrix.os }}" != "macos"* ]]; then
++          echo "ncpus=$(nproc --all)" >> $GITHUB_ENV      
++        else
++          echo "ncpus=$(sysctl -n hw.ncpu)" >> $GITHUB_ENV
++        fi
++
++    - name: Select default build type on Windows
++      if: runner.os == 'Windows'
++      shell: powershell
++      run: |
++        echo "BUILD_TYPE=Release" >> $env:GITHUB_ENV
++        echo "CODE_COVERAGE=0" >>  $env:GITHUB_ENV
++        $env:ncpus=$([Environment]::ProcessorCount)
++        echo "ncpus=$env:ncpus" >> $env:GITHUB_ENV
++
+diff --git a/.github/actions/Miscellaneous/Setup_Compiler/action.yml b/.github/actions/Miscellaneous/Setup_Compiler/action.yml
+index 4a1cbbdea4c2f6a9a9812ad48fe80d86454245c8..9727adb987e7190967834fea66278ffe6b01d45e 100644
+--- a/.github/actions/Miscellaneous/Setup_Compiler/action.yml
++++ b/.github/actions/Miscellaneous/Setup_Compiler/action.yml
+@@ -1,87 +1,78 @@
+-name: 'Setup Compiler'
+-description: 'This PR sets up the compiler for the job'
+-
+-# `${{ matrix.* }}` is reliably available inside composite-action steps
+-# only on github-hosted runners; nektos/act does not propagate the
+-# caller's matrix context, so every `${{ matrix.compiler }}` below
+-# expanded to "" -- the gcc branch was skipped, vers was "", and CXX
+-# came out as "clang++-" with no version. Forward the value via an
+-# explicit input so behaviour matches across both runtimes.
+-inputs:
+-  compiler:
+-    required: true
+-    description: 'Compiler slug, e.g. "gcc-14", "clang-22", "msvc". Forwarded from matrix.compiler at the call site.'
+-
+-runs:
+-  using: composite
+-  steps:
+-
+-    - name: Setup Compiler on MacOS
+-      if: runner.os == 'macOS'
+-      shell: bash
+-      run: |
+-        vers="${compiler#*-}"
+-        if [[ "${compiler}" == *"gcc"* ]]; then
+-          brew install "gcc@$vers"
+-          echo "CC=gcc-${vers}" >> $GITHUB_ENV
+-          echo "CXX=g++-${vers}" >> $GITHUB_ENV
+-        else
+-          brew list llvm@21 &>/dev/null || brew install llvm@21
+-          echo "CC=$(brew --prefix llvm@21)/bin/clang" >> $GITHUB_ENV
+-          echo "CXX=$(brew --prefix llvm@21)/bin/clang++" >> $GITHUB_ENV
+-        fi
+-        echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> $GITHUB_ENV
+-      env:
+-        compiler: ${{ inputs.compiler }}
+-
+-    - name: Setup Compiler on Linux
+-      if: runner.os == 'Linux'
+-      shell: bash
+-      run: |
+-        # https://www.gnu.org/software/bash/manual/html_node/Shell-Parameter-Expansion.html
+-        vers="${compiler#*-}"
+-        os_codename="`cat /etc/os-release | grep UBUNTU_CODENAME | cut -d = -f 2`"
+-        sudo apt-get update
+-        if [[ "${compiler}" == *"gcc"* ]]; then
+-          sudo apt-get install -y gcc-${vers} g++-${vers} lld
+-          echo "CC=gcc-${vers}" >> $GITHUB_ENV
+-          echo "CXX=g++-${vers}" >> $GITHUB_ENV
+-        else
+-          if ! sudo apt install -y clang-${vers}; then
+-            curl https://apt.llvm.org/llvm-snapshot.gpg.key | sudo apt-key add -
+-            echo "deb https://apt.llvm.org/${os_codename}/ llvm-toolchain-${os_codename}-${vers} main" | sudo tee -a /etc/apt/sources.list
+-            sudo apt-get update
+-            sudo apt-get install -y clang-${vers}
+-          fi
+-          echo "CC=clang-${vers}" >> $GITHUB_ENV
+-          echo "CXX=clang++-${vers}" >> $GITHUB_ENV
+-        fi
+-      env:
+-        compiler: ${{ inputs.compiler }}
+-
+-    - name: Save Compiler on Windows Systems
+-      if: runner.os == 'Windows'
+-      shell: powershell
+-      env:
+-        compiler: ${{ inputs.compiler }}
+-      run: |
+-        if ( "$env:compiler" -imatch "clang" )
+-        {
+-          $ver="$env:compiler".split("-")[1]
+-          choco install llvm --version=$ver --no-progress -my
+-          clang --version
+-          #
+-          $env:CC="clang"
+-          $env:CXX="clang++"
+-          echo "CC=clang" >> $env:GITHUB_ENV
+-          echo "CXX=clang++" >> $env:GITHUB_ENV
+-        }
+-        elseif ( "$env:compiler" -imatch "msvc" )
+-        {
+-          # MSVC is builtin in container image
+-        }
+-        else
+-        {
+-          echo "Unsupported compiler - fix YAML file"
+-        }
+-
++name: 'Setup Compiler'
++description: 'This PR sets up the compiler for the job'
++
++runs:
++  using: composite
++  steps:
++
++    - name: Setup Compiler on MacOS
++      if: runner.os == 'macOS'
++      shell: bash
++      run: |
++        vers="${compiler#*-}"
++        if [[ "${{ matrix.compiler }}" == *"gcc"* ]]; then
++          brew install "gcc@$vers"
++          echo "CC=gcc-${vers}" >> $GITHUB_ENV
++          echo "CXX=g++-${vers}" >> $GITHUB_ENV
++        else
++          if [[ "$(uname -m)" == "x86_64" ]]; then
++            brew install llvm@15
++            echo "CC=/usr/local/opt/llvm@15/bin/clang" >> $GITHUB_ENV
++            echo "CXX=/usr/local/opt/llvm@15/bin/clang++" >> $GITHUB_ENV
++          else
++            echo "CC=/opt/homebrew/opt/llvm@20/bin/clang" >> $GITHUB_ENV
++            echo "CXX=/opt/homebrew/opt/llvm@20/bin/clang++" >> $GITHUB_ENV
++          fi
++        fi
++        echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> $GITHUB_ENV
++      env:
++        compiler: ${{ matrix.compiler }}
++
++    - name: Setup Compiler on Linux
++      if: runner.os == 'Linux'
++      shell: bash
++      run: |
++        # https://www.gnu.org/software/bash/manual/html_node/Shell-Parameter-Expansion.html
++        vers="${compiler#*-}"
++        os_codename="`cat /etc/os-release | grep UBUNTU_CODENAME | cut -d = -f 2`"
++        if [[ "${{ matrix.compiler }}" == *"gcc"* ]]; then
++          sudo apt install -y gcc-${vers} g++-${vers} lld
++          echo "CC=gcc-${vers}" >> $GITHUB_ENV
++          echo "CXX=g++-${vers}" >> $GITHUB_ENV
++        else
++          if ! sudo apt install -y clang-${vers}; then
++            curl https://apt.llvm.org/llvm-snapshot.gpg.key | sudo apt-key add -
++            echo "deb https://apt.llvm.org/${os_codename}/ llvm-toolchain-${os_codename}-${vers} main" | sudo tee -a /etc/apt/sources.list
++            sudo apt-get update
++            sudo apt-get install -y clang-${vers}
++          fi
++          echo "CC=clang-${vers}" >> $GITHUB_ENV
++          echo "CXX=clang++-${vers}" >> $GITHUB_ENV
++        fi
++      env:
++        compiler: ${{ matrix.compiler }}
++
++    - name: Save Compiler on Windows Systems
++      if: runner.os == 'Windows'
++      shell: powershell
++      run: |
++        if ( "${{ matrix.compiler }}" -imatch "clang" )
++        {
++          $ver="${{ matrix.compiler }}".split("-")[1]
++          choco install llvm --version=$ver --no-progress -my
++          clang --version
++          #
++          $env:CC="clang"
++          $env:CXX="clang++"
++          echo "CC=clang" >> $env:GITHUB_ENV
++          echo "CXX=clang++" >> $env:GITHUB_ENV
++        }
++        elseif ( "${{ matrix.compiler }}" -imatch "msvc" )
++        {
++          # MSVC is builtin in container image
++        }
++        else
++        {
++          echo "Unsupported compiler - fix YAML file"
++        }
++
+diff --git a/.github/workflows/bazel.yml b/.github/workflows/bazel.yml
+deleted file mode 100644
+index 83c6c76edebcf9cd39a9dacc3bfd6c5131f7ee99..0000000000000000000000000000000000000000
+--- a/.github/workflows/bazel.yml
++++ /dev/null
+@@ -1,63 +0,0 @@
+-# Best-effort, non-gating Bazel build. CMake is the supported build for
+-# CppInterOp; this job must NEVER gate a PR (continue-on-error). The build/test
+-# steps run for real and surface a regression as a warning, not a false green.
+-#
+-# The cppyy sibling is cloned from the compiler-research default branch — it
+-# provides the cppyy_bazel module (cppyy/bazel/). That module is still landing
+-# across the four repos' Bazel PRs; until it merges this best-effort job may fail
+-# (non-gating). Cloning the default branch means no follow-up PR is needed once
+-# it does — the job goes green on its own.
+-name: bazel (best-effort)
+-
+-on:
+-  pull_request:
+-    branches: [main]
+-  push:
+-    branches: [main]
+-
+-permissions:
+-  contents: read
+-
+-jobs:
+-  bazel:
+-    name: bazel (best-effort) llvm${{ matrix.llvm }}
+-    runs-on: ubuntu-24.04
+-    continue-on-error: true
+-    strategy:
+-      fail-fast: false
+-      matrix:
+-        llvm: ["22"]
+-    steps:
+-      # No `path:` -> CppInterOp is $GITHUB_WORKSPACE; cppyy is cloned alongside
+-      # it so the local_path_override (../cppyy/bazel) resolves.
+-      - name: Checkout CppInterOp
+-        uses: actions/checkout@v4
+-
+-      - name: Clone cppyy sibling (provides the cppyy_bazel module)
+-        run: |
+-          set -eux
+-          cd "$GITHUB_WORKSPACE/.."
+-          git clone --depth=1 \
+-            "https://github.com/compiler-research/cppyy.git"
+-
+-      - name: Setup LLVM ${{ matrix.llvm }}
+-        uses: compiler-research/ci-workflows/actions/setup-llvm@main
+-        with:
+-          version: ${{ matrix.llvm }}
+-          os: ubuntu-24.04
+-
+-      - name: Point LLVM_DIR at the tree root for the @llvm Bazel extension
+-        run: |
+-          # setup-llvm sets LLVM_DIR=<prefix>/lib/cmake/llvm (CMake convention);
+-          # the @llvm Bazel extension needs the tree root holding bin/llvm-config.
+-          echo "LLVM_DIR=${GITHUB_WORKSPACE}/install" >> "$GITHUB_ENV"
+-
+-      - name: bazel build //...
+-        run: |
+-          bazelisk build //... \
+-            || echo "::warning::bazel build //... failed (best-effort, non-gating)"
+-
+-      - name: bazel test //:tests
+-        run: |
+-          bazelisk test //:tests \
+-            || echo "::warning::bazel test //:tests failed (best-effort, non-gating)"
+diff --git a/.github/workflows/clang-format.yml b/.github/workflows/clang-format.yml
+deleted file mode 100644
+index d9ad7d1a32f7f0ac68b531e211300f62a358a546..0000000000000000000000000000000000000000
+--- a/.github/workflows/clang-format.yml
++++ /dev/null
+@@ -1,50 +0,0 @@
+-name: clang-format
+-
+-on:
+-  pull_request:
+-    paths:
+-      - '**.h'
+-      - '**.cpp'
+-
+-concurrency:
+-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+-  cancel-in-progress: true
+-
+-jobs:
+-  precheckin:
+-    runs-on: ubuntu-22.04
+-    steps:
+-      - name: Checkout PR branch
+-        uses: actions/checkout@v6
+-        with:
+-          ref: ${{ github.event.pull_request.head.sha }}
+-          fetch-depth: 0
+-
+-      - name: Setup Python
+-        uses: actions/setup-python@v6
+-        with:
+-          python-version: "3.11"
+-
+-      - name: Install clang-format
+-        run: |
+-          curl https://apt.llvm.org/llvm-snapshot.gpg.key | sudo apt-key add -
+-          os_codename="`cat /etc/os-release | grep UBUNTU_CODENAME | cut -d = -f 2`"
+-          echo "deb https://apt.llvm.org/${os_codename}/ llvm-toolchain-${os_codename}-18 main" | sudo tee -a /etc/apt/sources.list
+-          sudo apt update
+-          sudo apt install -y clang-format-18
+-
+-      - name: Run git-clang-format
+-        run: |
+-          PR_BASE=$(git rev-list ${{ github.event.pull_request.head.sha }} ^${{ github.event.pull_request.base.sha }} | tail --lines 1 | xargs -I {} git rev-parse {}~1)
+-          echo "running git clang-format against $PR_BASE commit"
+-          git \
+-          -c color.ui=always \
+-          -c diff.wsErrorHighlight=all \
+-          -c color.diff.whitespace='red reverse' \
+-          clang-format-18 --diff --binary clang-format-18 --commit $PR_BASE -- include/ lib/ || \
+-          (echo "Please run the following git-clang-format locally to fix the formatting: \n
+-                git-clang-format HEAD~\n
+-                for multiple commits we should place the formatting changes in the related commit with:\n
+-                \t\tgit rebase -i -x \"git-clang-format-18 main && git commit -a --allow-empty --fixup=HEAD\" --strategy-option=theirs origin/main\n
+-                \t\t Then inspect the results with: git log --oneline\n
+-                \t\t Then squash without poluting the history with: git rebase --autosquash -i main\n" && exit 1)
+diff --git a/.github/workflows/clang-tidy-review-post.yml b/.github/workflows/clang-tidy-review-post.yml
+deleted file mode 100644
+index f1aecb0d46a209ea9637b99f72d124410db0f7f0..0000000000000000000000000000000000000000
+--- a/.github/workflows/clang-tidy-review-post.yml
++++ /dev/null
+@@ -1,30 +0,0 @@
+-name: Post clang-tidy review comments
+-
+-on:
+-  workflow_run:
+-    workflows: ["clang-tidy-review"]
+-    types:
+-      - completed
+-
+-permissions:
+-  checks: write
+-  pull-requests: write
+-
+-concurrency:
+-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+-  cancel-in-progress: true
+-
+-jobs:
+-  build:
+-    runs-on: ubuntu-22.04
+-
+-    steps:
+-      - name: Post review comments
+-        id: post-review
+-        uses: ZedThree/clang-tidy-review/post@v0.21.0
+-        with:
+-          max_comments: 10
+-
+-       # If there are any comments, fail the check
+-      - if: steps.post-review.outputs.total_comments > 0
+-        run: exit 1
+\ No newline at end of file
+diff --git a/.github/workflows/clang-tidy-review.yml b/.github/workflows/clang-tidy-review.yml
+deleted file mode 100644
+index cc3208479e93a69adecc86d5d8d3bf4fcd04b075..0000000000000000000000000000000000000000
+--- a/.github/workflows/clang-tidy-review.yml
++++ /dev/null
+@@ -1,69 +0,0 @@
+-name: clang-tidy-review
+-
+-on:
+-  pull_request:
+-    paths:
+-      - '**.h'
+-      - '**.cpp'
+-
+-concurrency:
+-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+-  cancel-in-progress: true
+-
+-jobs:
+-  review:
+-    runs-on: ubuntu-22.04
+-    steps:
+-      - name: Checkout PR branch
+-        uses: actions/checkout@v6
+-
+-      - name: Setup Python
+-        uses: actions/setup-python@v6
+-        with:
+-          python-version: "3.11"
+-
+-      - name: Install LLVM and Clang
+-        uses: KyleMayes/install-llvm-action@v2.0.9
+-        with:
+-          version: "21.1.8"
+-
+-      - name: install lit
+-        run: pip install lit
+-
+-      - name: Run clang-tidy
+-        uses: ZedThree/clang-tidy-review@v0.21.0
+-        id: review
+-        with:
+-          build_dir: build
+-          # llvm-dev provides linkable libLLVMTableGen.a for building
+-          # cppinterop-tblgen. The KyleMayes binary LLVM distribution has
+-          # incompatible .a files. The system LLVM version doesn't need to
+-          # match CppInterOp's minimum (19) since the TableGen library API
+-          # is stable — only the tblgen binary is built against it. The
+-          # real CppInterOp analysis uses the KyleMayes LLVM via LLVM_DIR.
+-          apt_packages: cmake,libxml2,libxml2-dev,libtinfo-dev,zlib1g-dev,libzstd-dev,llvm-dev
+-          split_workflow: true
+-          config_file: .clang-tidy
+-          # Two-stage cmake: (1) build cppinterop-tblgen against system
+-          # LLVM, (2) configure CppInterOp against KyleMayes LLVM with the
+-          # native tblgen binary, then generate .inc files.
+-          cmake_command: >
+-            SYSTEM_LLVM_DIR=$(find /usr/lib/llvm-* -path '*/cmake/llvm/LLVMConfig.cmake' -printf '%h' -quit 2>/dev/null || echo "/usr/lib/llvm-18/lib/cmake/llvm") &&
+-            cmake . -B tblgen_build -DCMAKE_BUILD_TYPE=Release
+-            -DLLVM_DIR=$SYSTEM_LLVM_DIR
+-            -DCPPINTEROP_BUILD_TABLEGEN_ONLY=ON &&
+-            cmake --build tblgen_build --target cppinterop-tblgen --parallel $(nproc) &&
+-            TBLGEN_EXE=$(find $(pwd)/tblgen_build -name cppinterop-tblgen -type f | head -1) &&
+-            cmake . -B build -DCMAKE_BUILD_TYPE="Release"
+-            -DCMAKE_C_COMPILER="$GITHUB_WORKSPACE/llvm/bin/clang"
+-            -DCMAKE_CXX_COMPILER="$GITHUB_WORKSPACE/llvm/bin/clang++"
+-            -DLLVM_DIR="$GITHUB_WORKSPACE/llvm"
+-            -DBUILD_SHARED_LIBS=ON
+-            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+-            -DCPPINTEROP_TABLEGEN_EXE=$TBLGEN_EXE &&
+-            cd build &&
+-            cmake --build . --target CppInterOpTableGen --parallel $(nproc) &&
+-            cmake --build . --target googletest --parallel $(nproc)
+-
+-      - name: Upload artifacts
+-        uses: ZedThree/clang-tidy-review/upload@v0.21.0
+diff --git a/.github/workflows/cppjit.yml b/.github/workflows/cppjit.yml
+deleted file mode 100644
+index 2ded95e15dc89e48ed299a23454bad2a0d0771dc..0000000000000000000000000000000000000000
+--- a/.github/workflows/cppjit.yml
++++ /dev/null
+@@ -1,46 +0,0 @@
+-name: cppjit
+-
+-# Build cppjit@main against the CppInterOp ref under test and run
+-# its python suite. Rows are a lean subset of cppjit's PR cells.
+-
+-on:
+-  pull_request:
+-    branches: [main]
+-  push:
+-    branches: [main]
+-  schedule:
+-    - cron: '30 20 * * *'
+-
+-concurrency:
+-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+-  cancel-in-progress: true
+-
+-permissions:
+-  contents: read
+-
+-env:
+-  # The LLVM major the cling row builds against, matching main.yml's
+-  # cling rows. The row below aliases it, so moving to the next major
+-  # is this line alone.
+-  CLING_LLVM_MAJOR: &cling_llvm_major '22'
+-
+-jobs:
+-  test-cppjit:
+-    name: ${{ matrix.name }}
+-    strategy:
+-      fail-fast: false
+-      matrix:
+-        include:
+-          - { name: ubu24-x86-llvm23-vg, os: ubuntu-24.04, llvm: '23', flavor: '', vg: true }
+-          - { name: ubu24-x86-llvm22, os: ubuntu-24.04, llvm: '22', flavor: '' }
+-          - { name: ubu24-x86-cling, os: ubuntu-24.04, llvm: *cling_llvm_major, flavor: cling }
+-          - { name: osx26-arm-llvm23, os: macos-26, llvm: '23', flavor: system }
+-    uses: compiler-research/ci-workflows/.github/workflows/cppjit.yml@main
+-    with:
+-      cppinterop-ref: ${{ github.event.pull_request.head.sha || github.sha }}
+-      os: ${{ matrix.os }}
+-      llvm-version: ${{ matrix.llvm }}
+-      llvm-flavor: ${{ matrix.flavor }}
+-      llvm-flavor-version: ${{ matrix.flavor == 'cling' && format('cling-llvm{0}', matrix.llvm) || '' }}
+-      python-version: '3.14'
+-      valgrind: ${{ matrix.vg || false }}
+diff --git a/.github/workflows/deploy-pages.yml b/.github/workflows/deploy-pages.yml
+deleted file mode 100644
+index 25c27597ef0f0bda9b0a4ec0d5a3161453b714eb..0000000000000000000000000000000000000000
+--- a/.github/workflows/deploy-pages.yml
++++ /dev/null
+@@ -1,138 +0,0 @@
+-name: Build and Deploy
+-
+-on:
+-  workflow_dispatch:
+-  push:
+-    branches:
+-    - main
+-  schedule:
+-    - cron: '30 20 * * *' # Warning: Timezone dep - 20:00 is 1:00
+-
+-permissions:
+-  contents: read
+-  pages: write
+-  id-token: write
+-
+-env:
+-  EM_VERSION: 6.0.8
+-  EM_CACHE_FOLDER: 'emsdk-cache'
+-  BUILD_STATIC_LIBRARY: Off
+-
+-jobs:
+-  build:
+-    runs-on: ${{ matrix.os }}
+-
+-    strategy:
+-      fail-fast: false
+-      matrix:
+-        # arch + wasm shape mirror emscripten.yml's matrix (see comment there).
+-        include:
+-          - { name: osx26-arm-emscr-llvm23, os: macos-26, arch: arm64, clang-runtime: '23', wasm: 'true' }
+-
+-    steps:
+-    - uses: actions/checkout@v6
+-
+-    - name: Set up Python
+-      uses: actions/setup-python@v6
+-      with:
+-        python-version: '3.11'
+-
+-    - name: Save PR Info
+-      uses: ./.github/actions/Miscellaneous/Save_PR_Info
+-
+-    - name: Setup default Build Type
+-      uses: ./.github/actions/Miscellaneous/Select_Default_Build_Type
+-
+-    - name: install mamba
+-      uses: mamba-org/setup-micromamba@main
+-      with:
+-        init-shell: >-
+-          ${{ runner.os == 'Windows' && 'powershell' || 'bash' }}
+-
+-    - name: Setup cache
+-      id: cache-system-libraries
+-      uses: actions/cache@v6
+-      with:
+-        path: ${{env.EM_CACHE_FOLDER}}
+-        key: ${{env.EM_VERSION}}-${{ matrix.os }}
+-
+-    - uses: emscripten-core/setup-emsdk@v16
+-      with:
+-        version: ${{env.EM_VERSION}}
+-        actions-cache-folder: ${{env.EM_CACHE_FOLDER}}
+-        cache-key: ${{env.EM_VERSION}}-${{ matrix.os }}
+-
+-    # Same wasm-cell consumer step as emscripten.yml.
+-    - name: Setup llvm-wasm cell
+-      uses: compiler-research/ci-workflows/actions/setup-recipe@main
+-      with:
+-        recipe: llvm-wasm
+-        version: ${{ matrix.clang-runtime }}-emsdk${{env.EM_VERSION}}
+-        os: ${{ matrix.os }}
+-        arch: ${{ matrix.arch }}
+-
+-    - name: Build and test CppInterOp
+-      uses: ./.github/actions/Build_and_Test_CppInterOp
+-      with:
+-        clang_runtime: ${{ matrix.clang-runtime }}
+-        wasm: ${{ matrix.wasm }}
+-
+-    - name: Build xeus-cpp
+-      shell: bash -l {0}
+-      run: |
+-        micromamba activate CppInterOp-wasm
+-        git clone --depth=1 --branch cppinterop-v2.0 https://github.com/compiler-research/xeus-cpp.git
+-        cd ./xeus-cpp
+-        mkdir build
+-        cd build
+-        export CMAKE_SYSTEM_PREFIX_PATH=${{ env.PREFIX }}
+-        emcmake cmake -G Ninja \
+-          -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}          \
+-          -DCMAKE_PREFIX_PATH=${{ env.PREFIX }}             \
+-          -DCMAKE_INSTALL_PREFIX=${{ env.PREFIX }}          \
+-          -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ON            \
+-          -DXEUS_CPP_RESOURCE_DIR=${{ env.LLVM_BUILD_DIR }}/lib/clang/${{ matrix.clang-runtime }} \
+-          -DSYSROOT_PATH=${{ env.SYSROOT_PATH }}                     \
+-          ..
+-        emmake ninja install
+-
+-    - name: Test xeus-cpp C++ Emscripten
+-      shell: bash -l {0}
+-      run: |
+-        set -e
+-        micromamba activate CppInterOp-wasm
+-        cd ./xeus-cpp/build/test
+-        node test_xeus_cpp.js
+-
+-    - name: Jupyter Lite integration
+-      shell: bash -l {0}
+-      run: |
+-          cd ./xeus-cpp/
+-          micromamba create -n xeus-lite-host jupyterlite-core jupyterlite-xeus jupyter_server jupyterlab notebook python-libarchive-c -c conda-forge
+-          micromamba activate xeus-lite-host
+-          jupyter lite build --XeusAddon.prefix=${{ env.PREFIX }} \
+-                             --contents notebooks/xeus-cpp-lite-demo.ipynb \
+-                             --contents notebooks/tinyraytracer.ipynb \
+-                             --contents notebooks/images/marie.png \
+-                             --contents notebooks/audio/audio.wav \
+-                             --XeusAddon.mounts="${{ env.PREFIX }}/share/xeus-cpp/tagfiles:/share/xeus-cpp/tagfiles" \
+-                             --XeusAddon.mounts="${{ env.PREFIX }}/etc/xeus-cpp/tags.d:/etc/xeus-cpp/tags.d" --output-dir dist
+-
+-    - name: Upload artifact
+-      uses: actions/upload-pages-artifact@v3
+-      with:
+-        path: ./xeus-cpp/dist/
+-
+-  deploy:
+-    needs: build
+-    permissions:
+-      pages: write
+-      id-token: write
+-    environment:
+-      name: github-pages
+-      url: ${{ steps.deployment.outputs.page_url }}
+-    runs-on: ubuntu-22.04
+-    steps:
+-      - name: Deploy to GitHub Pages
+-        id: deployment
+-        uses: actions/deploy-pages@v4
+diff --git a/.github/workflows/emscripten.yml b/.github/workflows/emscripten.yml
+deleted file mode 100644
+index 9378b02cbb9ba3b2fe6e41223fedff65337a6a6b..0000000000000000000000000000000000000000
+--- a/.github/workflows/emscripten.yml
++++ /dev/null
+@@ -1,203 +0,0 @@
+-name: WASM
+-on:
+-  pull_request:
+-    branches: [main]
+-  push:
+-    branches: [main]
+-  release:
+-    types: [published]
+-  schedule:
+-    - cron: '30 20 * * *' # Warning: Timezone dep - 20:00 is 1:00
+-
+-concurrency:
+-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+-  cancel-in-progress: true
+-
+-env:
+-  EM_VERSION: 6.0.8
+-  EM_CACHE_FOLDER: 'emsdk-cache'
+-  BUILD_STATIC_LIBRARY: ${{ github.event_name == 'schedule' && 'On' || 'Off' }}
+-
+-jobs:
+-  build:
+-    name: ${{ matrix.name }}
+-    runs-on: ${{ matrix.os }}
+-    strategy:
+-      fail-fast: false
+-      matrix:
+-        # clang-runtime + arch are per-row: the cell key is the
+-        # (recipe, version, os, arch) tuple cells.yaml indexes by.
+-        # Deriving arch from `runner.arch` matches github-hosted runners
+-        # but picks up the host arch under nektos/act, missing the cell.
+-        # YAML-quote `wasm` / `skip-in-prs` so workflow `if:` checks
+-        # comparing them work uniformly under act and github-hosted.
+-        include:
+-          - { name: ubu24-arm-emscr-llvm23,   os: ubuntu-24.04-arm, arch: arm64,  clang-runtime: &clang_rt '23', wasm: 'true' }
+-          - { name: osx26-arm-emscr-llvm23,   os: macos-26,         arch: arm64,  clang-runtime: *clang_rt, wasm: 'true' }
+-          - { name: ubu24-x86-emscr-llvm23,   os: ubuntu-24.04,     arch: x86_64, clang-runtime: *clang_rt, wasm: 'true' }
+-          - { name: win2025-x86-emscr-llvm23, os: windows-2025,     arch: x86_64, clang-runtime: *clang_rt, wasm: 'true' }
+-
+-    steps:
+-    - uses: actions/checkout@v6
+-      if: ${{ !(github.event_name == 'pull_request' && matrix.skip-in-prs == 'true') }}
+-
+-    - name: Setup cache
+-      id: cache-system-libraries
+-      uses: actions/cache@v6
+-      with:
+-        path: ${{env.EM_CACHE_FOLDER}}
+-        key: ${{env.EM_VERSION}}-${{ matrix.os }}
+-
+-    - uses: emscripten-core/setup-emsdk@v16
+-      with:
+-        version: ${{env.EM_VERSION}}
+-        actions-cache-folder: ${{env.EM_CACHE_FOLDER}}
+-        cache-key: ${{env.EM_VERSION}}-${{ matrix.os }}
+-
+-    - name: Setup default Build Type
+-      if: ${{ !(github.event_name == 'pull_request' && matrix.skip-in-prs == 'true') }}
+-      uses: ./.github/actions/Miscellaneous/Select_Default_Build_Type
+-
+-    - name: Install deps on Linux
+-      if: ${{ runner.os == 'Linux' && !(github.event_name == 'pull_request' && matrix.skip-in-prs == 'true') }}
+-      run: |
+-        # cmake is preinstalled on github-hosted ubuntu-24.04 but absent
+-        # from catthehacker/ubuntu:act-24.04; install it so bin/repro works.
+-        sudo apt-get update
+-        sudo apt-get install -y --no-install-recommends cmake ninja-build
+-
+-    # No build-on-miss: a cache miss hard-fails the row instead of
+-    # silently inline-building (~30 min). Forces recipe-side drift to
+-    # surface immediately.
+-    - name: Setup llvm-wasm cell
+-      if: ${{ !(github.event_name == 'pull_request' && matrix.skip-in-prs == 'true') }}
+-      uses: compiler-research/ci-workflows/actions/setup-recipe@main
+-      with:
+-        recipe: llvm-wasm
+-        version: ${{ matrix.clang-runtime }}-emsdk${{env.EM_VERSION}}
+-        os: ${{ matrix.os }}
+-        arch: ${{ matrix.arch }}
+-
+-    - name: install mamba
+-      if: ${{ !(github.event_name == 'pull_request' && matrix.skip-in-prs == 'true') }}
+-      uses: mamba-org/setup-micromamba@main
+-      with:
+-        init-shell: >-
+-          ${{ runner.os == 'Windows' && 'powershell' || 'bash' }}
+-
+-    - name: micromamba shell hook
+-      if: ${{ runner.os == 'Windows' && !(github.event_name == 'pull_request' && matrix.skip-in-prs == 'true') }}
+-      shell: powershell
+-      run: |
+-        micromamba shell hook -s cmd.exe --root-prefix C:\Users\runneradmin\micromamba-root
+-
+-    - name: Set up MSVC developer environment
+-      if: ${{ runner.os == 'Windows' && !(github.event_name == 'pull_request' && matrix.skip-in-prs == 'true') }}
+-      uses: ilammy/msvc-dev-cmd@v1.13.0
+-
+-    - name: Build and test CppInterOp
+-      if: ${{ !(github.event_name == 'pull_request' && matrix.skip-in-prs == 'true') }}
+-      uses: ./.github/actions/Build_and_Test_CppInterOp
+-      with:
+-        clang_runtime: ${{ matrix.clang-runtime }}
+-        wasm: ${{ matrix.wasm }}
+-
+-    - name: Build xeus-cpp on Unix Systems
+-      if: ${{ runner.os != 'windows' && !(github.event_name == 'pull_request' && matrix.skip-in-prs == 'true') }}
+-      shell: bash -l {0}
+-      run: |
+-        set -e
+-        micromamba activate CppInterOp-wasm
+-        # Track xeus-cpp's cppinterop-v2.0 branch: the post-typing API
+-        # introduced by the strong-typing change is not yet on xeus-cpp main.
+-        git clone --depth=1 --branch cppinterop-v2.0 \
+-          https://github.com/compiler-research/xeus-cpp.git
+-        cd ./xeus-cpp
+-        mkdir build
+-        cd build
+-        export CMAKE_SYSTEM_PREFIX_PATH=${{ env.PREFIX }}
+-        emcmake cmake -G Ninja \
+-          -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}          \
+-          -DCMAKE_PREFIX_PATH=${{ env.PREFIX }}             \
+-          -DCMAKE_INSTALL_PREFIX=${{ env.PREFIX }}          \
+-          -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ON            \
+-          -DXEUS_CPP_RESOURCE_DIR=${{ env.LLVM_BUILD_DIR }}/lib/clang/${{ matrix.clang-runtime }} \
+-          -DSYSROOT_PATH=${{ env.SYSROOT_PATH }}                     \
+-          ..
+-        emmake ninja install
+-
+-    - name: Build xeus-cpp on Windows systems
+-      if: ${{ runner.os == 'windows' && !(github.event_name == 'pull_request' && matrix.skip-in-prs == 'true') }}
+-      shell: powershell
+-      run: |
+-        micromamba activate CppInterOp-wasm
+-        # Track xeus-cpp's cppinterop-v2.0 branch: the post-typing API
+-        # introduced by the strong-typing change is not yet on xeus-cpp main.
+-        git clone --depth=1 --branch cppinterop-v2.0 `
+-          https://github.com/compiler-research/xeus-cpp.git
+-        cd .\xeus-cpp
+-        mkdir build
+-        cd build
+-        $env:CMAKE_SYSTEM_PREFIX_PATH="${{ env.PREFIX }}"
+-        emcmake cmake -G Ninja `
+-          -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}          `
+-          -DCMAKE_PREFIX_PATH=${{ env.PREFIX }}             `
+-          -DCMAKE_INSTALL_PREFIX=${{ env.PREFIX }}          `
+-          -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ON            `
+-          -DXEUS_CPP_RESOURCE_DIR=${{ env.LLVM_BUILD_DIR }}\lib\clang\${{ matrix.clang-runtime }} `
+-          -DSYSROOT_PATH=${{ env.SYSROOT_PATH }}                `
+-          ..
+-        emmake ninja install
+-
+-    - name: Test xeus-cpp C++ Emscripten on Unix Systems
+-      if: ${{ runner.os != 'windows' && !(github.event_name == 'pull_request' && matrix.skip-in-prs == 'true') }}
+-      shell: bash -l {0}
+-      run: |
+-        set -e
+-        micromamba activate CppInterOp-wasm
+-        cd ./xeus-cpp/build/test
+-        node test_xeus_cpp.js
+-
+-    - name: Test xeus-cpp C++ Emscripten on Windows Systems
+-      if: ${{ runner.os == 'windows' && !(github.event_name == 'pull_request' && matrix.skip-in-prs == 'true') }}
+-      shell: powershell
+-      run: |
+-        function Error-OnFailure {
+-          param (
+-              [Parameter(Mandatory)]
+-              [ScriptBlock]$Command
+-          )
+-
+-         & $Command
+-
+-         if ($LASTEXITCODE -ne 0) {
+-            exit $LASTEXITCODE
+-         }
+-        }
+-        micromamba activate CppInterOp-wasm
+-        cd .\xeus-cpp\build\test
+-        node test_xeus_cpp.js
+-        echo "Running test_xeus_cpp in Firefox"
+-
+-        Error-OnFailure { python.exe $env:EMSDK/upstream/emscripten/emrun.py --browser="firefox.exe" --kill_exit --timeout 90 --browser-args="--headless"  test_xeus_cpp.html }
+-        echo "Running test_xeus_cpp in Chromium"
+-        Error-OnFailure { python.exe $env:EMSDK/upstream/emscripten/emrun.py --browser="chrome.exe" --kill_exit --timeout 90 --browser-args="--headless --no-sandbox"  test_xeus_cpp.html }
+-
+-
+-    - name: Jupyter Lite integration
+-      if: ${{ runner.os != 'windows' && !(github.event_name == 'pull_request' && matrix.skip-in-prs == 'true') }}
+-      shell: bash -l {0}
+-      run: |
+-          cd ./xeus-cpp/
+-          micromamba create -n xeus-lite-host jupyterlite-core jupyterlite-xeus jupyter_server jupyterlab notebook python-libarchive-c -c conda-forge -q --strict-channel-priority
+-          micromamba activate xeus-lite-host
+-          jupyter lite build --XeusAddon.prefix=${{ env.PREFIX }} --contents notebooks/xeus-cpp-lite-demo.ipynb --contents notebooks/tinyraytracer.ipynb --contents notebooks/images/marie.png --contents notebooks/audio/audio.wav --output-dir dist
+-
+-    - name: Jupyter Lite integration
+-      if: ${{ runner.os == 'windows' && !(github.event_name == 'pull_request' && matrix.skip-in-prs == 'true')}}
+-      shell: powershell
+-      run: |
+-          cd .\xeus-cpp\
+-          micromamba create -n xeus-lite-host jupyterlite-core jupyterlite-xeus jupyter_server jupyterlab notebook python-libarchive-c -c conda-forge -q --strict-channel-priority
+-          micromamba activate xeus-lite-host
+-          jupyter lite build --XeusAddon.prefix=${{ env.PREFIX }} --contents notebooks/xeus-cpp-lite-demo.ipynb --contents notebooks/tinyraytracer.ipynb --contents notebooks/images/marie.png --contents notebooks/audio/audio.wav --output-dir dist
+diff --git a/.github/workflows/line-endings.yml b/.github/workflows/line-endings.yml
+deleted file mode 100644
+index 125852e6b5190c4479eaf21ea1873eb73404a33c..0000000000000000000000000000000000000000
+--- a/.github/workflows/line-endings.yml
++++ /dev/null
+@@ -1,62 +0,0 @@
+-name: Line endings
+-
+-# Whitespace hygiene: forbid CRLF/mixed line endings anywhere in the
+-# tree, and forbid trailing whitespace on any line a PR adds or
+-# changes. A `.gitattributes` with `* text=auto eol=lf` would catch
+-# CRLF at commit time on contributor machines, but this CI check
+-# stays as the guarantee for the canonical history regardless of
+-# local config.
+-
+-on:
+-  pull_request:
+-    branches: [main]
+-
+-concurrency:
+-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+-  cancel-in-progress: true
+-
+-jobs:
+-  text-hygiene:
+-    name: Forbid CRLF and trailing whitespace
+-    runs-on: ubuntu-latest
+-    steps:
+-      - uses: actions/checkout@v6
+-        with:
+-          # Need the PR base in history so `git diff --check` can compare
+-          # against it. `ref: head.sha` makes HEAD point at the PR tip
+-          # rather than the synthetic merge ref, so the diff range below
+-          # corresponds to what the PR actually adds.
+-          ref: ${{ github.event.pull_request.head.sha }}
+-          fetch-depth: 0
+-
+-      - name: Scan tracked files for CRLF / mixed line endings
+-        shell: bash
+-        run: |
+-          set -eu
+-          # `git ls-files --eol` columns: i/<eol>  w/<eol>  attr/...  <path>.
+-          # Check the index column (`i/`) so a contributor's local CRLF in
+-          # the working tree alone (e.g. a Windows checkout without
+-          # `core.autocrlf`) doesn't trip CI -- only what's committed
+-          # counts. Binary files get `i/-text` and are skipped here.
+-          bad=$(git ls-files --eol \
+-                  | awk '$1 == "i/crlf" || $1 == "i/mixed" { print $4 }')
+-          if [ -n "$bad" ]; then
+-            printf '::error::Files committed with CRLF or mixed line endings:\n%s\n' "$bad"
+-            printf '::notice::To fix locally: git add --renormalize <file> && git commit\n'
+-            exit 1
+-          fi
+-          echo "All tracked text files use LF line endings."
+-
+-      - name: Forbid trailing whitespace introduced by this PR
+-        shell: bash
+-        run: |
+-          set -eu
+-          # `git diff --check A...HEAD` reports whitespace errors --
+-          # trailing whitespace, conflict markers, and (configurably)
+-          # mixed-indent issues -- on lines added or changed since the
+-          # merge base with A. It's the same logic git uses to render
+-          # whitespace warnings in `git diff` output. Existing trailing
+-          # whitespace on lines this PR doesn't touch is intentionally
+-          # not flagged, mirroring how `clang-format.yml` only checks
+-          # diff-introduced changes.
+-          git diff --check "${{ github.event.pull_request.base.sha }}...HEAD"
+diff --git a/.github/workflows/main.yml b/.github/workflows/main.yml
+deleted file mode 100644
+index 7aeac4e696df0064b896e252b586da751d24e899..0000000000000000000000000000000000000000
+--- a/.github/workflows/main.yml
++++ /dev/null
+@@ -1,234 +0,0 @@
+-name: CI
+-
+-on:
+-  pull_request:
+-    branches: [main]
+-  push:
+-    branches: [main]
+-  release:
+-    types: [published]
+-  schedule:
+-    - cron: '30 20 * * *' # Warning: Timezone dep - 20:00 is 1:00
+-
+-concurrency:
+-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+-  cancel-in-progress: true
+-
+-env:
+-  # The LLVM major the cling rows build against, tracking what ROOT and
+-  # root-project/llvm-project are on. The rows below alias it and the
+-  # setup-llvm step derives cling-llvm<N> / ROOT-llvm<N> from it, so
+-  # moving to the next major is this line alone.
+-  CLING_LLVM_MAJOR: &cling_llvm_major '22'
+-
+-jobs:
+-  build:
+-    name: ${{ matrix.name }}
+-    runs-on: ${{ matrix.os }}
+-    strategy:
+-      fail-fast: false
+-      matrix:
+-        # Rows omit fields that match these defaults:
+-        #   python-version:       '3.14'
+-        #   flavor:               '' (default — pull llvm-release from
+-        #                            ci-workflows' Releases cache)
+-        # arch is derived from the os slug inside setup-llvm; pass an
+-        # explicit `flavor-arch` only on hosts whose os name doesn't
+-        # carry the architecture (none of GHA's runner images today).
+-        # `flavor` selects the LLVM source per row:
+-        #   ''       latest LLVM (cells.yaml carries the cell)
+-        #   system   apt-llvm.org / brew llvm@N — for older majors
+-        #            the package manager already ships
+-        #   asan     llvm-asan recipe
+-        #   msan     llvm-msan recipe (Linux x86_64 only)
+-        #   cling    llvm-root recipe + cling built on top
+-        # `cling-patches` picks the patch set on
+-        # root-project/llvm-project for a cling row: `cling` is
+-        # cling's patches alone, `ROOT` adds ROOT's extra clang
+-        # patches. The setup step pairs it with clang-runtime.
+-        include:
+-          # Ubuntu Arm
+-          - { name: ubu24-arm-gcc12-llvm23-vg, os: ubuntu-24.04-arm, compiler: gcc-12, clang-runtime: '23', Valgrind: On }
+-          # Ubuntu X86
+-          - { name: ubu24-x86-gcc12-llvm23, os: ubuntu-24.04, compiler: gcc-12, clang-runtime: '23' }
+-          - { name: ubu24-x86-gcc12-llvm22, os: ubuntu-24.04, compiler: gcc-12, clang-runtime: '22' }
+-          - { name: ubu24-x86-clang23-llvm23-asan-ubsan, os: ubuntu-24.04, compiler: clang-23, clang-runtime: '23', sanitizer: "Address;Undefined", flavor: asan }
+-          - { name: ubu24-x86-clang23-llvm23-msan, os: ubuntu-24.04, compiler: clang-23, clang-runtime: '23', sanitizer: "Memory", flavor: msan }
+-          - { name: ubu24-x86-gcc12-llvm23-vg, os: ubuntu-24.04, compiler: gcc-12, clang-runtime: '23', Valgrind: On }
+-          - { name: ubu24-x86-gcc14-cling-asan, os: ubuntu-24.04, compiler: gcc-14, clang-runtime: *cling_llvm_major, cling: 'On', sanitizer: "Address", flavor: cling, cling-patches: cling }
+-          # selfh-ubu22-x86-gcc12-llvm22-cuda lives in `build-selfhost`
+-          # below; it's the only row that needs the dell awake.
+-          - name: ubu24-x86-gcc12-llvm22-vg
+-            os: ubuntu-24.04
+-            compiler: gcc-12
+-            clang-runtime: '22'
+-            Valgrind: On
+-          # MacOS Arm
+-          - { name: osx26-arm-clang-llvm23-cov, os: macos-26, compiler: clang, clang-runtime: '23', coverage: true }
+-          - { name: osx26-arm-clang-llvm22, os: macos-26, compiler: clang, clang-runtime: '22', flavor: system }
+-          - { name: osx26-arm-clang-cling, os: macos-26, compiler: clang, clang-runtime: *cling_llvm_major, cling: 'On', flavor: cling, cling-patches: ROOT }
+-          # MacOS X86
+-          - { name: osx26-x86-clang-llvm21, os: macos-26-intel, compiler: clang, clang-runtime: '21', flavor: system }
+-          - { name: osx26-x86-clang-cling, os: macos-26-intel, compiler: clang, clang-runtime: *cling_llvm_major, cling: 'On', flavor: cling, cling-patches: ROOT }
+-          # Windows
+-          # No windows-11-arm row: x86 (win2025-msvc-llvm22) covers the
+-          # same MSVC+LLVM22 surface, and the arm runner ships an x64
+-          # MSVC environment by default. ci-workflows can publish arm64
+-          # .libs once `arch: arm64` lands in install-build-deps and the
+-          # poisoned arm64 cache entry is purged; restore the row then.
+-          - { name: win2025-msvc-llvm22, os: windows-2025, compiler: msvc, clang-runtime: '22' }
+-          - { name: win2025-msvc-cling, os: windows-2025, compiler: msvc, clang-runtime: *cling_llvm_major, cling: 'On', flavor: cling, cling-patches: ROOT }
+-
+-    steps: &build_steps
+-    - uses: actions/checkout@v6
+-
+-    - name: Set up Python
+-      uses: actions/setup-python@v6
+-      with:
+-        python-version: ${{ matrix.python-version || '3.14' }}
+-
+-    - name: Setup default Build Type
+-      uses: ./.github/actions/Miscellaneous/Select_Default_Build_Type
+-
+-    - name: Setup compiler
+-      uses: ./.github/actions/Miscellaneous/Setup_Compiler
+-      with:
+-        compiler: ${{ matrix.compiler }}
+-
+-    - name: Install dependencies
+-      uses: ./.github/actions/Miscellaneous/Install_Dependencies
+-
+-    # One step replaces the old Restore-cache + Build_LLVM +
+-    # Setup-recipe + cling-on-top + Save-cache trio. flavor selects
+-    # the source: '' = llvm-release recipe (latest LLVM from
+-    # compiler-research/ci-workflows' Releases cache); 'system' =
+-    # apt-llvm.org or brew llvm@N for older majors the package
+-    # manager already ships; 'asan' = llvm-asan recipe; 'msan' =
+-    # llvm-msan recipe (Linux x86_64 only, bundled libc++); 'cling' =
+-    # llvm-root recipe + cling built on top inside the action.
+-    # `os:` reads matrix.self-hosted-os first so the self-hosted CUDA
+-    # row (whose matrix.os is the runs-on label array
+-    # `[self-hosted, cuda, heavy]`) can supply a string slug for
+-    # setup-llvm's string-typed input. Hosted-runner rows leave
+-    # self-hosted-os unset and fall through to matrix.os, which is
+-    # already a string for them.
+-    - name: Setup LLVM ${{ matrix.clang-runtime }}${{ matrix.flavor && format(' [{0}]', matrix.flavor) || '' }}
+-      uses: compiler-research/ci-workflows/actions/setup-llvm@main
+-      with:
+-        version:         ${{ matrix.clang-runtime }}
+-        os:              ${{ matrix.self-hosted-os || matrix.os }}
+-        flavor:          ${{ matrix.flavor }}
+-        flavor-version:  ${{ matrix.cling-patches && format('{0}-llvm{1}', matrix.cling-patches, matrix.clang-runtime) || matrix.flavor-version }}
+-        cling-sanitizer: ${{ matrix.sanitizer }}
+-
+-    - name: Setup code coverage
+-      if: ${{ success() && (matrix.coverage == true) }}
+-      run: |
+-        if [[ "$RUNNER_OS" == "macOS" ]]; then
+-          brew install lcov
+-        else
+-          sudo apt-get install -y lcov
+-        fi
+-        echo "CODE_COVERAGE=1" >> $GITHUB_ENV
+-        echo "BUILD_TYPE=Debug" >> $GITHUB_ENV
+-
+-    - name: Build and test CppInterOp
+-      uses: ./.github/actions/Build_and_Test_CppInterOp
+-      with:
+-        cling: ${{ matrix.cling }}
+-        clang_runtime: ${{ matrix.clang-runtime }}
+-        documentation: ${{ matrix.documentation }}
+-        sanitizer: ${{ matrix.sanitizer }}
+-        valgrind: ${{ matrix.Valgrind }}
+-
+-    - name: Prepare code coverage report
+-      if: ${{ success() && (matrix.coverage == true) }}
+-      run: |
+-        # Create lcov report
+-        # capture coverage info
+-        if [[ "$RUNNER_OS" == "macOS" ]]; then
+-          LCOV_ARGS=(--gcov-tool "${CC%/*}/llvm-cov" --gcov-tool gcov
+-                     --ignore-errors inconsistent,format,unsupported)
+-        else
+-          LCOV_ARGS=(--gcov-tool "/usr/bin/gcov-${CC#*-}")
+-        fi
+-        lcov --directory build/ --capture --output-file coverage.info "${LCOV_ARGS[@]}"
+-        lcov --remove coverage.info '/usr/*' '/opt/homebrew/*' ${{ github.workspace }}'/install/*' --ignore-errors unused "${LCOV_ARGS[@]}" --output-file coverage.info
+-        lcov --remove coverage.info '${{ github.workspace }}/unittests/*' --ignore-errors unused "${LCOV_ARGS[@]}" --output-file coverage.info
+-        lcov --remove coverage.info  '${{ github.workspace }}/build/*' --ignore-errors unused "${LCOV_ARGS[@]}" --output-file coverage.info
+-        # output coverage data for debugging (optional)
+-        lcov --list coverage.info "${LCOV_ARGS[@]}"
+-        rm -rf ./build/
+-
+-    - name: Upload to codecov.io
+-      if: ${{ success() && (matrix.coverage == true) }}
+-      uses: codecov/codecov-action@v5
+-      with:
+-        files: ./coverage.info
+-        fail_ci_if_error: true
+-        verbose: true
+-        token: ${{ secrets.CODECOV_TOKEN }}
+-
+-    - name: Show debug info
+-      if: ${{ failure() }}
+-      shell: bash
+-      env:
+-        REPO: ${{ github.repository }}
+-        REPO_NAME: ${{ github.event.repository.name }}
+-        SHA: ${{ github.sha }}
+-        ROW: ${{ matrix.name }}
+-      run: |
+-        echo "::group::Reproduce this failure locally (requires Docker + nektos/act)"
+-        cat <<EOF
+-            git clone https://github.com/compiler-research/ci-workflows.git
+-            git clone https://github.com/$REPO.git
+-            cd $REPO_NAME
+-            git checkout $SHA
+-            ../ci-workflows/bin/repro $ROW
+-        EOF
+-        echo "::endgroup::"
+-        echo "::group::Environment"
+-        export
+-        echo "$GITHUB_ENV"
+-        echo "::endgroup::"
+-
+-    - name: Setup tmate session
+-      if: ${{ failure() && runner.debug }}
+-      uses: mxschmitt/action-tmate@v3
+-      # When debugging increase to a suitable value!
+-      timeout-minutes: 30
+-
+-  # The dell sleeps between runs; wake it before build-selfhost
+-  # dispatches to it.
+-  prepare-dell:
+-    runs-on: [self-hosted, spotter]
+-    steps:
+-      - uses: compiler-research/ci-workflows/actions/wake-on-lan@main
+-        with:
+-          mac: a4:bb:6d:51:d5:d2
+-          target-host: 192.168.100.30
+-
+-  build-selfhost:
+-    needs: prepare-dell
+-    name: ${{ matrix.name }}
+-    runs-on: ${{ matrix.os }}
+-    strategy:
+-      fail-fast: false
+-      matrix:
+-        include:
+-          # Self-hosted runs ubuntu-22.04 (jammy); no llvm-release cell
+-          # for that runner image. flavor: system pulls from
+-          # apt-llvm.org, which mirrors what the old in-line
+-          # `Install LLVM-N dependencies on self-hosted` block did.
+-          # self-hosted-os is the string slug setup-llvm needs for
+-          # downstream cache-key purposes; matrix.os here is an array
+-          # (the runs-on label set), and arrays can't flow into
+-          # string-typed action inputs.
+-          - name: selfh-ubu22-x86-gcc12-llvm22-cuda
+-            os: [self-hosted, cuda, heavy]
+-            self-hosted-os: ubuntu-22.04
+-            compiler: gcc-12
+-            clang-runtime: '22'
+-            flavor: system
+-            coverage: true
+-    steps: *build_steps
+diff --git a/.github/workflows/markdown-linter.yml b/.github/workflows/markdown-linter.yml
+deleted file mode 100644
+index daf23d009ad8c0cddf0f283516c223b9ffb3650c..0000000000000000000000000000000000000000
+--- a/.github/workflows/markdown-linter.yml
++++ /dev/null
+@@ -1,42 +0,0 @@
+----
+-name: Markdown-Linter
+-
+-on:
+-  # XXX(ci-root-integration): disabled on this branch; restore before landing.
+-  # pull_request:
+-  #   branches: [main]
+-  #   paths:
+-  #     - '**.md'
+-  workflow_dispatch:
+-
+-concurrency:
+-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+-  cancel-in-progress: true
+-
+-jobs:
+-  build:
+-    name: Linter
+-    runs-on: ubuntu-22.04
+-
+-    permissions:
+-      contents: read
+-      packages: read
+-      # To report GitHub Actions status checks
+-      statuses: write
+-
+-    steps:
+-      - name: Checkout code
+-        uses: actions/checkout@v6
+-        with:
+-          # super-linter needs the full git history to get the
+-          # list of files that changed across commits
+-          fetch-depth: 0
+-
+-      - name: Super-linter
+-        uses: super-linter/super-linter@v7.2.0
+-        env:
+-          VALIDATE_ALL_CODEBASE: false
+-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+-          VALIDATE_MARKDOWN: true
+-          DEFAULT_BRANCH: ${{ github.base_ref }}
+-          MARKDOWN_LINT_CONFIG_FILE: .markdownlint.json
+diff --git a/.github/workflows/root.yml b/.github/workflows/root.yml
+deleted file mode 100644
+index ed29bb88928d7bfc8c08e50dec7d8056bea1c942..0000000000000000000000000000000000000000
+--- a/.github/workflows/root.yml
++++ /dev/null
+@@ -1,239 +0,0 @@
+-name: ROOT
+-
+-# Build ROOT (root-project/root master) against the CppInterOp tree
+-# carried by the PR, by overwriting `interpreter/CppInterOp` in ROOT
+-# with our checkout. Any breaking change CppInterOp introduces that
+-# ROOT relies on shows up here as a configure or compile error.
+-#
+-# The job pins to the same compiler/LLVM axes as `main.yml`'s cling
+-# rows so the LLVM/Cling cache key resolves to the same string and
+-# the artifact is shared.
+-
+-on:
+-  pull_request:
+-    branches: [main]
+-  workflow_dispatch:
+-
+-concurrency:
+-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+-  cancel-in-progress: true
+-
+-env:
+-  # The LLVM major ROOT builds against, matching main.yml's cling rows.
+-  # The row below aliases it and the setup step derives ROOT-llvm<N>
+-  # from it, so moving to the next major is this line alone.
+-  CLING_LLVM_MAJOR: &cling_llvm_major '22'
+-
+-jobs:
+-  build-root:
+-    name: ${{ matrix.name }}
+-    runs-on: ${{ matrix.os }}
+-    strategy:
+-      fail-fast: false
+-      matrix:
+-        include:
+-          - { name: ubu24-x86-gcc14-cling-root, os: ubuntu-24.04, compiler: gcc-14, clang-runtime: *cling_llvm_major }
+-
+-    steps:
+-    - name: Checkout CppInterOp PR
+-      uses: actions/checkout@v6
+-      with:
+-        path: cppinterop
+-
+-    - name: Set up Python
+-      uses: actions/setup-python@v6
+-      with:
+-        python-version: '3.14'
+-
+-    - name: Setup default Build Type
+-      uses: ./cppinterop/.github/actions/Miscellaneous/Select_Default_Build_Type
+-
+-    - name: Setup compiler
+-      uses: ./cppinterop/.github/actions/Miscellaneous/Setup_Compiler
+-      with:
+-        compiler: ${{ matrix.compiler }}
+-
+-    - name: Install dependencies
+-      uses: ./cppinterop/.github/actions/Miscellaneous/Install_Dependencies
+-
+-    # ROOT consumes the same llvm-root tree the cling-on-top rows in
+-    # main.yml use. The setup-llvm action pulls llvm-root with the
+-    # ROOT-llvm<N> flavor (cling's patches plus ROOT's extra clang
+-    # patches) and builds cling on top. ROOT's bundled cling sources
+-    # in the substituted CppInterOp tree below pick this install up
+-    # via CMAKE_PREFIX_PATH.
+-    - name: Setup LLVM ${{ matrix.clang-runtime }} [cling, ROOT-llvm${{ matrix.clang-runtime }}]
+-      uses: compiler-research/ci-workflows/actions/setup-llvm@main
+-      with:
+-        version: ${{ matrix.clang-runtime }}
+-        os: ${{ matrix.os }}
+-        arch: x86_64
+-        flavor: cling
+-        flavor-version: ROOT-llvm${{ matrix.clang-runtime }}
+-
+-    - name: Verify cached LLVM/Clang layout
+-      shell: bash
+-      run: |
+-        # Fail loud on recipe-trim drift (missing cmake configs,
+-        # multiple lib/clang/<version> dirs, stripped clang headers)
+-        # so the error surfaces here rather than as an opaque ROOT
+-        # cmake/link failure several steps later.
+-        LLVM="$(dirname "$(dirname "$(dirname "$LLVM_DIR")")")"
+-        fail=0
+-        for f in \
+-            "$LLVM/lib/cmake/llvm/LLVMConfig.cmake" \
+-            "$LLVM/lib/cmake/clang/ClangConfig.cmake" \
+-            "$LLVM/lib/libclangInterpreter.a" \
+-            "$LLVM/include/clang/Basic/Module.h"; do
+-          if [[ ! -f "$f" ]]; then
+-            echo "::error::missing $f"
+-            fail=1
+-          else
+-            echo "ok: $f"
+-          fi
+-        done
+-        if [[ ! -d "$LLVM/lib/clang" ]]; then
+-          echo "::error::missing $LLVM/lib/clang"
+-          fail=1
+-        else
+-          versions=$(ls "$LLVM/lib/clang" 2>/dev/null | tr '\n' ' ')
+-          echo "lib/clang/ entries: ${versions:-<empty>}"
+-          # ROOT requires exactly one entry in this directory.
+-          count=$(ls "$LLVM/lib/clang" 2>/dev/null | wc -l)
+-          if [[ "$count" -ne 1 ]]; then
+-            echo "::error::expected exactly 1 entry under $LLVM/lib/clang, found $count"
+-            fail=1
+-          fi
+-        fi
+-        exit $fail
+-
+-    - name: Install ROOT system dependencies
+-      shell: bash
+-      run: |
+-        # Per https://root.cern/install/build_from_source/. Even with
+-        # `-Dminimal=ON`, ROOT still requires LibLZMA, libssl, X11 dev
+-        # headers, etc. Install the documented Ubuntu set rather than
+-        # opting in to ROOT's `-Dbuiltin_*` fallbacks (slower build).
+-        sudo apt-get update
+-        sudo apt-get install -y --no-install-recommends \
+-          dpkg-dev binutils \
+-          libx11-dev libxpm-dev libxft-dev libxext-dev \
+-          libssl-dev liblzma-dev libpcre3-dev libpcre2-dev \
+-          libxxhash-dev libzstd-dev liblz4-dev libtbb-dev libxml2-dev \
+-          nlohmann-json3-dev \
+-          libgtest-dev libgmock-dev
+-        # The ubuntu-24.04 runner image ships llvm-17 dev packages,
+-        # whose `/usr/lib/llvm-17/lib/cmake/llvm` is found by ROOT's
+-        # `find_package(LLVM)` before our `-DLLVM_DIR` hint takes
+-        # effect (ROOT's interpreter subtree re-invokes find_package
+-        # in nested scopes). Purge them so only our cached LLVM
+-        # remains visible.
+-        sudo apt-get purge -y 'llvm-17*' 'clang-17*' 'libclang-17*' 'libllvm17*' || true
+-        sudo apt-get autoremove -y
+-
+-    # CCACHE_DIR is pinned inside $github.workspace so the cache state
+-    # survives container teardowns under nektos/act (which bind-mounts
+-    # the workspace). On github-hosted runners the workspace is wiped
+-    # at job end so ccache stays cold; this is a local-iteration
+-    # speedup, not a CI optimization.
+-    - name: Setup ccache
+-      shell: bash
+-      run: |
+-        mkdir -p "${{ github.workspace }}/.ccache"
+-        echo "CCACHE_DIR=${{ github.workspace }}/.ccache" >> "$GITHUB_ENV"
+-        ccache --max-size=5G
+-
+-    - name: Substitute the PR's CppInterOp into ROOT
+-      shell: bash
+-      run: |
+-        rm -rf root
+-        git clone --depth=1 --branch master https://github.com/root-project/root.git
+-        # ROOT bundles a copy of CppInterOp under interpreter/CppInterOp.
+-        # Replace it with the PR's tree so the integration build exercises
+-        # this PR's headers, sources, and CMake glue.
+-        rm -rf root/interpreter/CppInterOp
+-        cp -a cppinterop root/interpreter/CppInterOp
+-        # Strip the nested `.git` so ROOT's CMake doesn't get confused by
+-        # a sub-repository inside its own source tree.
+-        rm -rf root/interpreter/CppInterOp/.git
+-        # ROOT's interpreter/CMakeLists.txt FORCE-overrides
+-        # CPPINTEROP_ENABLE_TESTING from its own `-Dtesting` flag, defeating
+-        # the -DCPPINTEROP_ENABLE_TESTING=ON we pass in Configure ROOT below
+-        # and silently skipping the unittests subdir (no `check-cppinterop`
+-        # target). Drop FORCE so a user-set cache value wins, while the
+-        # ROOT-default initialization is preserved for non-CI builds.
+-        sed -i '/CPPINTEROP_ENABLE_TESTING.*Enable gtest in CppInterOp/s/ FORCE)/)/' \
+-          root/interpreter/CMakeLists.txt
+-
+-    - name: Configure ROOT
+-      shell: bash
+-      run: |
+-        rm -rf root-build
+-        mkdir root-build
+-        cd root-build
+-        # ROOT uses our cached external LLVM and Clang (builtin_llvm /
+-        # builtin_clang off) but rebuilds cling from its own bundled
+-        # sources under interpreter/cling -- the bundled sources are
+-        # what ROOT's own version of CppInterOp is wired against, so
+-        # letting ROOT do that rebuild keeps the integration honest.
+-        # `-DLLVM_DIR` would be wiped by `interpreter/CMakeLists.txt:63`
+-        # (`set(LLVM_DIR "${CMAKE_CURRENT_BINARY_DIR}/llvm-project/llvm")`)
+-        # before ROOT's `find_package(LLVM REQUIRED CONFIG)` runs, so we
+-        # don't pass it. Resolution happens via CMAKE_PREFIX_PATH instead.
+-        # `fail-on-missing=ON` mirrors the nixpkgs ROOT recipe so any
+-        # silently-disabled feature surfaces as a configure-time error.
+-        # `-DCLANG_INSTALL_PREFIX` points at the recipe's install root
+-        # so ROOT's `core/clingutils/CMakeLists.txt` resolves
+-        # `${CLANG_INSTALL_PREFIX}/lib/clang` to the recipe-installed
+-        # clang (rather than globbing `/usr/lib/clang/*`).
+-        # CppInterOp's `.td`-driven dispatch emits `CppInterOpDecl.inc` etc.
+-        # via cppinterop-tblgen into `${CMAKE_CURRENT_BINARY_DIR}/include/
+-        # CppInterOp/` (CppInterOp's own subtree). ROOT master doesn't yet
+-        # know to put that on MetaCling's compile rules, so
+-        # `TClingCallFunc.h`'s `#include "CppInterOp/CppInterOpDecl.inc"`
+-        # fails without help. Inject the path globally via `CMAKE_CXX_FLAGS`
+-        # until ROOT lands the companion etc/cppinterop staging change.
+-        CPPINTEROP_GEN_INC="$PWD/interpreter/CppInterOp/include"
+-        cmake -G Ninja \
+-              -DCMAKE_BUILD_TYPE=Release \
+-              -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+-              -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+-              -Dminimal=ON \
+-              -Dtesting=OFF \
+-              -Dtestsupport=ON \
+-              -Dbuiltin_gtest=OFF \
+-              -DCPPINTEROP_ENABLE_TESTING=ON \
+-              -Dfail-on-missing=ON \
+-              -Dbuiltin_llvm=OFF \
+-              -Dbuiltin_clang=OFF \
+-              -DCMAKE_PREFIX_PATH="$(dirname "$(dirname "$(dirname "$LLVM_DIR")")")" \
+-              -DClang_DIR="$Clang_DIR" \
+-              -DCLANG_INSTALL_PREFIX="$(dirname "$(dirname "$(dirname "$LLVM_DIR")")")" \
+-              -DCMAKE_CXX_FLAGS="-I${CPPINTEROP_GEN_INC}" \
+-              ../root
+-
+-    - name: Build ROOT
+-      shell: bash
+-      run: |
+-        # ROOT's `core/clingutils` target is configured against LLVM's
+-        # public include dirs but doesn't propagate `CLANG_INCLUDE_DIRS`
+-        # to its compile rules, so `TClingUtils.h`'s
+-        # `#include "clang/Basic/Module.h"` resolves only via
+-        # `CPLUS_INCLUDE_PATH` -- the same way main.yml's cling rows
+-        # resolve clang headers in `Build_and_Test_CppInterOp/action.yml`.
+-        # Mirror that env here so `RStl.cxx` and friends find their
+-        # clang/cling headers from the recipe's install tree.
+-        # ROOT-specific: see CPLUS_INCLUDE_PATH comment above.
+-        export CPLUS_INCLUDE_PATH="$(dirname "$(dirname "$(dirname "$LLVM_DIR")")")/include"
+-        cmake --build root-build --parallel ${{ env.ncpus }}
+-
+-    # ROOT's top-level enable_testing() is gated on -Dtesting=ON, so a
+-    # bare `ctest` from root-build can't see CppInterOp's subdir tests.
+-    # The check-cppinterop custom target (CppInterOp's
+-    # unittests/CMakeLists.txt:106) calls ctest with WORKING_DIRECTORY
+-    # set to the unittests binary dir, where the CTestTestfile.cmake
+-    # actually lives.
+-    - name: Run CppInterOp unittests
+-      shell: bash
+-      run: |
+-        cmake --build root-build --target check-cppinterop --parallel ${{ env.ncpus }}

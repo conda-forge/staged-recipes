@@ -1,0 +1,129 @@
+Use the packaged ZIP library for JAR loading and zlib for AOT decompression.
+
+--- a/compiler+runtime/CMakeLists.txt
++++ b/compiler+runtime/CMakeLists.txt
+@@ -374,23 +374,6 @@
+ set_target_properties(nanobench_lib PROPERTIES ENABLE_EXPORTS 1)
+ # ---- libnanobench.a ----
+ 
+-# ---- libjankzip.a ----
+-set(
+-  jankzip_sources
+-  third-party/zip/src/zip.c
+-)
+-add_library(jankzip_lib STATIC ${jankzip_sources})
+-set_source_files_properties(${jankzip_sources} PROPERTIES SKIP_LINTING ON)
+-target_include_directories(
+-    jankzip_lib
+-    SYSTEM
+-    PUBLIC
+-    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/zip/src>"
+-)
+-set_property(TARGET jankzip_lib PROPERTY OUTPUT_NAME jankzip)
+-target_compile_options(jankzip_lib PUBLIC -w)
+-set_target_properties(jankzip_lib PROPERTIES ENABLE_EXPORTS 1)
+-# ---- libjankzip.a ----
+ 
+ # The sources for jank are used for both the compiler and its tests, so
+ # they're just pulled into a static library. It's important that this
+@@ -443,7 +426,6 @@
+   jank_static_lib
+   cpptrace::cpptrace
+   nanobench_lib
+-  jankzip_lib
+   bdwgc::gc bdwgc::gctba
+   Folly::folly
+   clangCppInterOp
+@@ -511,6 +493,7 @@
+ endif()
+ 
+ find_package(ZLIB REQUIRED)
++find_package(zip 0.3.15 CONFIG REQUIRED)
+ 
+ # CMake changed its mechanism for finding Boost. The old behavior uses
+ # a CMake-provided FindBoost script. The new behavior relies on locating
+@@ -662,7 +645,6 @@
+   PUBLIC
+   "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/nanobench/include>"
+   "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/bdwgc/include>"
+-  "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/zip/src>"
+   "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/cppinterop/include>"
+   "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/cppinterop/lib>"
+   "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third-party/isocline/include>"
+@@ -764,6 +746,7 @@
+ target_compile_options(jank_dynamic_lib PUBLIC "$<TARGET_PROPERTY:jank_common_lib,COMPILE_OPTIONS>")
+ target_include_directories(jank_dynamic_lib SYSTEM PRIVATE "$<TARGET_PROPERTY:jank_common_lib,INCLUDE_DIRECTORIES>")
+ target_link_options(jank_dynamic_lib PRIVATE ${jank_linker_flags})
++target_link_libraries(jank_dynamic_lib PRIVATE zip::zip)
+ set_target_properties(jank_dynamic_lib PROPERTIES ENABLE_EXPORTS 1)
+ # ---- libjank-dynamic.a ----
+ 
+@@ -793,7 +776,6 @@
+   src/cpp/jank/jit/object_static.cpp
+   src/cpp/jank/jit/processor_static.cpp
+   src/cpp/jank/codegen/api_static.cpp
+-  src/cpp/jank/util/uncompress.cpp
+ )
+ set_target_properties(jank_static_lib PROPERTIES UNITY_BUILD ${jank_unity_build})
+ target_precompile_headers(jank_static_lib REUSE_FROM jank_common_lib)
+@@ -917,7 +899,7 @@
+   # Keep force-load and its archive together when Phase 2 inherits this link list.
+   "$<LINK_LIBRARY:WHOLE_ARCHIVE,${CMAKE_BINARY_DIR}/libjank-dynamic-runtime-phase-1.a>"
+   LLVM clang-cpp
+-  Folly::folly cpptrace::cpptrace
++  Folly::folly cpptrace::cpptrace zip::zip
+   isocline
+   ZLIB::ZLIB
+ )
+@@ -1038,7 +1020,7 @@
+   target_link_libraries(
+     jank_test_exe PUBLIC
+     ${jank_link_whole_start} ${CMAKE_BINARY_DIR}/libjank-dynamic-runtime-phase-1.a ${jank_link_whole_end}
+-    ZLIB::ZLIB
++    ZLIB::ZLIB zip::zip
+     LLVM clang-cpp
+     doctest::doctest
+   )
+--- a/compiler+runtime/src/cpp/jank/runtime/module/loader_dynamic.cpp
++++ b/compiler+runtime/src/cpp/jank/runtime/module/loader_dynamic.cpp
+@@ -4,7 +4,7 @@
+ #include <fstream>
+ #include <regex>
+ 
+-#include <jankzip.h>
++#include <zip/zip.h>
+ 
+ #include <jank/type.hpp>
+ #include <jank/runtime/core.hpp>
+--- a/compiler+runtime/src/cpp/jank/aot/processor.cpp
++++ b/compiler+runtime/src/cpp/jank/aot/processor.cpp
+@@ -186,6 +186,11 @@
+     std::string const jank_path_str(jank_path.string());
+     compiler_args.emplace_back(strdup("-L"));
+     compiler_args.emplace_back(strdup(jank_path_str.c_str()));
++
++    /* Shared conda dependencies live beside the package's bin directory. */
++    auto const prefix_lib{ (jank_path / "../lib").lexically_normal().string() };
++    compiler_args.emplace_back(strdup(util::format("-L{}", prefix_lib).c_str()));
++    compiler_args.emplace_back(strdup(util::format("-Wl,-rpath,{}", prefix_lib).c_str()));
+ 
+     std::filesystem::path const jank_resource_dir{ util::resource_dir().c_str() };
+     compiler_args.emplace_back(strdup("-I"));
+@@ -327,7 +332,7 @@
+ 
+     if(util::cli::opts.target_runtime == util::cli::compilation_runtime::static_)
+     {
+-      for(auto const &lib : { "-ljank-static-runtime", "-lm" })
++      for(auto const &lib : { "-ljank-static-runtime", "-lm", "-lz" })
+       {
+         linker_args.push_back(strdup(lib));
+       }
+@@ -343,7 +348,7 @@
+     }
+     else
+     {
+-      for(auto const &lib : { "-ljank-dynamic-runtime", "-lLLVM", "-lclang-cpp", "-lm", "-lz" })
++      for(auto const &lib : { "-ljank-dynamic-runtime", "-lLLVM", "-lclang-cpp", "-lm", "-lz", "-lkuba-zip" })
+       {
+         linker_args.push_back(strdup(lib));
+       }
