@@ -1,0 +1,53 @@
+From f6129208d3efe25c27289244c8e0d5bacbba6eb3 Mon Sep 17 00:00:00 2001
+From: Mark Harfouche <mark.harfouche@gmail.com>
+Date: Sat, 11 Jan 2025 22:33:48 -0500
+Subject: [PATCH 3/9] Add conda-forge include dirs to list of include dirs
+ during compilation
+
+---
+ python/tokenspeed_triton/runtime/build.py | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/python/tokenspeed_triton/runtime/build.py b/python/tokenspeed_triton/runtime/build.py
+index 702393c..658a34c 100644
+--- a/python/tokenspeed_triton/runtime/build.py
++++ b/python/tokenspeed_triton/runtime/build.py
+@@ -4,9 +4,11 @@ import functools
+ import hashlib
+ import importlib.util
+ import os
++import platform
+ import re
+ import shutil
+ import subprocess
++import sys
+ import sysconfig
+ import tempfile
+ import logging
+@@ -74,6 +76,26 @@ def _build(name: str, src: str, srcdir: str, library_dirs: list[str], include_di
+     py_include_dir = sysconfig.get_paths(scheme=scheme)["include"]
+     custom_backend_dirs = knobs.build.backend_dirs
+     include_dirs = include_dirs + [srcdir, py_include_dir, *custom_backend_dirs]
++
++    # add conda-forge specific include directories
++    # See packages cuda-cudart-dev on each related platform for the location
++    # of the cuda.h header
++    if platform.system() == "Linux":
++        arch = platform.machine()
++
++        arch_to_directory = {
++            "ppc64le": "targets/ppc64le-linux/include",
++            "aarch64": "targets/sbsa-linux/include",
++            "x86_64": "targets/x86_64-linux/include",
++        }
++
++        arch_dependent_include = arch_to_directory.get(arch, None)
++
++        if arch_dependent_include is not None:
++            include_dirs.append(os.path.join(sys.prefix, arch_dependent_include))
++    elif platform.system() == "Windows":
++        include_dirs.append(os.path.join(sys.prefix, "Library", "include"))
++
+     # for -Wno-psabi, see https://gcc.gnu.org/bugzilla/show_bug.cgi?id=111047
+     cc_cmd = [cc, src, "-O3", "-shared", "-fPIC", "-Wno-psabi", "-o", so]
+     if language == "c++":
