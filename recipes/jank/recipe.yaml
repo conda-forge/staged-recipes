@@ -14,14 +14,15 @@ source:
   - url: https://github.com/clojurenative/clojurenative/archive/${{ commit }}.tar.gz
     sha256: e3dfa384b253367aa3d3915dd2df07052d4fab62b945129e92f8e2858217dad5
     patches:
-      - use-system-libraries.patch
-      - use-kuba-zip.patch
-      - fix-aot-constant-types.patch
-  - url: https://github.com/jank-lang/CppInterOp/archive/f7e840b4f99693741448f16f889855e29adecde6.tar.gz
+      - patch/use-system-libraries.patch
+      - patch/use-kuba-zip.patch
+      - patch/fix-aot-constant-types.patch
+      - patch/adapt-bdwgc-8.2.patch
+  - url: https://github.com/clojurenative/CppInterOp/archive/f7e840b4f99693741448f16f889855e29adecde6.tar.gz
     sha256: f536ae6612c0c245d2e2487b7e7451d708dfdc201fed1e658c506aad18615dc5
     target_directory: compiler+runtime/third-party/cppinterop
-  - url: https://github.com/jank-lang/bdwgc/archive/327ef1f8c80a611b2f8b915850c8b2fd38e6595e.tar.gz
-    sha256: 0c273a852db08def4e447d2f82b081c6f595f1e65169750bf5374e485a8311de
+  - url: https://github.com/bdwgc/bdwgc/releases/download/v8.2.12/gc-8.2.12.tar.gz
+    sha256: 42e5194ad06ab6ffb806c83eb99c03462b495d979cda782f3c72c08af833cd4e
     target_directory: compiler+runtime/third-party/bdwgc
   - url: https://github.com/daanx/isocline/archive/8d6dc1ef95b1b46711e66eb23d39d4467a0fcdac.tar.gz
     sha256: 0a2149aa99bdffc0c430aa4ecfcdc378bd5f98565eef10991475db52b33f607b
@@ -35,6 +36,13 @@ build:
     interpreter: nu
     content: |
       cd compiler+runtime
+
+      # ClojureNative and Immer use gc/ include paths. BDWGC 8.2 ships flat headers.
+      let gc_include_dir = "third-party/bdwgc/include"
+      ^mkdir -p ($gc_include_dir | path join "gc")
+      for header in ["gc.h" "gc_cpp.h" "gc_allocator.h" "gc_typed.h"] {
+        ^ln -s $"../($header)" ($gc_include_dir | path join "gc" $header)
+      }
 
       if ($env.HOST | str contains "darwin") {
         $env.SDKROOT = (^xcrun --sdk macosx --show-sdk-path | str trim)
@@ -145,7 +153,8 @@ about:
     - THIRD_PARTY_LICENSES.txt
     - immer-LICENSE.txt
     - stduuid-LICENSE.txt
-    - compiler+runtime/third-party/bdwgc/LICENSE
+    - compiler+runtime/third-party/bdwgc/README.md
+    - compiler+runtime/third-party/bdwgc/include/gc_allocator.h
     - compiler+runtime/third-party/cppinterop/LICENSE.txt
     - compiler+runtime/third-party/isocline/LICENSE
     - compiler+runtime/third-party/nanobench/include/nanobench.h
