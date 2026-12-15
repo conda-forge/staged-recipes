@@ -1,16 +1,14 @@
 # CMake toolchain file for conda-forge integration
 # This file ensures proper detection and linking of conda-forge packages
 
-# Set the system name
-set(CMAKE_SYSTEM_NAME ${CMAKE_HOST_SYSTEM_NAME})
-
 # Use conda-forge environment variables
 if(DEFINED ENV{PREFIX})
-    set(CMAKE_PREFIX_PATH "$ENV{PREFIX}" ${CMAKE_PREFIX_PATH})
-    # Append PREFIX to find root path; preserve sysroot set by conda compiler activation
-    list(APPEND CMAKE_FIND_ROOT_PATH "$ENV{PREFIX}")
-    if(DEFINED ENV{CONDA_BUILD_SYSROOT})
-        list(APPEND CMAKE_FIND_ROOT_PATH "$ENV{CONDA_BUILD_SYSROOT}")
+    # Activation supplies the Linux root path. Retain the host and SDK fallback.
+    if(NOT DEFINED CMAKE_FIND_ROOT_PATH)
+        set(CMAKE_FIND_ROOT_PATH "$ENV{PREFIX}")
+        if(DEFINED ENV{CONDA_BUILD_SYSROOT})
+            list(APPEND CMAKE_FIND_ROOT_PATH "$ENV{CONDA_BUILD_SYSROOT}")
+        endif()
     endif()
 
     # Set standard paths
@@ -48,11 +46,11 @@ if(DEFINED ENV{PREFIX})
     endif()
 endif()
 
-# Configure find modes for conda-forge
-set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
-set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
-set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
-set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+# Use activation's search modes where provided.
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER CACHE STRING "Search for build tools outside the target root")
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY CACHE STRING "Search for libraries in the target root")
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY CACHE STRING "Search for headers in the target root")
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY CACHE STRING "Search for packages in the target root")
 
 # Prefer conda-forge packages over system packages
 set(CMAKE_FIND_PACKAGE_PREFER_CONFIG ON)
