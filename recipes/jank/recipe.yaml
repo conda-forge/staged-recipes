@@ -1,21 +1,21 @@
 schema_version: 1
 
 context:
-  group: jank-lang
   version: 0.1.1.post20261101
   commit: f3d82d65499920f81216e9235bd5d3a34a968e3f
-  # Jank requires the compiler and embedded Clang to match at patch level.
+  # ClojureNative requires the compiler and embedded Clang to match at patch level.
   clang_version: "23.1.6"
 
 package:
-  name: jank
+  name: clojurenative
   version: ${{ version }}
 
 source:
-  - url: https://github.com/jank-lang/jank/archive/${{ commit }}.tar.gz
-    sha256: 7d92d57e22bcd58d777fc06db8b37b60f887dd81b0180c5f109f12559911b41d
+  - url: https://github.com/clojurenative/clojurenative/archive/${{ commit }}.tar.gz
+    sha256: e3dfa384b253367aa3d3915dd2df07052d4fab62b945129e92f8e2858217dad5
     patches:
       - use-system-libraries.patch
+      - use-kuba-zip.patch
       - fix-aot-constant-types.patch
   - url: https://github.com/jank-lang/CppInterOp/archive/f7e840b4f99693741448f16f889855e29adecde6.tar.gz
     sha256: f536ae6612c0c245d2e2487b7e7451d708dfdc201fed1e658c506aad18615dc5
@@ -23,16 +23,14 @@ source:
   - url: https://github.com/jank-lang/bdwgc/archive/327ef1f8c80a611b2f8b915850c8b2fd38e6595e.tar.gz
     sha256: 0c273a852db08def4e447d2f82b081c6f595f1e65169750bf5374e485a8311de
     target_directory: compiler+runtime/third-party/bdwgc
-  - url: https://github.com/jank-lang/zip/archive/52d1c1d00831c4f10ef8a6bb12ae6bb3e57743b9.tar.gz
-    sha256: 51f022a6aebb1b0fb311c118029153f420f5a366e45cf660575ae60772ed7576
-    target_directory: compiler+runtime/third-party/zip
   - url: https://github.com/daanx/isocline/archive/8d6dc1ef95b1b46711e66eb23d39d4467a0fcdac.tar.gz
     sha256: 0a2149aa99bdffc0c430aa4ecfcdc378bd5f98565eef10991475db52b33f607b
     target_directory: compiler+runtime/third-party/isocline
 
 build:
-  number: 3
-  skip: win
+  number: 4
+  # kuba-zip is currently available on x86-64 for the supported operating systems.
+  skip: win or not x86_64
   script:
     interpreter: nu
     content: |
@@ -52,6 +50,10 @@ build:
       ^./bin/configure -Djank_test=OFF -DFETCHCONTENT_FULLY_DISCONNECTED=ON -GNinja -DCMAKE_BUILD_TYPE=Release $"-DCMAKE_PREFIX_PATH=($env.PREFIX)" $"-Dclang_dir=($env.PREFIX)" $"-DCMAKE_EXE_LINKER_FLAGS=($linker_flags)"
       ^./bin/compile
       ^./bin/install --prefix $env.PREFIX
+
+      let bin_dir = ($env.PREFIX | path join "bin")
+      ^ln -s jank ($bin_dir | path join "clojurenative")
+      ^ln -s jank ($bin_dir | path join "cljn")
 
       let jank_bin_dir = ($env.PREFIX | path join "lib" "jank" "0.1" "bin")
       ^mkdir -p $jank_bin_dir
@@ -92,6 +94,7 @@ requirements:
     - nlohmann_json >=3.12,<4
     - immer ==0.9.1
     - stduuid ==1.2.3
+    - kuba-zip >=0.3.15
     - clangdev ==${{ clang_version }}
     - libclang-cpp ==${{ clang_version }}
     - llvmdev ==${{ clang_version }}
@@ -104,20 +107,33 @@ requirements:
     - ${{ pin_compatible('immer', upper_bound='x.x.x') }}
     - clang ==${{ clang_version }}
     - clangdev ==${{ clang_version }}
+    # The AOT linker needs the unversioned zlib library.
+    - zlib
 
 tests:
+  # The pinned snapshot uses .jank files with all three command names.
   - package_contents:
       bin:
         - jank
+        - clojurenative
+        - cljn
       files:
         - lib/jank/0.1/bin/clang++
         - lib/jank/0.1/src/jank/clojure/core.jank
   - script:
       - jank print-binary-version
-      - jank run smoke.jank
+      - clojurenative run smoke.jank
       - jank -O0 --module-path . compile smoke --name smoke-aot
       - ./target/smoke-aot > aot-result.txt
       - grep -x jank-smoke aot-result.txt
+      - mkdir jar-test
+      - python -m zipfile -c jar-test/smoke.jar smoke.jank
+      - cd jar-test
+      - cljn --module-path smoke.jar run-main smoke > jar-result.txt
+      - grep -x jank-smoke jar-result.txt
+    requirements:
+      run:
+        - python
     files:
       recipe:
         - smoke.jank
@@ -133,17 +149,15 @@ about:
     - compiler+runtime/third-party/cppinterop/LICENSE.txt
     - compiler+runtime/third-party/isocline/LICENSE
     - compiler+runtime/third-party/nanobench/include/nanobench.h
-    - compiler+runtime/third-party/zip/LICENSE.txt
-  summary: Jank a LLVM hosted Clojure
+  summary: A native Clojure dialect on LLVM with C++ interop
   description: |
-    Jank is a general-purpose programming language which embraces the interactive,
-    functional, value-oriented nature of Clojure and the desire for the native
-    runtime and performance of C++. It is a dialect of Clojure that targets LLVM,
-    offering native code compilation via a C++ backend and an LLVM-based JIT
-    compiler, with seamless C++ interop from within Clojure source files.
+    ClojureNative (formerly jank) is a general-purpose language that combines
+    Clojure's interactive, functional, value-oriented programming with native
+    performance and seamless C++ interop. It targets LLVM and supports
+    ahead-of-time compilation via C++ and just-in-time compilation via LLVM.
   homepage: https://jank-lang.org/
   documentation: https://book.jank-lang.org
-  repository: https://github.com/${{ group }}/jank
+  repository: https://github.com/clojurenative/clojurenative
 
 extra:
   recipe-maintainers:
