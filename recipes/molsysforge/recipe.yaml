@@ -1,0 +1,77 @@
+context:
+  name: molsysforge
+  version: "0.9.0"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/molsysforge-${{ version }}.tar.gz
+  sha256: b659fafcb001d3d5a55ac0221960c732228cadcc9cd663f95a3d22fc73b3c0d9
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    entry_points:
+      - molsysforge = molsysforge.cli:run
+      - charmm-gui-cli = molsysforge.cli:run
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - setuptools >=77
+  run:
+    - python >=${{ python_min }}
+    - requests >=2.31,<3
+    - pyyaml >=6,<7
+    - beautifulsoup4 >=4.12,<5
+    # The "chem" extra on PyPI; conda has no extras, so it is always installed.
+    - rdkit >=2024.3
+    - numpy >=1.23
+    - pillow >=10
+    - meeko >=0.8,<0.9
+    - gemmi >=0.7,<0.8
+    - scipy >=1.10,<2
+    # File locking uses fcntl; Linux and macOS only.
+    - __unix
+
+tests:
+  # The package depends on __unix, so a test environment cannot be created
+  # on Windows; only the build runs there.
+  - if: unix
+    then:
+      - python:
+          imports:
+            - molsysforge
+            - molsysforge.cli
+          pip_check: true
+          python_version: ${{ python_min }}.*
+      - requirements:
+          run:
+            - python ${{ python_min }}.*
+        script:
+          - molsysforge --version
+          - molsysforge --help
+          - charmm-gui-cli --version
+          - python -c "import rdkit, meeko, gemmi, scipy"
+
+about:
+  homepage: https://github.com/X0bang/molsysforge
+  repository: https://github.com/X0bang/molsysforge
+  documentation: https://github.com/X0bang/molsysforge/blob/main/docs/FEATURES.md
+  summary: Build CHARMM-GUI membrane protein-ligand systems from the command line
+  description: |
+    molsysforge prepares a protein structure and its bound ligand locally,
+    builds the membrane system on CHARMM-GUI through its API and website
+    forms, downloads the archive and validates it. It needs a CHARMM-GUI
+    account; GROMACS is not included.
+  license: GPL-3.0-only
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - X0bang
