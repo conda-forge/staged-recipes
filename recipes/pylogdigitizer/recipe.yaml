@@ -1,0 +1,86 @@
+context:
+  name: pylogdigitizer
+  version: "0.7.0"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
+  sha256: 86224eff4eb12957ab814d7997b079bcde4a6583c2cf9c1e01fe635db06e4391
+
+build:
+  number: 0
+  skip:
+    # conda-forge rapidocr requires Python >=3.11
+    - match(python, "<3.11")
+    # conda-forge onnxruntime has no osx-64 build for Python 3.14
+    - match(python, ">=3.14") and osx and x86_64
+  python:
+    entry_points:
+      - pylogdigitizer = pylogdigitizer.cli:main
+      - pylogdigitizer-app = pylogdigitizer.app:main
+      - pylogdigitizer-editor = pylogdigitizer.trace_editor_app:main
+  script:
+    content:
+      - cd rust && cargo-bundle-licenses --format yaml --output ../THIRDPARTY.yml && cd ..
+      - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin >=1.12,<2
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+  host:
+    - python
+    - pip
+    - maturin >=1.12,<2
+  run:
+    - python
+    - numpy
+    - pillow
+    - lasio
+    - pandas
+    - pyyaml
+    - py-opencv
+    - rapidocr >=3,<4
+    - onnxruntime
+    - fastapi
+    - uvicorn
+    - httpx
+    - matplotlib-base
+    - pypdf >=4,<7
+
+tests:
+  - python:
+      imports:
+        - pylogdigitizer
+        - pylogdigitizer.curve_tracing_rs
+      pip_check: true
+  - script:
+      - pylogdigitizer --help
+      - python -c "import pathlib, pylogdigitizer; d = pathlib.Path(pylogdigitizer.__file__).parent / 'ocr_models'; names = ['ch_PP-OCRv4_det_infer.onnx', 'ch_PP-OCRv4_rec_infer.onnx', 'ch_ppocr_mobile_v2.0_cls_infer.onnx']; missing = [n for n in names if not (d / n).is_file()]; assert not missing, missing"
+    requirements:
+      run:
+        - python
+
+about:
+  summary: Digitize scanned paper well logs and digital-print PDF logs into LAS files
+  license: AGPL-3.0-or-later
+  license_file:
+    - LICENSE
+    - NOTICE
+    - THIRDPARTY.yml
+  homepage: https://github.com/GeoLarryLai/pyLogDigitizer
+  repository: https://github.com/GeoLarryLai/pyLogDigitizer
+
+extra:
+  recipe-maintainers:
+    - GeoLarryLai
