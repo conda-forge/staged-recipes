@@ -1,3 +1,4 @@
+from importlib.metadata import version
 import os
 from pathlib import Path
 import subprocess
@@ -10,8 +11,11 @@ from epmt.epmt_cmds import epmt_run, verify_install_prefix
 from epmt.epmtlib import get_username
 
 
-subprocess.run(["epmt", "--help"], check=True)
-subprocess.run(["epmt", "--version"], check=True)
+cli_version = subprocess.check_output(["epmt", "--version"], text=True).strip()
+assert cli_version == f"EPMT {version('epmt')}", f"Unexpected CLI version: {cli_version!r}"
+for args in (["--help"], ["run", "--help"], ["submit", "--help"]):
+    subprocess.run(["epmt", *args], check=True)
+
 subprocess.run(
     [
         sys.executable,
