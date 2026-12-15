@@ -1,0 +1,89 @@
+schema_version: 1
+
+context:
+  version: "1.0.0"
+  # conda-forge builds of tree-sitter-php and tree-sitter-swift require Python 3.11+
+  python_min: "3.11"
+
+package:
+  name: sagrep
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/s/sagrep/sagrep-${{ version }}.tar.gz
+  sha256: 84c937036e95c04eeff383999f51746e7e2dcdcac0cddcb09c34615c263fa1aa
+
+build:
+  number: 0
+  noarch: python
+  script:
+    # Drop ast-grep-cli (conda's ast-grep has no Python metadata, so pip check fails)
+    # and the CSS/HTML/SCSS grammars (not on conda-forge; users add them with pip)
+    - >-
+      ${{ PYTHON }} -c "import pathlib, re;
+      p = pathlib.Path('pyproject.toml');
+      p.write_text(re.sub(r'(?m)^\s*\x22(?:ast-grep-cli|tree-sitter-(?:css|html|scss))\b[^\n]*\n', '', p.read_text(encoding='utf-8')), encoding='utf-8')"
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation --disable-pip-version-check
+  python:
+    entry_points:
+      - sagrep = sagrep.cli:main
+      - sagrep-report = sagrep_report.cli:main
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - setuptools >=77.0.3
+  run:
+    - python >=${{ python_min }}
+    - ast-grep >=0.35.0
+    - typing_extensions >=4.0
+    - pathspec >=0.12
+    - pyyaml >=6.0
+    - regex >=2024.11.6
+    - tree_sitter ==0.25.2
+    - tree-sitter-bash ==0.25.1
+    - tree-sitter-c ==0.24.2
+    - tree-sitter-cpp ==0.23.4
+    - tree-sitter-c-sharp ==0.23.5
+    - tree-sitter-elixir ==0.3.5
+    - tree-sitter-go ==0.25.0
+    - tree-sitter-java ==0.23.5
+    - tree-sitter-javascript ==0.25.0
+    - tree-sitter-kotlin ==1.1.0
+    - tree-sitter-lua ==0.5.0
+    - tree-sitter-php ==0.25.1
+    - tree-sitter-python ==0.25.0
+    - tree-sitter-ruby ==0.23.1
+    - tree-sitter-rust ==0.24.2
+    - tree-sitter-scala ==0.26.2
+    - tree-sitter-swift ==0.7.4
+    - tree-sitter-typescript ==0.23.2
+
+tests:
+  - python:
+      imports:
+        - sagrep
+        - sagrep_report
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - script:
+      - sagrep --version
+      - sagrep-report --help
+      - ast-grep --version
+      - echo 'print(1)' > sample.py
+      - sagrep --ast --lang=python --pattern='print($A)' sample.py
+
+about:
+  license: MIT
+  license_file: LICENSE
+  summary: Lint, search, and validate source code with ast-grep, regex rules, and annotations.
+  homepage: https://sagrep.deerh.workers.dev/
+  repository: https://github.com/deerhnt/sagrep
+  documentation: https://sagrep.deerh.workers.dev/
+
+extra:
+  recipe-maintainers:
+    - deerhnt
