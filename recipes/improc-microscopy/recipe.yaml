@@ -1,0 +1,115 @@
+# conda-forge recipe of ImProc (distribution improc-microscopy), for conda-forge/staged-recipes:
+#   recipes/improc-microscopy/recipe.yaml
+# Built from the source archive on PyPI. The run requirements mirror [project] dependencies of pyproject.toml
+# (PyPI names -> conda-forge names: PyYAML -> pyyaml, Pillow -> pillow, matplotlib -> matplotlib-base,
+# tzdata -> python-tzdata; tzdata is Windows-only in pip, but a noarch package cannot say so and it is small).
+# The optional dependencies (pip extras bioformats, flim, qc, em) are not installed, but their lower bounds are kept
+# as run_constraints. nd2 >=0.12.1 (extra bioformats, since 1.2.0) is on PyPI only: conda-forge has nd2 0.12.0
+# (checked 2026-12-15), and without nd2 the second decode of .nd2 files is recorded as not compared.
+# bftools (Bio-Formats) is on bioconda only, so this package cannot depend on it; see docs/INSTALL.md of the project.
+# Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
+context:
+  name: improc-microscopy
+  version: "1.2.0"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name | replace("-", "_") }}-${{ version }}.tar.gz
+  sha256: 9ae3ac158af4a9746e14e0238d3cf526c2c13591cedb2940c832f2dd6987d809
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    entry_points:
+      - lmproc = lmproc.cli:main
+      - vemproc = emproc.vem.cli:main
+      - semproc = emproc.sem.cli:main
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - setuptools >=77
+    - wheel
+  run:
+    - python >=${{ python_min }}
+    - numpy >=2.4
+    - pandas >=3.1
+    - pyyaml >=6.0
+    - tifffile >=2026.3
+    - pillow >=13.0
+    - matplotlib-base >=3.11
+    - liffile >=2026.2.16
+    - pypdf >=7.1
+    - python-tzdata >=2026.6
+  run_constraints:
+    - jpype1 >=1.7
+    - imagecodecs >=2026.3
+    - zarr >=3.1
+    - phasorpy >=0.7
+    - scipy >=1.17
+    - requests >=2.34
+    - scikit-image >=0.25
+    - zstandard >=0.25
+    - nd2 >=0.12.1
+
+tests:
+  - python:
+      imports:
+        - lmproc
+        - lmproc.qc
+        - lmproc.tools
+        - emproc
+        - emproc.vem
+        - emproc.sem
+        - improc
+      pip_check: true
+      python_version: ${{ python_min }}.*
+  - requirements:
+      run:
+        - python ${{ python_min }}.*
+    script:
+      - lmproc --help
+      - vemproc --version
+      - semproc --version
+      - python -m emproc --arms
+      - python -m lmproc.qc --list-steps
+      - python -m improc templates --list
+      - python -m lmproc verify --help
+      - python -m improc verify --help
+
+about:
+  homepage: https://github.com/reillyperovich/ImProc
+  repository: https://github.com/reillyperovich/ImProc
+  documentation: https://github.com/reillyperovich/ImProc/blob/v${{ version }}/docs/INSTALL.md
+  summary: Checked, repeatable processing of light- and electron-microscopy files
+  description: |
+    ImProc reads the files that microscope vendors' software writes, converts them losslessly to OME-TIFF and
+    checks each conversion by reading it back, renders images with scale bars calibrated from each file's own
+    metadata, and writes tables, a run manifest with the SHA-256 of every output, and a generated methods
+    paragraph. It provides the packages lmproc (light microscopy, with lmproc.qc for quality control), emproc
+    (volume EM with emproc.vem, 2D SEM with emproc.sem) and improc (provenance), and the commands lmproc,
+    vemproc and semproc.
+
+    This package installs the core dependencies, like `pip install improc-microscopy`. Vendor-file conversion
+    with lmproc also needs a Java runtime and Bio-Formats: install openjdk from conda-forge and bftools from
+    bioconda, with jpype1, imagecodecs and zarr; the second decode of Nikon .nd2 files also needs nd2 0.12.1 or
+    later, from PyPI (pip install nd2). FLIM analysis needs phasorpy and scipy; volume EM needs scipy,
+    scikit-image and zstandard. The project's pinned environment files remain the tested route.
+
+    Author: Reilly J. Perovich (ORCID 0009-0002-2767-9060). Please cite ImProc as described in its README:
+    https://doi.org/10.5281/zenodo.24947971
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - NOTICE
+    - THIRD_PARTY_NOTICES.md
+
+extra:
+  recipe-maintainers:
+    - reillyperovich
