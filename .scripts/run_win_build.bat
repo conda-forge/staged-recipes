@@ -24,12 +24,25 @@ set "arch=%PROCESSOR_ARCHITECTURE%"
 if /i "%arch%"=="AMD64" set "arch=64"
 if /i "%arch%"=="ARM64" set "arch=arm64"
 
+:: Keep the version and checksums in sync with run_osx_build.sh
+set "PIXI_VERSION=0.86.0-0"
+set "PIXI_SHA256=ab1daee0a4e3c327124705318d2ccdb5389f65164d6ad8c2211832eb3db4dc98"
+if "%arch%"=="arm64" set "PIXI_SHA256=6dbbe259f742856d84251154628f8824e18b37146268f9d19e5dd163dfae3c81"
+set "PIXI_URL=https://github.com/conda-forge/micromamba-pixi-releases/releases/download/pixi-%PIXI_VERSION%/pixi-win-%arch%.exe"
+set "PIXI_TMPDIR=%TMP%\pixi-%RANDOM%"
+
 where pixi.exe >nul 2>nul
-if !errorlevel! neq 0 (
-    echo Installing pixi
-    powershell -NoProfile -ExecutionPolicy unrestricted -Command "$Env:PIXI_VERSION='v0.82.0'; iwr -useb https://pixi.sh/install.ps1 | iex"
+if !errorlevel! == 0 (
+    set "PIXI_EXE=pixi.exe"
+    echo Found pixi in PATH
+) else (
+    set "PIXI_EXE=!PIXI_TMPDIR!\pixi.exe"
+    echo Downloading pixi !PIXI_VERSION!
+    if not exist "!PIXI_TMPDIR!" mkdir "!PIXI_TMPDIR!"
+    call :download "!PIXI_URL!" "!PIXI_EXE!"
     if !errorlevel! neq 0 exit /b !errorlevel!
-    set "PATH=%USERPROFILE%\.pixi\bin;%PATH%"
+    call :verify_sha256 "!PIXI_EXE!" "!PIXI_SHA256!"
+    if !errorlevel! neq 0 exit /b !errorlevel!
 )
 
 :: Install from a copy of the workspace restricted to the target platform,
@@ -43,16 +56,16 @@ powershell -NoProfile -Command "$f='%MINIFORGE_HOME%\pixi.toml'; (Get-Content $f
 if !errorlevel! neq 0 exit /b !errorlevel!
 pushd "%MINIFORGE_HOME%"
 :: Git on Windows needs to run post link scripts to properly set up SSL certificates
-pixi config set --local run-post-link-scripts insecure
+"%PIXI_EXE%" config set --local run-post-link-scripts insecure
 if !errorlevel! neq 0 exit /b !errorlevel!
 echo Creating environment
-pixi install --environment build
+"%PIXI_EXE%" install --environment build
 if !errorlevel! neq 0 exit /b !errorlevel!
-pixi list --environment build
+"%PIXI_EXE%" list --environment build
 if !errorlevel! neq 0 exit /b !errorlevel!
 echo Activating environment
 set "ACTIVATE_PIXI=%TMP%\pixi-activate-%RANDOM%.bat"
-pixi shell-hook --shell cmd --environment build > "%ACTIVATE_PIXI%"
+"%PIXI_EXE%" shell-hook --shell cmd --environment build > "%ACTIVATE_PIXI%"
 if !errorlevel! neq 0 exit /b !errorlevel!
 call "%ACTIVATE_PIXI%"
 if !errorlevel! neq 0 exit /b !errorlevel!
@@ -116,6 +129,16 @@ WHERE inspect_artifacts >nul 2>nul && inspect_artifacts --all-packages || echo "
 call :end_group
 
 exit
+
+:: Download subroutines
+
+:download
+powershell -NoProfile -ExecutionPolicy Bypass -Command "for ($i = 1; $i -le 5; $i++) { try { (New-Object Net.WebClient).DownloadFile('%~1', '%~2'); exit 0 } catch { Write-Host ('Download of %~1 failed (attempt ' + $i + '/5): ' + $_.Exception.Message); if ($i -lt 5) { Start-Sleep -Seconds 10 } } }; exit 1"
+exit /b %errorlevel%
+
+:verify_sha256
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$h = (Get-FileHash '%~1' -Algorithm SHA256 -ErrorAction Stop).Hash; if ($h -ne '%~2') { Write-Host ('SHA256 mismatch for %~1: expected %~2, got ' + $h); exit 1 }"
+exit /b %errorlevel%
 
 :: Logging subroutines
 

@@ -73,8 +73,9 @@ On Linux, everything runs in a Docker container. The `staged-recipes` directory 
 
 On macOS and Windows, some environment variables control where files are kept:
 
-- `MINIFORGE_HOME`: Where the build tools will be installed. Defaults to `~/Miniforge3`.
-- `CONDA_BLD_PATH`: Where the build artifacts will be kept. Defaults to `~/Miniforge3/conda-bld`
+- `MINIFORGE_HOME`: Where the build tools will be installed, as a `pixi` workspace. Defaults to
+  `miniforge3` in the repository directory.
+- `CONDA_BLD_PATH`: Where the build artifacts will be kept. Defaults to `$MINIFORGE_HOME/conda-bld`
   on macOS and `C:\bld` on Windows.
 
 `build-locally.py` can be run with any recent Python, or via a [`pixi`](#pixi) task.
@@ -96,7 +97,7 @@ On macOS and Windows, some environment variables control where files are kept:
   ```bash
   pixi run build-osx
   ```
-  - find (or provision) [`$CONDA_EXE`](#conda-exe)
+  - find (or download) [`pixi`](#pixi)
   - provision a conda environment with the necessary tools
     - This involves fetching and caching the necessary Apple SDKs.
   - build your recipe
@@ -105,7 +106,7 @@ On macOS and Windows, some environment variables control where files are kept:
   ```bash
   pixi run build-win
   ```
-  - find (or provision) [`$CONDA_EXE`](#conda-exe)
+  - find (or download) [`pixi`](#pixi)
   - provision a conda environment with the necessary tools
   - build your recipe
 
@@ -124,22 +125,18 @@ throughout this document.
 
 > On Windows, this environment variable would be `%CONDA_EXE%`.
 
-If a compatible `$CONDA_EXE` is not found, the `build-locally.py` script may download
-`micromamba`: as a single file static binary it isn't _installed_, per se, and
-can be used to create other environments.
-
 ### `miniforge`
 
 For a more traditional installation, downloading, installing, and activating a
 [miniforge](https://conda-forge.org/miniforge/) installer provides `conda` and `mamba`,
-with conda-forge as the default source of packages. If found, `build-locally.py`
-will use this instead of downloading `micromamba`.
+with conda-forge as the default source of packages.
 
 ### `pixi`
 
 `pixi` is a workspace-based environment and task runner optimized for conda packaging.
 Several of the local workflows and their dependencies described below are captured
-in `pixi.toml`. Install `pixi` via `$CONDA_EXE`:
+in `pixi.toml`. On macOS and Windows, `build-locally.py` uses `pixi` to provision the build
+tools, downloading a temporary copy if it is not already installed. Install `pixi` via `$CONDA_EXE`:
 
 ```bash
 $CONDA_EXE install -c conda-forge pixi

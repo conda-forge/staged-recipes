@@ -10,28 +10,45 @@ MINIFORGE_HOME=${MINIFORGE_HOME:-${HOME}/miniforge3}
 MINIFORGE_HOME=${MINIFORGE_HOME%/} # remove trailing slash
 export CONDA_BLD_PATH="${CONDA_BLD_PATH:-${MINIFORGE_HOME}/conda-bld}"
 
-if ! command -v pixi >/dev/null 2>&1; then
-    curl -fsSL https://pixi.sh/install.sh | PIXI_VERSION=v0.82.0 bash
-    export PATH="$HOME/.pixi/bin:$PATH"
-fi
 arch=$(uname -m)
-if [[ "$arch" == "x86_64" ]]; then
-    arch="64"
+if [[ "${arch}" == "x86_64" ]]; then
+  arch="64"
 fi
+
+if command -v pixi >/dev/null 2>&1; then
+  pixi_exe="pixi"
+  echo "Found pixi in PATH"
+else
+  # Keep the version and checksums in sync with run_win_build.bat
+  PIXI_VERSION="0.86.0-0"
+  if [[ "${arch}" == "arm64" ]]; then
+    PIXI_SHA256="2aaded20a18add4b9eb567fb1416a280cff548ae423d3127e7a073c1ac544442"
+  else
+    PIXI_SHA256="eab062cdb2de4c77b0d68c494b6734bee06126097fdc5797f6f65cea0a8ba587"
+  fi
+  PIXI_URL="https://github.com/conda-forge/micromamba-pixi-releases/releases/download/pixi-${PIXI_VERSION}/pixi-osx-${arch}"
+  echo "Downloading pixi ${PIXI_VERSION}"
+  pixi_exe="$(mktemp -d)/pixi"
+  curl --fail --retry 5 --retry-delay 5 -L -o "${pixi_exe}" "${PIXI_URL}"
+  echo "${PIXI_SHA256} *${pixi_exe}" | shasum -a 256 -c
+  chmod +x "${pixi_exe}"
+fi
+
 # Install from a copy of the workspace restricted to the target platform,
 # so that only the `build` env for this platform gets solved.
 mkdir -p "${MINIFORGE_HOME}"
 cp pixi.toml LICENSE.txt "${MINIFORGE_HOME}/"
 sed -i.bak -E "s/^platforms = .*/platforms = [\"osx-${arch}\"]/" "${MINIFORGE_HOME}/pixi.toml"
 echo "Creating environment"
-pixi install --manifest-path "${MINIFORGE_HOME}/pixi.toml" --environment build
-pixi list --manifest-path "${MINIFORGE_HOME}/pixi.toml" --environment build
+"${pixi_exe}" install --manifest-path "${MINIFORGE_HOME}/pixi.toml" --environment build
+"${pixi_exe}" list --manifest-path "${MINIFORGE_HOME}/pixi.toml" --environment build
 echo "Activating environment"
-eval "$(pixi shell-hook --manifest-path "${MINIFORGE_HOME}/pixi.toml" --environment build)"
+eval "$("${pixi_exe}" shell-hook --manifest-path "${MINIFORGE_HOME}/pixi.toml" --environment build)"
 
 ( endgroup "Provisioning build tools" ) 2> /dev/null
 
 ( startgroup "Configuring conda" ) 2> /dev/null
+
 echo -e "\n\nSetting up the condarc and mangling the compiler."
 setup_conda_rc ./ ./recipes ./.ci_support/${CONFIG}.yaml
 if [[ "${CI:-}" != "" ]]; then
