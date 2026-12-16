@@ -3,8 +3,9 @@ schema_version: 1
 context:
   version: "0.1.19"
   build_number: 0
-  cuda_build_string: cuda${{ cuda_compiler_version | version_to_buildstring }}
-  string_prefix: ${{ cuda_build_string if cuda_compiler_version != "None" else "cpu" }}
+  # Oldest CUDA release supported (and tested). The newest is whatever the
+  # solver picks, so new CUDA releases need no recipe change.
+  cuda_min: "12.9"
 
 package:
   name: humming-kernels
@@ -18,11 +19,9 @@ source:
 
 build:
   number: ${{ build_number }}
-  string: ${{ string_prefix }}_py${{ python | version_to_buildstring }}h${{ hash }}_${{ build_number }}
   skip:
     - not linux
     - not is_python_min
-    - cuda_compiler_version == "None"
   python:
     version_independent: true
   dynamic_linking:
@@ -43,7 +42,6 @@ requirements:
     - pip
     - pytorch >=2.11 *cuda*
     - libtorch >=2.11 *cuda*
-    - cuda-version ${{ cuda_compiler_version }}.*
     - cuda-cudart-dev
     - cuda-nvrtc-dev
     - triton
@@ -55,6 +53,10 @@ requirements:
     - tabulate
   run:
     - python
+    # One build serves CUDA 12 and 13: the native helpers link only the driver
+    # (libcuda.so.1) and PyTorch's stable ABI, and dlopen NVRTC at runtime, so
+    # no CUDA major is baked in. The user's PyTorch CUDA build picks it.
+    - cuda-version >=${{ cuda_min }}
     - pytorch >=2.11 *cuda*
     - libtorch >=2.11 *cuda*
     - cuda-cudart-dev
@@ -72,6 +74,14 @@ requirements:
       - pytorch
       - libtorch
       - numpy
+      # Their run_exports would pin cuda-cudart/cuda-nvrtc to the CUDA major in
+      # host, but nothing links cudart, and NVRTC is dlopened. Both are listed
+      # unpinned in run, and every CUDA component depends on
+      # cuda-version >=X.Y,<X.(Y+1). An environment holds exactly one
+      # cuda-version, so the solver still installs matching cudart, NVRTC
+      # (and its headers) and PyTorch CUDA builds.
+      - cuda-cudart-dev
+      - cuda-nvrtc-dev
 
 tests:
   - script: abi3audit $SP_DIR/humming/_native/*/_device_info.abi3.so --strict --verbose --assume-minimum-abi3 3.10
@@ -84,6 +94,9 @@ tests:
         - test_native.py
     requirements:
       run:
+        # The supported range at both ends: oldest Python with the oldest
+        # CUDA here, newest Python with the newest CUDA below.
+        - cuda-version ${{ cuda_min }}.*
         - cuda-driver-dev
         - python ${{ python_min }}.*
         - pip
@@ -93,6 +106,7 @@ tests:
         - test_native.py
     requirements:
       run:
+        - cuda-version
         - cuda-driver-dev
         - python
         - pip
