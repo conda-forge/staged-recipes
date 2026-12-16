@@ -1,0 +1,108 @@
+schema_version: 1
+
+context:
+  version: "1.0.0"
+
+package:
+  name: qiskit-sqd
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/q/qiskit-sqd/qiskit_sqd-${{ version }}.tar.gz
+  sha256: 4df683719e6987b06c94cb855b0b6345a77ee4aaaa2abc4a41b1fd17d10c5b26
+
+build:
+  number: 0
+  # jaxlib has no Windows build on conda-forge.
+  skip: win
+  # Builds the compiled qiskit_sqd._accel extension, which backs the opt-in
+  # sqd-hpc coheriq engine.  The build backend advertises that engine's entry
+  # point only when the extension is present.
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake >=3.15
+    - ninja
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - nanobind >=2.0
+        - scikit-build-core >=1.0
+  host:
+    - python
+    - pip
+    - nanobind >=2.0
+    - scikit-build-core >=1.0
+  run:
+    - python
+    - qiskit >=2.0,<3
+    - numpy >=2.0
+    - scipy >=1.14.1
+    - jax >=0.4.30
+    - jaxlib >=0.4.30
+    # The upstream metadata excludes pyscf 2.15.1 on macOS, so pip check fails
+    # if the solver picks it there.
+    - if: osx
+      then: pyscf >=2.15,!=2.15.1
+      else: pyscf >=2.15
+    - coheriq >=0.2.0,<0.10
+
+tests:
+  - python:
+      imports:
+        - qiskit_sqd
+        - qiskit_sqd._accel
+        - qiskit_sqd.configuration_recovery
+        - qiskit_sqd.counts
+        - qiskit_sqd.fermion
+        - qiskit_sqd.processes
+        - qiskit_sqd.qubit
+        - qiskit_sqd.subsampling
+        - qiskit_sqd.trim
+      pip_check: true
+  - script:
+      # Enables the compiled engine through coheriq and checks its output.
+      - python test/smoke_test_accel.py
+      # test_mpi.py skips itself without pytest-mpi and mpi4py.
+      - pytest -v test/
+    requirements:
+      run:
+        - pytest >=8.0
+    files:
+      source:
+        - test/
+
+about:
+  homepage: https://github.com/Qiskit/qiskit-sqd
+  summary: Classically postprocess noisy quantum samples to yield more accurate energy estimations
+  description: |
+    Sample-based quantum diagonalization (SQD) is a technique for finding
+    eigenvalues and eigenvectors of quantum operators, such as a quantum system
+    Hamiltonian, using quantum and distributed classical computing together.
+
+    Classical distributed computing is used to process samples obtained from a
+    quantum processor, and to project and diagonalize a target Hamiltonian in a
+    subspace spanned by them. This allows SQD to be robust to samples corrupted
+    by quantum noise and deal with large Hamiltonians, such as chemistry
+    Hamiltonians with millions of interaction terms, beyond the reach of any
+    exact diagonalization methods.
+
+    This package was previously named qiskit-addon-sqd.
+  # The compiled extension bundles headers from qiskit-sqd-hpc (Apache-2.0),
+  # which vendors unordered_dense (MIT).  THIRD_PARTY_NOTICES.md carries the
+  # MIT text.
+  license: Apache-2.0 AND MIT
+  license_file:
+    - LICENSE.txt
+    - deps/qiskit-sqd-hpc/LICENSE.txt
+    - deps/qiskit-sqd-hpc/THIRD_PARTY_NOTICES.md
+  documentation: https://qiskit.github.io/qiskit-sqd/
+  repository: https://github.com/Qiskit/qiskit-sqd
+
+extra:
+  recipe-maintainers:
+    - garrison
