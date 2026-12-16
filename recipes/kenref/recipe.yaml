@@ -1,0 +1,110 @@
+schema_version: 1
+
+context:
+  name: kenref
+  version: "2.0.5"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  # Tag archive. The tag URL is stable even without a GitHub release.
+  url: https://github.com/Smith-Group/KEnRef/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 4db64bc4c4adafdacd15708b1da4fdcc82e2c592ed3685835ded68005314c5b8
+
+build:
+  number: 0
+  skip:
+    - win     # conda-forge plumed skips Windows too; KEnRef has not been built with MSVC in this layout
+
+requirements:
+  build:
+    - ${{ compiler("cxx") }}
+    - ${{ stdlib("c") }}
+    - cmake >=3.24
+    - ninja
+  host:
+    # Eigen is header-only, but its MAJOR series is part of kenref_core's ABI (core/EigenAbiCheck.h).
+    - eigen 5.0.*
+    # The OpenMP runtime libkenref_core links. Named here so its run_exports pin it (rattler-build's
+    # overlinking check flagged libgomp.so.1 when it came in only through libgcc).
+    - if: linux
+      then: libgomp
+    - if: osx
+      then: llvm-openmp
+  run:
+    # A consumer compiles KEnRef's headers, which include Eigen, so it must see the same Eigen series.
+    - eigen 5.0.*
+  run_exports:
+    # libkenref_core.so.2: the soname follows the major version.
+    - ${{ pin_subpackage("kenref", upper_bound="x") }}
+
+tests:
+  - package_contents:
+      lib:
+        - kenref_core
+      include:
+        - core/core/KEnRef.h
+        - core/core/ModelRegistry.h
+        - core/core/KEnRefEigenAbi.h
+        - plumedinterface/plumedinterface/KEnRefBias.h
+      files:
+        - lib/pkgconfig/kenref_core.pc
+        - lib/pkgconfig/kenref_plumed.pc
+        - lib/cmake/KEnRef/KEnRefCoreConfig.cmake
+        - share/kenref/plumedinterface/KEnRefBias_setup.cpp
+  - files:
+      recipe:
+        - test/probe.cpp
+        - test/CMakeLists.txt
+        - test/probe_cm.cpp
+    requirements:
+      run:
+        - ${{ compiler("cxx") }}
+        - pkg-config
+        - cmake
+        - ninja
+    script:
+      - if: linux
+        then: test -f "${PREFIX}/lib/libkenref_core.so.2"
+        else: test -f "${PREFIX}/lib/libkenref_core.2.dylib"
+      - test ! -e "${PREFIX}/env.sh"
+      - test ! -e "${PREFIX}/lib/libkenref_core.a"
+      - test ! -e "${PREFIX}/src"
+      - test -f "${PREFIX}/share/kenref/kenref-build-manifest.txt"
+      # The OpenMP runtime is named, not given by path, and it is the platform's: libgomp on Linux,
+      # llvm-openmp's libomp on macOS. A wrong one makes PLUMED's probe fail and drop KEnRef silently.
+      - if: linux
+        then: grep -Eq '^Libs:.* -lgomp( |$)' "${PREFIX}/lib/pkgconfig/kenref_core.pc"
+        else: grep -Eq '^Libs:.* -lomp( |$)' "${PREFIX}/lib/pkgconfig/kenref_core.pc"
+      - "! grep -q '^Libs:.*/' ${PREFIX}/lib/pkgconfig/kenref_core.pc"
+      # The probe PLUMED's configure runs: headers and KEnRefBias_setup.cpp via kenref_plumed.pc,
+      # a link of ::kenref::bootstrapModels(), and core/library SIMD signatures that must match.
+      - ${CXX} ${CXXFLAGS} test/probe.cpp $(pkg-config --cflags kenref_plumed) $(pkg-config --libs kenref_core) ${LDFLAGS} -Wl,-rpath,${PREFIX}/lib -o probe
+      - ./probe
+      # A CMake consumer: plain find_package(KEnRefCore 2.0) (version file, 2.0.5) and KENREF_DOUBLE
+      # exported with the targets (2.0.5).
+      - cmake -S test -B build-cm -G Ninja -DCMAKE_PREFIX_PATH="${PREFIX}"
+      - cmake --build build-cm
+      - ./build-cm/consumer
+
+about:
+  homepage: https://github.com/Smith-Group/KEnRef
+  repository: https://github.com/Smith-Group/KEnRef
+  summary: Kinetic Ensemble Refinement core library (KEnRef), used by PLUMED's KENREF action
+  description: |
+    KEnRef refines molecular dynamics ensembles against NMR relaxation and related data. This package
+    ships the core library (libkenref_core), its headers, pkg-config and CMake files, and the PLUMED
+    interface source that PLUMED's plumed-ext-kenref extension compiles. The GROMACS interface is
+    not included.
+  # The core is BSD-3-Clause. CLI11 (tools only) and the GROMACS interface (LGPL-2.1-or-later) are
+  # in the source tarball but are not built or shipped in this core-only package.
+  license: BSD-3-Clause
+  license_file:
+    - LICENSE_CORE.txt
+
+extra:
+  recipe-maintainers:
+    - aalhossary
+    - colinasmith
