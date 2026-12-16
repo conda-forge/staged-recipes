@@ -1,0 +1,89 @@
+schema_version: 1
+
+context:
+  # The first release with optional CSS and HTML grammars. 0.9.6 does not work with this recipe.
+  version: "1.0.0"
+  # conda-forge builds of tree-sitter-php and tree-sitter-swift require Python 3.11+
+  python_min: "3.11"
+
+package:
+  name: tskel
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/t/tskel/tskel-${{ version }}.tar.gz
+  sha256: c57084def9553d03af961da9a1d18134b02ab89f987466da9c86fceded65de1f
+
+build:
+  number: 0
+  noarch: python
+  script:
+    # Drop the CSS and HTML grammars: not on conda-forge (users add them with pip)
+    - >-
+      ${{ PYTHON }} -c "import pathlib, re;
+      p = pathlib.Path('pyproject.toml');
+      p.write_text(re.sub(r'(?m)^\s*\x22tree-sitter-(?:css|html)\b[^\n]*\n', '', p.read_text(encoding='utf-8')), encoding='utf-8')"
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation --disable-pip-version-check
+  python:
+    entry_points:
+      - tskel = tskel.cli:main
+      - tskel-report = tskel_report.cli:main
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - setuptools >=77.0.3
+  run:
+    - python >=${{ python_min }}
+    - tree_sitter >=0.25.2
+    - tree-sitter-c ==0.24.2
+    - tree-sitter-cpp ==0.23.4
+    - tree-sitter-c-sharp ==0.23.5
+    - tree-sitter-elixir ==0.3.5
+    - tree-sitter-go ==0.25.0
+    - tree-sitter-java ==0.23.5
+    - tree-sitter-javascript ==0.25.0
+    - tree-sitter-kotlin ==1.1.0
+    - tree-sitter-lua ==0.5.0
+    - tree-sitter-php ==0.25.1
+    - tree-sitter-python ==0.25.0
+    - tree-sitter-ruby ==0.23.1
+    - tree-sitter-rust ==0.24.2
+    - tree-sitter-scala ==0.26.2
+    - tree-sitter-swift ==0.7.4
+    - tree-sitter-typescript ==0.23.2
+    - pathspec >=0.12
+    - pyyaml >=6.0
+
+tests:
+  - python:
+      imports:
+        - tskel
+        - tskel_report
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - script:
+      - tskel --help
+      - tskel-report --help
+      - echo 'def add(a, b):' > sample.py
+      - echo '    return a + b' >> sample.py
+      # A CSS file without the grammar must be skipped, not crash
+      - "echo '.box { color: red; }' > sample.css"
+      - tskel sample.py sample.css --quiet
+      - tskel sample.py --json --quiet | tskel-report
+      - test -f report.html
+
+about:
+  license: MIT
+  license_file: LICENSE
+  summary: Generate code outlines, class diagrams, and AI code context with Tree-sitter.
+  homepage: https://tskel.deerh.workers.dev/
+  repository: https://github.com/deerhnt/tskel
+  documentation: https://tskel.deerh.workers.dev/
+
+extra:
+  recipe-maintainers:
+    - deerhnt
