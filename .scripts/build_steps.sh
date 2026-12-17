@@ -7,6 +7,7 @@
 
 set -xeuo pipefail
 
+export RECIPE_ROOT="${RECIPE_ROOT:-/home/conda/staged-recipes}"
 export FEEDSTOCK_ROOT="${FEEDSTOCK_ROOT:-/home/conda/staged-recipes}"
 source "${FEEDSTOCK_ROOT}/.scripts/logging_utils.sh"
 
@@ -17,6 +18,11 @@ source "${FEEDSTOCK_ROOT}/.scripts/logging_utils.sh"
 
 export PYTHONUNBUFFERED=1
 export CI_SUPPORT="/home/conda/staged-recipes-copy/.ci_support"
+export RATTLER_CACHE_DIR="${FEEDSTOCK_ROOT}/build_artifacts/pkg_cache"
+# Put temporary files on the same filesystem as build_artifacts so that
+# rattler-build can hardlink instead of copy into the test environments.
+export TMPDIR="${FEEDSTOCK_ROOT}/build_artifacts/tmp"
+mkdir -p "${TMPDIR}"
 
 cat >~/.condarc <<CONDARC
 always_yes: true
