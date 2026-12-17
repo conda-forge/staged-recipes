@@ -62,7 +62,7 @@ def build_all(recipes_dir, arch):
 
     has_meta_yaml = False
     has_recipe_yaml = False
-
+    has_conda_build_config_or_conda_forge_yml = False
     found_cuda = False
     found_centos7 = False
     for folder in folders:
@@ -86,8 +86,13 @@ def build_all(recipes_dir, arch):
                 if "sysroot_linux-64" in text:
                     found_centos7 = True
 
+        cfy = os.path.join(recipes_dir, folder, "conda-forge.yml")
+        if os.path.exists(cfy):
+            has_conda_build_config_or_conda_forge_yml = True
+
         cbc = os.path.join(recipes_dir, folder, "conda_build_config.yaml")
         if os.path.exists(cbc):
+            has_conda_build_config_or_conda_forge_yml = True
             with open(cbc, "r") as f:
                 lines = f.readlines()
             pat = re.compile(
@@ -108,10 +113,12 @@ def build_all(recipes_dir, arch):
     if has_meta_yaml and has_recipe_yaml:
         raise ValueError("Mixing meta.yaml and recipe.yaml recipes is not supported")
     if not has_meta_yaml and not has_recipe_yaml:
-        raise ValueError("Neither a meta.yaml or a recipe.yaml recipes was found")
+        raise ValueError("Neither a meta.yaml or a recipe.yaml recipe was found")
 
     if found_cuda:
         print("##vso[task.setvariable variable=NEED_CUDA;isOutput=true]1")
+    if has_conda_build_config_or_conda_forge_yml:
+        print("##vso[task.setvariable variable=TEST_RERENDER;isOutput=true]1")
     if found_centos7:
         os.environ["DEFAULT_LINUX_VERSION"] = "cos7"
         print("Overriding DEFAULT_LINUX_VERSION to be cos7")
@@ -205,6 +212,82 @@ def build_all(recipes_dir, arch):
         )
         build_folders_rattler_build(recipes_dir, platform, arch, channel_urls)
 
+    validate_outputs(recipes_dir, folders, arch, channel_urls, has_recipe_yaml)
+
+
+def get_feedstock_name(recipe_dir, is_rattler_build):
+    """Feedstock name that admin-requests' create_feedstocks.py will use."""
+    if is_rattler_build:
+        from rattler_build_conda_compat.render import MetaData as RattlerBuildMetaData
+
+        meta = RattlerBuildMetaData(recipe_dir)
+    else:
+        from conda_build.metadata import MetaData
+
+        meta = MetaData(recipe_dir)
+    extra = meta.meta.get("extra") or {}
+    if "feedstock-name" in extra:
+        return extra["feedstock-name"]
+    if "parent_recipe" in extra:
+        return extra["parent_recipe"]["name"]
+    return meta.name()
+
+
+def validate_outputs(recipes_dir, folders, arch, channel_urls, is_rattler_build):
+    """Fail if a built package is already registered to another feedstock.
+
+    Outputs not registered yet are fine: admin-requests registers them to the
+    new feedstock when it is created. Outputs owned by another feedstock would
+    be rejected on upload.
+    """
+    from conda_forge_ci_setup.feedstock_outputs import is_valid_feedstock_output
+    from conda_forge_ci_setup.utils import (
+        CONDA_BUILD,
+        RATTLER_BUILD,
+        built_distributions_from_recipe_variant,
+    )
+
+    build_tool = RATTLER_BUILD if is_rattler_build else CONDA_BUILD
+    pinning, *ci_configs = get_config(arch, channel_urls).exclusive_config_files
+
+    invalid = {}
+    for folder in sorted(folders):
+        recipe_dir = os.path.join(recipes_dir, folder)
+        if not os.path.isdir(recipe_dir):
+            continue  # example recipes are removed for rattler-build
+        recipe_configs = [
+            os.path.join(recipe_dir, f)
+            for f in ("conda_build_config.yaml", "variants.yaml")
+            if os.path.exists(os.path.join(recipe_dir, f))
+        ]
+        # the CI config goes last: rattler-build takes target_platform from it
+        variant = [pinning, *recipe_configs, *ci_configs]
+
+        feedstock_name = get_feedstock_name(recipe_dir, is_rattler_build)
+        dists = built_distributions_from_recipe_variant(
+            recipe_dir=recipe_dir, variant=variant, build_tool=build_tool
+        )
+        dists = [os.path.relpath(d, conda_build.config.croot) for d in dists]
+        results = is_valid_feedstock_output(feedstock_name, dists, new_feedstock=True)
+        for dist, valid in sorted(results.items()):
+            print(f"{feedstock_name}: {dist}: {'ok' if valid else 'NOT ALLOWED'}")
+            if not valid:
+                invalid[dist] = feedstock_name
+
+    if invalid:
+        print(
+            "\nThe following outputs are already registered to other feedstocks, "
+            "so the new feedstock would not be allowed to upload them:"
+        )
+        for dist, feedstock_name in invalid.items():
+            print(f"  - {dist} (from the {feedstock_name} recipe)")
+        print(
+            "\nRename these outputs, add them to the existing feedstock instead, or "
+            "ask in https://github.com/conda-forge/admin-requests for them to be "
+            "registered to the new feedstock."
+        )
+        sys.exit(1)
+
 
 def get_config(arch, channel_urls):
     exclusive_config_files = [
@@ -290,20 +373,30 @@ def build_folders_rattler_build(
     specs = OrderedDict()
     for f in config.exclusive_config_files:
         specs[f] = conda_build.variants.parse_config_file(
-            os.path.abspath(os.path.expanduser(os.path.expandvars(f))), config
+            os.path.abspath(os.path.expanduser(os.path.expandvars(f))),
+            config,
+            loader=yaml.SafeLoader,
         )
 
-    variants = list(Path(recipes_dir).glob(f"**/conda_build_config.yaml")) \
-             + list(Path(recipes_dir).glob(f"**/variants.yaml"))
-    if len(variants) > 1:
-        raise ValueError(
-            f"Found multiple variant config files in the recipes: {variants}. "
-            "Consider merging or submitting them in separate PRs."
-        )
-    if variants and os.path.isfile(variants[0]):
-        specs[variants[0]] = conda_build.variants.parse_config_file(
-            os.path.abspath(variants[0]), config
-        )
+    # Check for root-level config files first
+    root_cbc = Path(recipes_dir) / "conda_build_config.yaml"
+    root_variants = Path(recipes_dir) / "variants.yaml"
+    variants = []
+    if root_cbc.exists():
+        variants.append(root_cbc)
+    if root_variants.exists():
+        variants.append(root_variants)
+    # Then check for recipe-specific config files
+    variants += list(Path(recipes_dir).glob("*/conda_build_config.yaml")) + list(
+        Path(recipes_dir).glob("*/variants.yaml")
+    )
+
+    # Collect all variant config files found in the recipes
+    for variant_file in variants:
+        if os.path.isfile(variant_file):
+            specs[variant_file] = conda_build.variants.parse_config_file(
+                os.path.abspath(variant_file), config, loader=yaml.SafeLoader
+            )
 
     # Combine all the variant config files together
     combined_spec = conda_build.variants.combine_specs(specs, log_output=config.verbose)
