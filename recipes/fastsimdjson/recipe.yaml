@@ -9,11 +9,23 @@ package:
 source:
   url: https://pypi.org/packages/source/f/fastsimdjson/fastsimdjson-${{ version }}.tar.gz
   sha256: fedb492235f815e9dd066d42f948af62fee90c121ba8b6b0143f789554ae7038
+  patches:
+    # link simdutf, libdeflate and zstd from conda-forge instead of vendor/
+    - 0001-unvendor-simdutf-libdeflate-zstd.patch
 
 build:
   # Higher microarch levels get higher build numbers so the solver prefers them.
   number: ${{ build + 100 * (microarch_level | default(1) | int - 1) }}
-  script: ${{ PYTHON }} -m pip install . --no-deps --no-build-isolation -vv
+  script:
+    # simdjson stays vendored: it is unity-built with SIMDJSON_ENABLE_NAN_INF,
+    # which conda-forge's libsimdjson is not. zmij, simdjson_arrow and
+    # simdjson_msgpack are not packaged on conda-forge.
+    - if: unix
+      then: rm -rf vendor/simdutf* vendor/libdeflate vendor/zstd*
+      else: |
+        del /q vendor\simdutf* vendor\zstd*
+        rmdir /s /q vendor\libdeflate
+    - ${{ PYTHON }} -m pip install . --no-deps --no-build-isolation -vv
 
 requirements:
   build:
@@ -27,6 +39,9 @@ requirements:
     - pip
     - setuptools >=77.0.0
     - wheel
+    - simdutf
+    - libdeflate
+    - zstd
   run:
     - python
 
@@ -48,14 +63,12 @@ tests:
 about:
   homepage: https://github.com/simdjson/fastpysimdjson
   summary: Fast JSON parsing for Python, built on simdjson
-  license: Apache-2.0 AND MIT AND BSD-3-Clause
+  license: Apache-2.0 AND MIT
   license_file:
     - LICENSE
     - vendor/simdjson_arrow-LICENSE
     - vendor/simdjson_msgpack-LICENSE
     - vendor/zmij-LICENSE
-    - vendor/libdeflate-LICENSE
-    - vendor/zstd-LICENSE
   repository: https://github.com/simdjson/fastpysimdjson
 
 extra:
