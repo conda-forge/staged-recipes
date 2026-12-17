@@ -1,0 +1,69 @@
+schema_version: 1
+
+context:
+  version: "0.2.0"
+
+package:
+  name: opencct
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/o/opencct/opencct-${{ version }}.tar.gz
+  sha256: 3a35c01842ce0b41a622575abeaa0521369efa9ebea6adc72bb46187d1284026
+
+build:
+  number: 0
+  skip: match(python, "<3.11")
+  script:
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+    - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin >=1.16,<2
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+  host:
+    - python
+    - pip
+    - maturin >=1.16,<2
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - opencct
+        - opencct._native
+      pip_check: true
+  - script: python -I -m pytest python/tests
+    files:
+      source:
+        - python/tests/
+    requirements:
+      run:
+        - pytest
+
+about:
+  homepage: https://github.com/jCodingStuff/opencct
+  repository: https://github.com/jCodingStuff/opencct
+  documentation: https://opencct.readthedocs.io/en/stable/
+  summary: Discrete-event simulation of call centers
+  description: |
+    OpenCCT simulates call centers with multiple call types, agent skill groups,
+    and configurable arrival and service time distributions. It exposes a Rust
+    simulation engine through Python bindings.
+  license: MIT OR Apache-2.0
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - jCodingStuff
