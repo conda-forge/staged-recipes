@@ -57,24 +57,27 @@ requirements:
 
 tests:
   - script:
+      interpreter: brush
       env:
         # No background process should keep the test document open.
         OFFICECLI_NO_AUTO_RESIDENT: "1"
       content:
-        - if: unix
-          then:
-            - officecli --version
-            - officecli create smoke.docx
-            - officecli add smoke.docx /body --type paragraph --prop "text=conda-forge OfficeCLI smoke test"
-            - officecli view smoke.docx text --json > smoke.json
-            - grep -F "conda-forge OfficeCLI smoke test" smoke.json
         - if: win
-          then:
-            - call officecli.cmd --version
-            - call officecli.cmd create smoke.docx
-            - call officecli.cmd add smoke.docx /body --type paragraph --prop "text=conda-forge OfficeCLI smoke test"
-            - call officecli.cmd view smoke.docx text --json > smoke.json
-            - findstr /L /C:"conda-forge OfficeCLI smoke test" smoke.json
+          then: officecli=(cmd.exe /d /c officecli.cmd)
+          else: officecli=(officecli)
+        - |
+          text="conda-forge OfficeCLI smoke test"
+          "${officecli[@]}" --version
+          "${officecli[@]}" create smoke.docx
+          "${officecli[@]}" add smoke.docx /body --type paragraph --prop "text=$text"
+          result=$("${officecli[@]}" view smoke.docx text --json)
+          if [[ "$result" != *"$text"* ]]; then
+            printf 'Expected document text not found: %s\n' "$result" >&2
+            exit 1
+          fi
+    requirements:
+      run:
+        - brush
 
 about:
   homepage: https://officecli.ai
