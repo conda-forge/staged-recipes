@@ -1,0 +1,79 @@
+schema_version: 1
+
+context:
+  version: "4.0.1"
+
+package:
+  name: airllm
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/a/airllm/airllm-${{ version }}.tar.gz
+  sha256: e2205483cf738876f3d375486328eb7f376e0c768a1378cf3971d8e8aa2b103f
+
+build:
+  number: 0
+  noarch: python
+  script:
+    # setup.py uses find_packages(), which would also install the sdist's tests/ as a top-level
+    # `tests` package.
+    - ${{ PYTHON }} -c "import shutil; shutil.rmtree('tests')"
+    - ${{ PYTHON }} -m pip install . -vv
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - setuptools
+  run:
+    - python >=${{ python_min }}
+    - pytorch >=2.4
+    - transformers >=4.49,<6
+    - accelerate >=1.0
+    - safetensors
+    - huggingface_hub
+    - scipy
+    - sentencepiece
+    - tqdm
+    # On macOS, `import airllm` loads the MLX backend, which needs mlx and psutil. setup.py doesn't
+    # declare them. The lower bound skips the old Intel builds of mlx (0.7.0 and earlier), so the
+    # macOS variant only installs on Apple silicon.
+    - if: linux
+      then: __linux
+    - if: win
+      then: __win
+    - if: osx
+      then:
+        - __osx
+        - mlx >=0.8
+        - psutil
+
+tests:
+  # The macOS variant needs mlx >=0.8, which only exists for Apple silicon, so it can't be installed
+  # on an Intel runner. The feedstock builds it on osx_arm64 and runs these tests there.
+  - if: not (osx and x86_64)
+    then:
+      - python:
+          imports:
+            - airllm
+          pip_check: true
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+      - script:
+          - python -c "from airllm import AutoModel"
+          - python -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('tests') is not None)"
+
+about:
+  homepage: https://github.com/lyogavin/airllm
+  repository: https://github.com/lyogavin/airllm
+  license: Apache-2.0
+  license_file: LICENSE
+  summary: Layer-by-layer inference for large language models on GPUs with little memory
+  description: |
+    AirLLM loads a large language model one transformer layer at a time, so models such as 70B
+    Llama run on a single small GPU without quantization. On Apple silicon it runs through MLX.
+
+extra:
+  recipe-maintainers:
+    - jezdez
