@@ -35,19 +35,6 @@ args=(--use-current-runtime -p:SelfContained=false -p:PublishSingleFile=false -p
   -p:AppHostDotNetSearch=AppRelative -p:AppHostRelativeDotNet="${runtime_rel}" \
   -p:Version="${PKG_VERSION}"
 
-# The bundled System.IO.Packaging DLL has its own notices.
-python - <<'PY'
-from pathlib import Path
-from zipfile import ZipFile
-
-archive, = Path("nuget").glob("system.io.packaging.*.nupkg")
-output = Path("system-io-packaging-notices")
-output.mkdir(exist_ok=True)
-with ZipFile(archive) as package:
-    for name in ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"):
-        (output / name).write_bytes(package.read(name))
-PY
-
 case "${target_platform}" in
   win-*)
     mkdir -p "${PREFIX}/Scripts"
