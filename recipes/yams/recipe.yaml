@@ -1,0 +1,215 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json
+#
+# conda-forge recipe for yams (submitted through conda-forge/staged-recipes,
+# then maintained in conda-forge/yams-feedstock). Modeled on gbs-feedstock.
+context:
+  version: "0.2.0"
+
+package:
+  name: yams
+  version: ${{ version }}
+
+source:
+  # yams tags have no "v" prefix (0.1.5, 0.2.0, ...)
+  url: https://github.com/ssg-aero/yams/archive/refs/tags/${{ version }}.tar.gz
+  sha256: ded73ce007539a2ee3dcdd4e2b43dfa00015955df0761db1eb22c39fa68978b4
+
+build:
+  number: 0
+  script:
+    # YAMS_PYTHON_NATIVE=OFF (its default, said here): no -march=native /
+    # /arch:AVX2 on the Python module, which must run on any CPU of the target
+    # platform (and osx-arm64 is cross-compiled). Nothing else installed is
+    # built for the build machine's CPU (the vectorized C++ tests are not
+    # installed).
+    # YAMS_INSTALL_DEMO=OFF: the demonstration executable is not packaged.
+    # YAMS_TESTS_PLOT=OFF: the C++ tests never open a VTK window.
+    # The C++ tests (doctest) are built and run with ctest, like yams' CI,
+    # except when cross-compiling (the target binaries cannot run here).
+    - if: unix
+      then: |
+        cmake ${CMAKE_ARGS} -GNinja \
+          -D CMAKE_BUILD_TYPE:STRING="Release" \
+          -D BUILD_PYTHON_BINDING:BOOL=TRUE \
+          -D BUILD_TESTS:BOOL=${{ "FALSE" if build_platform != target_platform else "TRUE" }} \
+          -D YAMS_TESTS_PLOT:BOOL=FALSE \
+          -D YAMS_PYTHON_NATIVE:BOOL=FALSE \
+          -D YAMS_INSTALL_DEMO:BOOL=FALSE \
+          -D Python3_EXECUTABLE="$PYTHON" \
+          -D Python_EXECUTABLE="$PYTHON" \
+          -D CMAKE_INSTALL_PREFIX=$PREFIX \
+          -S . -B _build
+        cmake --build _build --parallel ${CPU_COUNT}
+        cmake --install _build
+        if [[ "${{ build_platform }}" == "${{ target_platform }}" ]]; then
+          export LD_LIBRARY_PATH="$PREFIX/lib:${LD_LIBRARY_PATH:-}"
+          export DYLD_FALLBACK_LIBRARY_PATH="$PREFIX/lib:${DYLD_FALLBACK_LIBRARY_PATH:-}"
+          ctest --test-dir _build --output-on-failure -C Release -E visu
+        fi
+    - if: win
+      then: |
+        cmake %CMAKE_ARGS% -GNinja ^
+          -D CMAKE_BUILD_TYPE:STRING="Release" ^
+          -D BUILD_PYTHON_BINDING:BOOL=TRUE ^
+          -D BUILD_TESTS:BOOL=TRUE ^
+          -D YAMS_TESTS_PLOT:BOOL=FALSE ^
+          -D YAMS_PYTHON_NATIVE:BOOL=FALSE ^
+          -D YAMS_INSTALL_DEMO:BOOL=FALSE ^
+          -D Python3_EXECUTABLE="%PYTHON%" ^
+          -D Python_EXECUTABLE="%PYTHON%" ^
+          -D CMAKE_INSTALL_PREFIX=%LIBRARY_PREFIX% ^
+          -S . -B _build
+        if errorlevel 1 exit 1
+        cmake --build _build --parallel %CPU_COUNT%
+        if errorlevel 1 exit 1
+        cmake --install _build
+        if errorlevel 1 exit 1
+        :: gbs-render, VTK and TBB DLLs are in %LIBRARY_PREFIX%\bin, on PATH.
+        ctest --test-dir _build --output-on-failure -C Release -E visu
+        if errorlevel 1 exit 1
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - ninja
+    - cmake >=3.28
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - pybind11
+  host:
+    - python
+    - pybind11
+    - vtk-base
+    # vtk-base's VTK-targets.cmake references VTK::IOFFMPEG's library, which
+    # vtk-io-ffmpeg has: without it, find_package(VTK), which gbs' CMake
+    # package does, fails
+    - vtk-io-ffmpeg
+    # vtk 9.7.2's CMake package asks for FastFloat 8 (SameMajorVersion) but the
+    # vtk-base package does not constrain fast_float: without this pin the
+    # solver takes 9.0 and find_package(VTK) fails. Same pin as gbs-feedstock;
+    # to drop once vtk-base constrains fast_float itself.
+    - fast_float 8.*
+    # find_package(GBS 0.7 CONFIG): yams::api and gbs-render
+    - gbs >=0.7
+    - libiges >=1.0.2
+    - eigen-abi-devel >=3.3.9
+    # gbs' CMake package looks for Boost by its BoostConfig.cmake, which
+    # libboost-devel has (libboost-headers has the headers only); gbs already
+    # depends on libboost at run time
+    - libboost-devel
+    - rapidjson
+    - tbb-devel
+    - doctest
+  # vtk-io-ffmpeg is in host for VTK's CMake package only (see above): yams
+  # links nothing of it. A C++ application installs it itself.
+  ignore_run_exports:
+    from_package:
+      - vtk-io-ffmpeg
+  run:
+    - python
+    # gbs and libiges declare no run_exports: yams links gbs-render and iges.
+    # gbs 0.x: a minor version may change gbs-render's ABI, so the package
+    # runs with the minor version it was built with (0.8: gbs >=0.8.0,<0.9)
+    - ${{ pin_compatible('gbs', upper_bound='x.x') }}
+    - libiges >=1.0.2
+    - numpy
+    # pyams/post.py
+    - plotly
+
+tests:
+  # C++ package for applications (Turbo Blade Forge): headers + yams::api.
+  - package_contents:
+      include:
+        - yams/meridionalapi.h
+        - yams/curvaturesolver.h
+        - yams/gas/gasModel.h
+      files:
+        - if: win
+          then: Library/lib/cmake/yams/yamsConfig.cmake
+          else: lib/cmake/yams/yamsConfig.cmake
+  # An application using yams::api from the package (find_package(yams 0.2
+  # CONFIG), meridionalapi.h, a solve), with no VTK. gbs' CMake package looks
+  # for Eigen, Boost, TBB, libIGES and VTK by their CMake packages: a C++
+  # application's environment needs eigen, libboost-devel, tbb-devel and
+  # vtk-io-ffmpeg.
+  - script:
+      - if: unix
+        then: |
+          cmake -GNinja -S test -B _consumer -D CMAKE_BUILD_TYPE=Release -D CMAKE_PREFIX_PATH="$PREFIX"
+          cmake --build _consumer
+          ./_consumer/consumer
+      - if: win
+        then: |
+          cmake -GNinja -S test -B _consumer -D CMAKE_BUILD_TYPE=Release -D CMAKE_PREFIX_PATH="%LIBRARY_PREFIX%"
+          if errorlevel 1 exit 1
+          cmake --build _consumer
+          if errorlevel 1 exit 1
+          _consumer\consumer.exe
+          if errorlevel 1 exit 1
+    requirements:
+      run:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake >=3.28
+        - ninja
+        - eigen
+        - libboost-devel
+        - tbb-devel
+        - vtk-io-ffmpeg
+        # see host
+        - fast_float 8.*
+    files:
+      recipe:
+        - test/
+  - python:
+      imports:
+        - pyams.yams
+      pip_check: false
+  # Python test suite (pytest), like yams' CI. No interactive plot unless
+  # YAMS_TESTS_PLOT is set, which it is not here. The known failures are
+  # marked xfail (strict=False) in the test files.
+  - script:
+      - if: unix
+        then: |
+          export PYVISTA_OFF_SCREEN=true
+          pytest python/tests/ -v --timeout=300 -ra
+      - if: win
+        then: |
+          set PYVISTA_OFF_SCREEN=true
+          pytest python\tests\ -v --timeout=300 -ra
+    requirements:
+      run:
+        - pytest
+        - pytest-timeout
+    files:
+      source:
+        - python/tests/
+
+about:
+  homepage: https://github.com/ssg-aero/yams
+  repository: https://github.com/ssg-aero/yams
+  summary: Meridional (throughflow) solver for turbomachinery
+  description: |
+    yams computes the meridional (throughflow) flow of turbomachines with a
+    streamline-curvature solver on a structured meridional grid. It ships a
+    C++23 core and the Python bindings pyams.yams.
+    C++ applications use the header-only solver core (meridionalapi.h, no
+    VTK) through CMake: find_package(yams 0.2 CONFIG) and the yams::api
+    target.
+  # python/vtk_bind.h (the VTK type casters of the Python module) is based on
+  # SMTK's PybindVTKTypeCaster.h, Kitware, under the SMTK License 1.0 (the text
+  # of BSD-3-Clause): LICENSE-SMTK.txt, SMTK's LICENSE.txt, is in the recipe
+  # since yams' sources do not have it
+  license: LGPL-3.0-only AND BSD-3-Clause
+  license_file:
+    - COPYING.LESSER
+    - COPYING
+    - LICENSE-SMTK.txt
+
+extra:
+  recipe-maintainers:
+    - szebos
+    - ssg-aero
