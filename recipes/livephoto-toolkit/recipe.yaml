@@ -1,3 +1,5 @@
+schema_version: 1
+
 context:
   version: "0.1.0"
 
@@ -10,41 +12,58 @@ source:
   sha256: 15e93aecd35b5b2e46bef4274fbb5a1b1ae78425f5ae8e92bd585b2811da3991
 
 build:
-  noarch: python
-  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
   number: 0
+  noarch: python
+  script: python -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    entry_points:
+      - livephoto-toolkit = livephoto_toolkit.cli:main
+      - livephoto-toolkit-mcp = livephoto_toolkit.mcp_server:main
 
 requirements:
   host:
-    - python >=3.10
+    - python ${{ python_min }}.*
     - pip
     - setuptools >=68
   run:
-    - python >=3.10
+    - python >=${{ python_min }}
+    # The library and CLI are pure standard library (zero dependencies
+    # upstream). mcp is the optional [mcp] extra upstream; included so
+    # the livephoto-toolkit-mcp entry point works out of the box.
+    - mcp >=1.2,<2
 
 tests:
   - python:
       imports:
         - livephoto_toolkit
+        - livephoto_toolkit.cli
+        - livephoto_toolkit.mcp_server
       pip_check: true
-  - script:
-      - livephoto-toolkit --version
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - requirements:
+      run:
+        - python ${{ python_min }}.*
+    script:
       - livephoto-toolkit --help
+      - livephoto-toolkit --version
 
 about:
   homepage: https://livephotopro.com/compatibility
+  repository: https://github.com/dunwar/livephoto-toolkit
   summary: Inspect Apple Live Photo packages (.pvt.zip/.livp), still+video pairs, and Android Motion Photos locally
   description: |
-    livephoto-toolkit is a small, dependency-free Python CLI that inspects
-    Apple Live Photo packages (.pvt.zip/.livp) and Android Motion Photos on
-    your own machine. It reports package members, plist metadata, and the
+    livephoto-toolkit is a small Python CLI that inspects Apple Live
+    Photo packages (.pvt.zip/.livp) and Android Motion Photos on your
+    own machine. It reports package members, plist metadata, and the
     content identifier that pairs a still image with its video, checks
-    whether a loose still+video pair belongs together, and detects Motion
-    Photos (XMP flags plus an embedded MP4). Everything is processed
-    locally; files are never uploaded.
+    whether a loose still+video pair belongs together, and detects
+    Motion Photos (XMP flags plus an embedded MP4). It also ships an
+    MCP stdio server (livephoto-toolkit-mcp) exposing inspect/check-pair
+    as tools. Everything is processed locally; files are never uploaded.
   license: MIT
   license_file: LICENSE
-  repository: https://github.com/dunwar/livephoto-toolkit
 
 extra:
   recipe-maintainers:
