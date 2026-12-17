@@ -1,0 +1,68 @@
+context:
+  name: slicot
+  version: "5.9.1"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://github.com/SLICOT/SLICOT-Reference/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 37b0c0fc1800454f8d7553a004a5bb6fac9e042fe2b592ce1eec92045ce9b7a1
+
+build:
+  number: 0
+  skip:
+    - win
+  script: |
+    cmake -S . -B _build -G Ninja ${CMAKE_ARGS} \
+      -DBUILD_SHARED_LIBS=ON \
+      -DSLICOT_TESTING=OFF \
+      -DBLA_VENDOR=Generic
+    cmake --build _build
+    cmake --install _build
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('fortran') }}
+    - cmake
+    - ninja
+  host:
+    - libblas
+    - liblapack
+  run_exports:
+    - ${{ pin_subpackage(name, upper_bound='x') }}
+
+tests:
+  - package_contents:
+      lib:
+        - slicot
+      files:
+        - lib/pkgconfig/slicot.pc
+        - lib/cmake/SLICOT/SLICOTConfig.cmake
+  - files:
+      source:
+        - examples/TSB02OD.f
+        - examples/data/SB02OD.dat
+    requirements:
+      build:
+        - ${{ compiler('fortran') }}
+    script:
+      - ${FC} examples/TSB02OD.f -o tsb02od -L${PREFIX}/lib -Wl,-rpath,${PREFIX}/lib -lslicot -llapack -lblas
+      - ./tsb02od < examples/data/SB02OD.dat
+
+about:
+  homepage: https://www.slicot.org
+  repository: https://github.com/SLICOT/SLICOT-Reference
+  license: BSD-3-Clause
+  license_file: LICENSE
+  summary: Subroutine Library In Control Theory
+  description: |
+    SLICOT is a Fortran library of numerical algorithms for computations in
+    systems and control theory.
+
+extra:
+  recipe-maintainers:
+    - arjxn-py
