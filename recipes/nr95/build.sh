@@ -1,5 +1,5 @@
-cmake -B build -S $SRC_DIR -D BUILD_SHARED_LIBS=YES -D ENABLE_TESTS:BOOL=ON \
-      $CMAKE_ARGS
+cmake -B build -S $SRC_DIR -D BUILD_SHARED_LIBS:BOOL=YES \
+      -D ENABLE_TESTS:BOOL=ON $CMAKE_ARGS
 cmake --build build --parallel ${CPU_COUNT}
 cmake --build build --target test_regr_lin_av
 cd build/Tests
