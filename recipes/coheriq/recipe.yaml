@@ -1,0 +1,75 @@
+schema_version: 1
+
+context:
+  version: "0.2.0"
+
+package:
+  name: coheriq
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/c/coheriq/coheriq-${{ version }}.tar.gz
+  sha256: d13ce6f6ffbf6410df7ae790199b9a381d68f5169a484902ba2dea61fbe556f7
+  filter:
+    exclude:
+      # A vendored copy of pytest-forked, which the tests here do not use.
+      - test/coverage_startup/**
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - hatchling >=1.27.0
+    - pip
+  run:
+    - python >=${{ python_min }}
+
+tests:
+  - python:
+      imports:
+        - coheriq
+        - coheriq.activation
+        - coheriq.domain
+        - coheriq.engine
+        - coheriq.exceptions
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - script:
+      # The domain registry is process-global, so each test needs a fresh
+      # interpreter.  Upstream's spawn plugin provides one without os.fork(),
+      # which Windows lacks.
+      env:
+        PYTHONPATH: test/spawn_isolation
+      content:
+        - pytest -v -p pytest_isolate_spawn --isolate test/test_engine.py
+    requirements:
+      run:
+        - python ${{ python_min }}.*
+        - pytest >=8.0
+    files:
+      source:
+        - test/
+
+about:
+  homepage: https://github.com/Qiskit/coheriq
+  summary: Dispatch decorator framework
+  description: |
+    Coheriq lets a library mark functions and classes as candidates for
+    acceleration. A separate, independently published package can then replace
+    their implementations at runtime. The user enables the accelerated version
+    with an environment variable or one line of Python, and every call site
+    begins using it without changes.
+  license: Apache-2.0
+  license_file: LICENSE.txt
+  documentation: https://qiskit.github.io/coheriq/
+  repository: https://github.com/Qiskit/coheriq
+
+extra:
+  recipe-maintainers:
+    - garrison
