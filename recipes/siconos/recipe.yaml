@@ -1,0 +1,135 @@
+# SPDX-FileCopyrightText: INRIA
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Development conda recipe (rattler-build): builds and tests the conda package of the
+# current checkout, to catch packaging problems before a release. The conda-forge
+# recipe (siconos-feedstock) is the same with a release tarball as source.
+# See README.md in this directory.
+context:
+  name: siconos
+  # Set by the caller from the VERSION file: SICONOS_VERSION=$(cat VERSION)
+  version: ${{ env.get("SICONOS_VERSION") }}
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  path: ../..
+  use_gitignore: true
+  filter:
+    exclude:
+      - .git/**
+
+build:
+  number: 0
+  script:
+    file: build.sh
+    env:
+      # macOS SDK, when set by the caller (conda-forge's CI sets it to an older SDK).
+      # The Xcode 27 SDK cannot be used with libc++ 22: in C++, <float.h> or <cfloat>
+      # after <math.h> no longer defines DBL_EPSILON, FLT_MAX... (Bullet headers).
+      CONDA_BUILD_SYSROOT: ${{ env.get("CONDA_BUILD_SYSROOT", default="") }}
+  skip:
+    - win
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ compiler('fortran') }}  # LSODAR, Hem5 (EventDriven integrators)
+    - ${{ stdlib('c') }}
+    - cmake >=3.24
+    - ninja
+    - make  # siconos' install step runs ${CMAKE_MAKE_PROGRAM} python-install
+  host:
+    - python
+    - pip
+    - setuptools
+    - wheel
+    - numpy
+    - pybind11 >=3.0.2
+    - libboost-devel >=1.75  # BoostConfig.cmake (siconos uses the headers only)
+    - eigen
+    - suitesparse
+    - libblas
+    - libcblas
+    - liblapack
+    - liblapacke
+    - gmp
+    - hdf5
+    - bullet-cpp
+    - lp_solve
+    - nlohmann_json  # included by the public header kernel/src/algebra/io.hpp
+  run:
+    - python
+    - lp_solve  # no run_exports in conda-forge
+    - numpy
+    - scipy
+    - h5py
+    - lxml
+    - packaging
+    - matplotlib-base
+    # C++ users compile against the installed headers (siconos command, find_package(siconos))
+    - libboost-devel >=1.75
+    - eigen
+    - nlohmann_json
+  ignore_run_exports:
+    from_package:
+      - libboost-devel
+      - eigen
+
+tests:
+  - python:
+      imports:
+        - siconos
+        - siconos.numerics
+        - siconos.modeling
+        - siconos.simulation
+        - siconos.integrators
+        - siconos.nonsmooth_formulations
+        - siconos.geometry
+        - siconos.mechanics.collision.bullet
+        - siconos.io.mechanics_hdf5
+        - siconos.io.mechanics_run
+      pip_check: false
+  - script:
+      - python test_fc3d.py
+      - test -f $PREFIX/include/siconos/SiconosConfig.h
+      - test -f $PREFIX/lib/cmake/siconos-${{ version }}/siconos-config.cmake
+    files:
+      recipe:
+        - test_fc3d.py
+  # C++ users: find_package(siconos) (headers, CMake config, nlohmann_json, Eigen, Boost
+  # found in the environment) and the siconos command on a C++ driver.
+  - script:
+      - cmake -S cxx_test -B build -G Ninja ${CMAKE_ARGS} -DCMAKE_BUILD_TYPE=Release
+      - cmake --build build
+      - ./build/consumer
+      # Ninja: no make in the test environment.
+      - cd cxx_test && siconos --generator Ninja main.cpp
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ compiler('c') }}
+      run:
+        - cmake
+        - ninja
+    files:
+      recipe:
+        - cxx_test/
+
+about:
+  homepage: https://nonsmooth.gricad-pages.univ-grenoble-alpes.fr/siconos/
+  repository: https://github.com/siconos/siconos
+  documentation: https://nonsmooth.gricad-pages.univ-grenoble-alpes.fr/siconos/
+  license: Apache-2.0
+  license_file: COPYING
+  summary: Modeling and simulation of nonsmooth dynamical systems.
+  description: |
+    Siconos is an open-source scientific software for modeling and simulating
+    nonsmooth dynamical systems: mechanical systems with contact and friction
+    (rigid and deformable bodies), switched electrical circuits, sliding mode
+    control... It provides C (numerics: LCP, MLCP, friction-contact solvers),
+    C++ (kernel, mechanics, control) libraries and Python bindings.
