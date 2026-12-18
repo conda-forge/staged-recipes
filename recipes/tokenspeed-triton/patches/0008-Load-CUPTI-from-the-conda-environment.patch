@@ -1,0 +1,34 @@
+From d0f767dbeca1b3aecfab3ded017b24b142a71d46 Mon Sep 17 00:00:00 2001
+From: Sherman Siu <s8siu@uwaterloo.ca>
+Date: Tue, 15 Dec 2026 17:51:03 -0500
+Subject: [PATCH 8/9] Load CUPTI from the conda environment
+
+The bundled backends/nvidia/lib/cupti{,-blackwell} directories only exist in
+the PyPI wheels. On conda-forge, CUPTI is provided by cuda-cupti(-dev) in
+$PREFIX/lib, so point Proton's default library paths there.
+---
+ python/tokenspeed_triton/knobs.py | 11 +++++------
+ 1 file changed, 5 insertions(+), 6 deletions(-)
+
+diff --git a/python/tokenspeed_triton/knobs.py b/python/tokenspeed_triton/knobs.py
+index 00c7050..80c4a51 100644
+--- a/python/tokenspeed_triton/knobs.py
++++ b/python/tokenspeed_triton/knobs.py
+@@ -542,12 +542,11 @@ class amd_knobs(base_knobs):
+ 
+ class proton_knobs(base_knobs):
+     disable: env_bool = env_bool("TRITON_PROTON_DISABLE", False)
+-    cupti_lib_dir: env_str = env_str(
+-        "TRITON_CUPTI_LIB_PATH",
+-        str(pathlib.Path(__file__).parent.absolute() / "backends" / "nvidia" / "lib" / "cupti"))
+-    cupti_lib_blackwell_dir: env_str = env_str(
+-        "TRITON_CUPTI_LIB_BLACKWELL_PATH",
+-        str(pathlib.Path(__file__).parent.absolute() / "backends" / "nvidia" / "lib" / "cupti-blackwell"))
++    # conda-forge: CUPTI comes from the cuda-cupti(-dev) packages in the
++    # environment rather than being bundled, and one build covers every GPU.
++    cupti_lib_dir: env_str = env_str("TRITON_CUPTI_LIB_PATH", sysconfig.get_config_var("LIBDIR"))
++    cupti_lib_blackwell_dir: env_str = env_str("TRITON_CUPTI_LIB_BLACKWELL_PATH",
++                                               sysconfig.get_config_var("LIBDIR"))
+     hsa_runtime_path: env_opt_str = env_opt_str("TRITON_HSA_RUNTIME_PATH")
+     hsa_runtime_library: env_opt_str = env_opt_str("TRITON_HSA_RUNTIME_LIBRARY")
+     rocprofiler_sdk_include_path: env_opt_str = env_opt_str("TRITON_ROCPROFILER_SDK_INCLUDE_PATH")
