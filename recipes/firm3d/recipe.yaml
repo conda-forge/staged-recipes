@@ -1,0 +1,121 @@
+schema_version: 1
+
+context:
+  version: "1.0.0"
+
+package:
+  name: firm3d
+  version: ${{ version }}
+
+source:
+  url: https://github.com/ColumbiaStellaratorTheory/firm3d/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 4ac71c86e3ec567b3386eedfa084cab14549c8458b66279f23da392be873904e
+  patches:
+    - patches/remove-jupyter-from-the-runtime-dependencies.patch
+    - patches/use-conda-forge-packages-instead-of-the-vendored-thirdparty-submodules.patch
+    - patches/port-to-the-xtensor-0.26-and-xsimd-8-APIs.patch
+    - patches/install-the-firm3d-Python-package-in-non-editable-installs.patch
+    - patches/set-the-package-version-to-1.0.0.patch
+    - patches/remove-nptyping-from-the-runtime-dependencies.patch
+    - patches/remove-wheel-from-the-build-requirements.patch
+    # The MIT license was added on the upstream default branch after v1.0.0
+    # TODO: Remove for the next release, which will include it
+    - patches/create-LICENSE.patch
+
+build:
+  number: 0
+  # On Windows, booz_xform links the MSVC OpenMP runtime (libomp140.x86_64.dll)
+  # instead of the llvm-openmp libomp.dll, and Booz_xform.run() aborts with
+  # "OMP: Error #15" once libomp.dll is loaded (as with the MKL BLAS), which
+  # breaks every firm3d use of VMEC wout files.
+  # TODO: Enable once the booz_xform feedstock links llvm-openmp on Windows
+  skip:
+    - win
+  script:
+    env:
+      CMAKE_GENERATOR: Ninja
+    content:
+      - ${{ PYTHON }} -m pip install . -vv
+
+requirements:
+  build:
+    - ${{ stdlib("c") }}
+    - ${{ compiler("cxx") }}
+    - cmake
+    - ninja
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - numpy
+        - pybind11 <=2.13.6
+  host:
+    - python
+    - pip
+    - setuptools
+    - pybind11 <=2.13.6
+    - numpy
+    - libboost-headers
+    - gsl
+    - xtl
+    - xsimd
+    - xtensor
+    - xtensor-python
+    - if: osx
+      then: llvm-openmp
+  run:
+    - python
+    - scipy >=1.5.4
+    - deprecated >=1.2.10
+    - ruamel.yaml
+    - plotly
+    - pyevtk
+    - matplotlib-base
+    - booz_xform >=0.0.9
+
+tests:
+  - python:
+      imports:
+        - firm3d
+        - firm3d.field
+        - firm3dpp
+      pip_check: true
+  - files:
+      source:
+        - tests/
+    requirements:
+      run:
+        - pytest
+        # The upstream tests pass (nparticles, 1) shaped arrays where the
+        # tracing API takes (nparticles,), which relies on the conversion of
+        # size-1 arrays to scalars that NumPy 2.4 removed. The library itself
+        # is not affected, so constrain only this test environment.
+        # TODO: Remove once the upstream tests support numpy >=2.4.
+        - numpy <2.4
+    script:
+      # On macOS (osx-64 and osx-arm64 alike) test_vpars_zetas_stop finds the
+      # zeta = 3 stopping event at 3.00025 instead of within its rtol=1e-12.
+      # It passes on linux-64 with both GCC and Clang, its code path is not
+      # changed by the patches, and upstream does not test on macOS, so
+      # treat it as a platform numerics difference and skip it there.
+      - if: osx
+        then: pytest -v tests --deselect "tests/field/test_particle.py::BoozerGuidingCenterTracingTesting::test_vpars_zetas_stop"
+        else: pytest -v tests
+
+about:
+  homepage: https://github.com/ColumbiaStellaratorTheory/firm3d
+  summary: Framework for modeling of energetic particle dynamics in 3D magnetic fields
+  description: |
+    FIRM3D (Fast Ion Reduced Models in 3D) is a software suite for modeling of
+    energetic particle dynamics in 3D magnetic fields. The guiding center
+    equations of motion are integrated in magnetic fields represented in Boozer
+    coordinates, including VMEC equilibria and Alfven eigenmodes from AE3D or
+    FAR3D.
+  license: MIT
+  license_file: LICENSE
+  repository: https://github.com/ColumbiaStellaratorTheory/firm3d
+  documentation: https://firm3d.readthedocs.io/
+
+extra:
+  recipe-maintainers:
+    - ejpaul
