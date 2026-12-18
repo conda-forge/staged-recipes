@@ -1,0 +1,90 @@
+schema_version: 1
+
+context:
+  name: detect-secrets
+  version: "1.5.0"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  # GitHub tag instead of the sdist: the sdist ships no tests
+  url: https://github.com/Yelp/detect-secrets/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 4789cadf12468316f09317b825c4b4beb869bd9777afcbf842079c5d18f07107
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - setuptools
+  run:
+    - python >=${{ python_min }}
+    - pyyaml
+    - requests
+
+tests:
+  - python:
+      imports:
+        - detect_secrets
+        - detect_secrets.core
+        - detect_secrets.plugins
+        - detect_secrets.filters
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - script:
+      - detect-secrets --version
+      - detect-secrets --help
+      - detect-secrets-hook --help
+      - detect-secrets scan --list-all-plugins
+  - files:
+      source:
+        - tests/
+        - testing/
+        - test_data/
+    requirements:
+      run:
+        - python ${{ python_min }}.*
+        - pytest
+        - responses
+        - unidiff
+        - pyahocorasick
+        - git
+    script:
+      # the pre-commit hook tests run git commands, so they need a repository
+      - git init -q
+      # Deselected: tests that need a git checkout of the repo (scanning tracked
+      # files, the repo's own .secrets.baseline), nose style setup() classes that
+      # pytest 8 no longer runs, and the gibberish filter (gibberish-detector is
+      # not on conda-forge and is an optional extra).
+      - >-
+        pytest -v tests
+        --ignore=tests/filters/gibberish_filter_test.py
+        -k "not test_make_decisions and not test_start_halfway
+        and not TestCreate and not test_load_and_output
+        and not TestGetFilesToScan and not TestScanDiff
+        and not test_saves_to_baseline and not TestAWSKeyDetector
+        and not TestAnalyzeLine
+        and not test_quit_if_baseline_is_changed_but_not_staged"
+
+about:
+  homepage: https://github.com/Yelp/detect-secrets
+  summary: Tool for detecting secrets in the codebase
+  description: |
+    detect-secrets detects secrets in a codebase. It scans for new secrets
+    against a baseline, works as a pre-commit hook and can audit findings.
+  license: Apache-2.0
+  license_file: LICENSE
+  repository: https://github.com/Yelp/detect-secrets
+  documentation: https://github.com/Yelp/detect-secrets#readme
+
+extra:
+  recipe-maintainers:
+    - killua156
