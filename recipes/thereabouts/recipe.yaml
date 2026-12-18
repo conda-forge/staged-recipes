@@ -1,0 +1,102 @@
+schema_version: 1
+
+context:
+  version: "0.3.3"
+
+package:
+  name: thereabouts
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/t/thereabouts/thereabouts-${{ version }}.tar.gz
+  sha256: 6b151d56ec52ba905ed7e31e4832f60e71edc47af5815c0b04224383d3c0e161
+
+build:
+  number: 0
+  # the extension is built against the stable ABI (pyo3 abi3-py311), so one build serves all Pythons
+  skip: is_abi3 and not is_python_min
+  python:
+    version_independent: ${{ is_abi3 }}
+    entry_points:
+      - thereabouts = thereabouts.cli:main
+  script:
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_PROFILE_RELEASE_LTO: fat
+      CARGO: cargo-auditable-wrapper${{ ".bat" if win }}
+      PYTHONIOENCODING: utf-8
+      PYTHONLEGACYTEXTENCODING: utf-8
+    content:
+      - if: win
+        then:
+          # for `path too long` errors
+          - set CARGO_HOME=c:\.cg
+          - md %CARGO_HOME%
+          - copy "%RECIPE_DIR%\cargo-auditable-wrapper.bat" "%BUILD_PREFIX%\Library\bin\cargo-auditable-wrapper.bat"
+        else:
+          - cp "${RECIPE_DIR}/cargo-auditable-wrapper.sh" "${BUILD_PREFIX}/bin/cargo-auditable-wrapper"
+          - chmod 755 "${BUILD_PREFIX}/bin/cargo-auditable-wrapper"
+      - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation --disable-pip-version-check
+      # the Cargo workspace (and Cargo.lock) is in core/ inside the sdist
+      - cd core && cargo-bundle-licenses --format yaml --output ../THIRDPARTY.yml
+
+requirements:
+  build:
+    - if: build_platform != host_platform
+      then:
+        - python
+        - cross-python_${{ host_platform }}
+    - ${{ compiler("c") }}
+    - ${{ compiler("rust") }}
+    - ${{ stdlib("c") }}
+    - cargo-bundle-licenses
+    - cargo-auditable
+  host:
+    - if: is_abi3
+      then: python-abi3
+    - python
+    - pip
+    - maturin >=1.9,<2.0
+  run:
+    - python
+    - numpy >=2.0,<2.4
+
+tests:
+  - python:
+      imports:
+        - thereabouts
+      pip_check: true
+      python_version:
+        - if: is_abi3
+          then: ${{ python_min }}.*
+        - "*"
+  - script:
+      - thereabouts --help
+  - if: is_abi3
+    then:
+      requirements:
+        run:
+          - abi3audit
+      script:
+        - if: unix
+          then: abi3audit $SP_DIR/thereabouts/_core.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+          else: abi3audit %SP_DIR%\thereabouts\_core.pyd -s -v --assume-minimum-abi3 ${{ python_min }}
+
+about:
+  homepage: https://brightertiger.github.io/thereabouts/
+  summary: "Offline geocoding without an API key: country, region, city and timezone for coordinates, place names, postal codes, IPs and more (Python, Rust core)"
+  description: |
+    thereabouts is an offline geocoder with a Rust core and Python bindings.
+    Lookup data is installed separately with `thereabouts data install` and
+    is not part of this package.
+  license: MIT AND LGPL-2.1-or-later
+  license_file:
+    - LICENSE
+    - LICENSES/LGPL-2.1.txt
+    - THIRDPARTY.yml
+  documentation: https://brightertiger.github.io/thereabouts/
+  repository: https://github.com/brightertiger/thereabouts
+
+extra:
+  recipe-maintainers:
+    - brightertiger
