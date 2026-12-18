@@ -113,16 +113,21 @@ def _lint_recipes(gh, pr):
             meta = get_yaml().load(Path(fname))
             recipe_version = 1
 
+        section_lints = []
         package_section = get_section(
-            meta, "package", lints, recipe_version=recipe_version
+            meta, "package", section_lints, recipe_version=recipe_version
         )
         sources_section = get_section(
-            meta, "source", lints, recipe_version=recipe_version
+            meta, "source", section_lints, recipe_version=recipe_version
         )
         outputs_section = get_section(
-            meta, "outputs", lints, recipe_version=recipe_version
+            meta, "outputs", section_lints, recipe_version=recipe_version
         )
-        extra_section = get_section(meta, "extra", lints, recipe_version=recipe_version)
+        extra_section = get_section(
+            meta, "extra", section_lints, recipe_version=recipe_version
+        )
+        if section_lints:
+            lints[fname].extend(section_lints)
         maintainers = extra_section.get("recipe-maintainers", [])
 
         if recipe_version == 1:
