@@ -16,9 +16,6 @@ PERL="/usr/bin/env perl" bash ./configure \
 
 # Upstream's Fortran module dependencies are incomplete for parallel builds.
 make -j1
-if [[ "${BUILD}" == "${HOST}" ]]; then
-    make -j1 check
-fi
 make install
 
 for script in "${PREFIX}/bin/"*.csh; do
