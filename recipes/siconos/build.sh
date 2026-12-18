@@ -11,8 +11,12 @@ set -ex
 # (libraries, headers *and* the python package in $PREFIX, pip install --prefix=$PREFIX).
 read -r -a configure_args <<< "$(echo "${CMAKE_ARGS}" | sed -E 's/-DCMAKE_INSTALL_PREFIX=[^ ]+//g')"
 
+# Blas/Lapack: the conda libblas/liblapack (switchable implementation, as on Linux), not
+# Accelerate (Siconos' default on macOS), whose cblas_new.h interface needs a macOS >= 13.3
+# SDK while conda-forge builds against an older one.
 cmake -S "${SRC_DIR}" -B build -G Ninja "${configure_args[@]}" \
   -DCMAKE_BUILD_TYPE=Release \
+  -DBLA_VENDOR=Generic \
   -DSICONOS_CUSTOM_INSTALL="${PREFIX}" \
   -DISOLATED_INSTALL=ON \
   -DPython_EXECUTABLE="${PYTHON}" \
