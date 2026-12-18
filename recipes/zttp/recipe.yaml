@@ -11,13 +11,21 @@ package:
 source:
   url: https://files.pythonhosted.org/packages/source/z/zttp/zttp-${{ version }}.tar.gz
   sha256: a86ee6bebf8c607d9a50b5fd40910085c7ee2209a2c6f37c57777fb9707c6e43
+  patches:
+    - 0001-macos-headerpad-max-install-names.patch
 
 build:
   number: 0
+  skip: match(python, "<3.11")
   script:
     env:
       SETUPTOOLS_SCM_PRETEND_VERSION: ${{ version }}
-    content: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+    content:
+      # conda-forge's win zig package ships Library/bin/zig.bat only.
+      # hatch-ziglang does CreateProcess("zig"), which finds zig.exe, not a .bat.
+      - if: win
+        then: ${{ PYTHON }} -c "import glob, os, shutil; b=os.path.join(os.environ['BUILD_PREFIX'], 'Library', 'bin'); hits=sorted(glob.glob(os.path.join(b, '*-zig.exe'))); assert len(hits)==1, hits; shutil.copyfile(hits[0], os.path.join(b, 'zig.exe'))"
+      - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
 
 requirements:
   build:
