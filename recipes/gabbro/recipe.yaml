@@ -1,0 +1,95 @@
+schema_version: 1
+
+## python_min comes from conda-forge's global pinning, 3.11 today,
+## which is requires-python of pyproject.toml.
+context:
+  name: gabbro
+  version: "0.1.0"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  - url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
+    sha256: 82e3e01aad5f5aa6f40299336c3d854ec645b0aea7598cc53f30661afe011df4
+  ## the 0.1.0 sdist lacks the LICENSE and NOTICE of the two Apache-2.0
+  ## works its specfem bridges port, which its NOTICE says it carries.
+  ## they come from the release tag until the sdist has them
+  ## (gabbro-ca/gabbro#472, in the next release); then these four go.
+  - url: https://raw.githubusercontent.com/gabbro-ca/gabbro/v${{ version }}/third_party/m8r_specfem2d/LICENSE
+    sha256: cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+    target_directory: third_party/m8r_specfem2d
+  - url: https://raw.githubusercontent.com/gabbro-ca/gabbro/v${{ version }}/third_party/m8r_specfem2d/NOTICE
+    sha256: 924bc232a934ffa138b5a423e0d9e35b387abb24242bffb590f4ede9036dd2db
+    target_directory: third_party/m8r_specfem2d
+  - url: https://raw.githubusercontent.com/gabbro-ca/gabbro/v${{ version }}/third_party/sem3d_bridge/LICENSE
+    sha256: 65d1653e4f6a9ac99089f66cc7289a46bfc27383ccb90ba30c14d3e639b267b8
+    target_directory: third_party/sem3d_bridge
+  - url: https://raw.githubusercontent.com/gabbro-ca/gabbro/v${{ version }}/third_party/sem3d_bridge/NOTICE
+    sha256: 8957caf70d9b709abe35f9f05b09eb3e2e9df83bc70ee76eb71767fe695e8ece
+    target_directory: third_party/sem3d_bridge
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - setuptools >=77
+  run:
+    - python >=${{ python_min }}
+    - numpy >=1.24
+
+tests:
+  - python:
+      imports:
+        - gabbro
+        - gabbro.flow
+        - gabbro.io
+        - gabbro.passive
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - requirements:
+      run:
+        - python ${{ python_min }}.*
+    script:
+      interpreter: python
+      content: |
+        import numpy as np
+        import gabbro
+        from gabbro.io import rsf
+        assert gabbro.__version__ == "${{ version }}", gabbro.__version__
+        with gabbro.create("t.rsf", axes=[rsf.Axis(5, 0.5, 0.0)], pack=True) as w:
+            w.array[:] = np.arange(5, dtype="float32")
+        f = gabbro.open("t.rsf")
+        assert f.shape == (5,), f.shape
+        assert np.array_equal(np.asarray(f), np.arange(5, dtype="float32"))
+
+about:
+  homepage: https://gabbro.ca
+  repository: https://github.com/gabbro-ca/gabbro
+  documentation: https://docs.gabbro.ca
+  summary: "Unlocking the signals in large continuous seismic datasets: reproducible, interoperable and fast, with few dependencies."
+  description: |
+    The python package of gabbro: the RSF reader and writer, the flow
+    engine and the python-backed tools. The C command-line tools (gb and
+    its links) are the separate package gabbro-tools.
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - NOTICE
+    - third_party/seislib/LICENSE.txt
+    - third_party/m8r_specfem2d/LICENSE
+    - third_party/m8r_specfem2d/NOTICE
+    - third_party/sem3d_bridge/LICENSE
+    - third_party/sem3d_bridge/NOTICE
+
+extra:
+  recipe-maintainers:
+    - aaronjgirard
