@@ -17,14 +17,25 @@ build:
   number: 0
   skip:
     - win
-  script: build.sh
+  script:
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    content:
+      - cd antt
+      - cargo auditable install --locked --no-track --bins --root ${{ PREFIX }} --path crates/antt
+      - cargo auditable install --locked --no-track --bins --root ${{ PREFIX }} --path crates/antt-core
+      - cargo-bundle-licenses --format yaml --output ./THIRDPARTY.yml
+      - mkdir -p $PREFIX/share/antt
+      # Some of the library's files are links to other folders of the source.
+      - cp -RL lib $PREFIX/share/antt/lib
 
 requirements:
   build:
-    - ${{ compiler('c') }}
     - ${{ stdlib('c') }}
+    - ${{ compiler('c') }}
     - ${{ compiler('rust') }}
     - cargo-bundle-licenses
+    - cargo-auditable
 
 tests:
   - package_contents:
@@ -34,6 +45,8 @@ tests:
       files:
         - share/antt/lib/antt-project.json
         - share/antt/lib/native/antt-project.json
+        - share/antt/lib/**/*
+      strict: true
   - script:
       - bash run_test.sh
     files:
