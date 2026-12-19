@@ -1,0 +1,211 @@
+schema_version: 1
+
+context:
+  name: haskell-zlib
+  version: "0.6.3.0"
+  hs_name: zlib
+  cabal_revision: 5
+  ghc_version: "9.6.7"
+  # ghc abi dir name (only meaningful on unix)
+  hs_abi: ${{ ("aarch64" if aarch64 else "x86_64") ~ "-" ~ ("osx" if osx else "linux") ~ "-ghc-" ~ ghc_version }}
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  - url: https://hackage.haskell.org/package/${{ hs_name }}-${{ version }}/${{ hs_name }}-${{ version }}.tar.gz
+    sha256: 9eaa989ad4534438b5beb51c1d3a4c8f6a088fdff0b259a5394fbf39aaee04da
+  # Hackage metadata revision (relaxes base bound for ghc 9.6); Stackage uses it too
+  - url: https://hackage.haskell.org/package/${{ hs_name }}-${{ version }}/revision/${{ cabal_revision }}.cabal
+    sha256: 96d388c95a98d6db94b74053130c00aea3c8c8ee041b5594bbe09242f1714356
+    file_name: ${{ hs_name }}-revision-${{ cabal_revision }}.cabal
+    target_directory: hackage-revision
+
+build:
+  number: 0
+  dynamic_linking:
+    overlinking_behavior: error
+    # libHS*.so live in ghc's own lib dir (ghc is a run dep) and in lib/haskell/<abi>
+    rpaths:
+      - lib/
+      - lib/ghc-${{ ghc_version }}/lib/${{ hs_abi }}/
+      - lib/haskell/${{ hs_abi }}/
+  script:
+    interpreter: bash
+    content: |
+      set -euxo pipefail
+
+      # vendored C zlib must not be used; rename so any accidental use fails
+      mv cbits cbits.unused
+
+      if [[ "${target_platform}" == win-* ]]; then
+        mkdir -p "${USERPROFILE}/AppData/Roaming" "${USERPROFILE}/AppData/Local"
+        PREFIX_ROOT="${PREFIX}/Library"
+        LINK_OPTS="--disable-shared --enable-library-vanilla"
+      else
+        PREFIX_ROOT="${PREFIX}"
+        LINK_OPTS="--enable-shared --enable-library-vanilla"
+        # drop unused boot-lib NEEDED entries (libHSpretty)
+        if [[ "${target_platform}" == linux-* ]]; then
+          LINK_OPTS="${LINK_OPTS} --ghc-option=-optl-Wl,--as-needed"
+        fi
+      fi
+
+      # require ghc 9.6.7 build >= 6
+      GHC_JSON=$(ls "${BUILD_PREFIX}"/conda-meta/ghc-9.6.7-*.json | head -n 1)
+      GHC_BUILD=$(sed -n 's/.*"build_number": *\([0-9][0-9]*\).*/\1/p' "${GHC_JSON}" | head -n 1)
+      if [[ -z "${GHC_BUILD}" || "${GHC_BUILD}" -lt 6 ]]; then
+        echo "ERROR: ghc 9.6.7 build_number >= 6 required, found '${GHC_BUILD}' in ${GHC_JSON}" >&2
+        exit 1
+      fi
+
+      cp hackage-revision/${{ hs_name }}-revision-${{ cabal_revision }}.cabal ${{ hs_name }}.cabal
+
+      printf 'import Distribution.Simple\nmain = defaultMain\n' > Setup.hs
+      # no --with-gcc: ghc settings pass clang-style --target= flags that gcc rejects; use ghc's own C compiler
+
+      # shellcheck disable=SC2086
+      # strip shared libs (cabal default leaves them unstripped)
+      runghc Setup.hs configure \
+        --prefix="${PREFIX_ROOT}" \
+        --libdir="${PREFIX_ROOT}/lib/haskell" \
+        --libsubdir='$abi/$libname' \
+        --dynlibdir="${PREFIX_ROOT}/lib/haskell/\$abi" \
+        --package-db=clear --package-db=global \
+        -f pkg-config -f -bundled-c-zlib \
+        --extra-include-dirs="${PREFIX_ROOT}/include" \
+        --extra-lib-dirs="${PREFIX_ROOT}/lib" \
+        --ghc-option=-optl-L"${PREFIX_ROOT}/lib" \
+        --enable-library-stripping \
+        ${LINK_OPTS}
+
+      runghc Setup.hs build -v1
+      runghc Setup.hs copy
+      runghc Setup.hs register --gen-pkg-config=zlib.conf
+
+      # relocatable conf: Cabal --enable-relocatable rejects ghc boot pkgs outside PREFIX, so rewrite paths to ${pkgroot}
+      if [[ -d zlib.conf ]]; then
+        CONFS=(zlib.conf/*.conf)
+      else
+        CONFS=(zlib.conf)
+      fi
+      for f in "${CONFS[@]}"; do
+        # drop haddock-* fields together with their indented continuation lines
+        awk '/^[^ \t]/{skip = ($0 ~ /^haddock-/)} !skip' "${f}" > "${f}.tmp" && mv "${f}.tmp" "${f}"
+        sed -i \
+          -e "s|${PREFIX_ROOT}/lib/haskell|\${pkgroot}|g" \
+          -e "s|${PREFIX_ROOT}/share|\${pkgroot}/../../share|g" \
+          -e "s|${PREFIX_ROOT}/lib|\${pkgroot}/..|g" \
+          -e "s|${PREFIX_ROOT}/include|\${pkgroot}/../../include|g" \
+          "${f}"
+        if grep -nE "${PREFIX}|${BUILD_PREFIX}" "${f}"; then echo "absolute path left in conf"; exit 1; fi
+      done
+
+      DB="${PREFIX_ROOT}/lib/haskell/package.conf.d"
+      mkdir -p "${DB}"
+      if [[ -d zlib.conf ]]; then
+        cp zlib.conf/*.conf "${DB}/"
+      else
+        cp zlib.conf "${DB}/zlib-${PKG_VERSION}.conf"
+      fi
+
+      # no package.cache shipped: avoids clobbering between lib packages
+      rm -f "${PREFIX_ROOT}/lib/haskell/package.cache" "${PREFIX_ROOT}/lib/haskell/package.cache.lock"
+      rm -f "${DB}/package.cache" "${DB}/package.cache.lock"
+      rm -rf "${PREFIX_ROOT}/share/doc"
+
+      # host ghc's post-link regenerates its package.cache; never ship it
+      rm -f "${PREFIX_ROOT}"/lib/ghc-*/lib/package.conf.d/package.cache "${PREFIX_ROOT}"/lib/ghc-*/lib/package.conf.d/package.cache.lock
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ghc ==${{ ghc_version }}
+    - pkgconf
+    - if: unix
+      then:
+        - bash
+        - coreutils
+        - sed
+        - grep
+      else:
+        - m2-bash
+        - m2-coreutils
+        - m2-sed
+        - m2-grep
+  host:
+    - zlib
+    - ghc ==${{ ghc_version }}
+  run:
+    # shared libHS*.so need ghc's runtime libs; swap for a runtime-only ghc output once it exists (exact ghc pin/run_exports pending board design)
+    - zlib
+    - ghc ==${{ ghc_version }}
+
+tests:
+  - package_contents:
+      files:
+        - if: unix
+          then:
+            - lib/haskell/package.conf.d/zlib-0.6.3.0.conf
+          else:
+            - Library/lib/haskell/package.conf.d/zlib-0.6.3.0.conf
+  - requirements:
+      run:
+        - ghc ==${{ ghc_version }}
+        - if: win
+          then:
+            - m2-bash
+            - m2-coreutils
+    script:
+      interpreter: bash
+      content: |
+        set -euxo pipefail
+
+        PREFIX_ROOT="${PREFIX}${{ '/Library' if win else '' }}"
+        IS_UNIX=${{ 1 if unix else 0 }}
+        # non-unix: ghc windres wrapper mangles manifest paths
+        GHC_EXE_OPTS="${{ '-fno-embed-manifest' if win else '' }}"
+        DB="${PREFIX_ROOT}/lib/haskell/package.conf.d"
+
+        cat > Main.hs <<'EOF'
+        import qualified Codec.Compression.GZip as GZ
+        import qualified Data.ByteString.Lazy.Char8 as BL
+        main :: IO ()
+        main = do
+          let s = BL.pack (concat (replicate 1000 "hello conda-forge "))
+              c = GZ.compress s
+          if GZ.decompress c == s && BL.length c < BL.length s
+            then putStrLn "roundtrip ok"
+            else error "roundtrip failed"
+        EOF
+
+        grep -q '\${pkgroot}' "${DB}"/zlib-*.conf
+
+        # no package.cache is shipped; recache in place (test prefix is throwaway) so ${pkgroot} resolves to the installed dir
+        ghc-pkg recache --package-db="${DB}"
+        ghc-pkg --package-db="${DB}" check
+        ghc-pkg --package-db="${DB}" describe zlib
+
+        ghc ${GHC_EXE_OPTS} -package-db "${DB}" -package zlib Main.hs -o rt
+        ./rt
+
+        if [[ "${IS_UNIX}" == 1 ]]; then
+          ghc -dynamic -package-db "${DB}" -package zlib Main.hs -o rtdyn -outputdir dyn
+          ./rtdyn
+        fi
+
+about:
+  homepage: https://hackage.haskell.org/package/zlib
+  repository: https://github.com/haskell/zlib
+  license: BSD-3-Clause
+  license_file: LICENSE
+  summary: Compression and decompression in the gzip and zlib formats (Haskell binding)
+  description: |
+    Haskell binding to the system zlib library, providing compression and
+    decompression in the gzip, zlib and raw deflate formats.
+
+extra:
+  recipe-maintainers:
+    - MementoRC
