@@ -1,0 +1,94 @@
+Let the Mochi CMake build use installed nanobind, HDF5, zlib and tinyxml2.
+All switches default OFF, so upstream's own build is unchanged.
+
+--- a/superdex_physics/libraries/mochi/cmake/paths.cmake
++++ b/superdex_physics/libraries/mochi/cmake/paths.cmake
+@@ -72,8 +72,10 @@
+ # tinyxml2 (COLLADA/.dae parsing for mochi_renderer). Vendored under mochi/third_party
+ # (like tiny_obj_loader / happly) so the build is self-contained.
+ set(MOCHI_TINYXML2_SOURCE_DIR "${_mochi_third_party}/tinyxml2" CACHE STRING "Source directory containing tinyxml2.{h,cpp}")
++option(MOCHI_TINYXML2_FIND_PACKAGE "Use find_package for tinyxml2, rather than building from source" OFF)
+ 
+ set(MOCHI_NANOBIND_SOURCE_DIR "${_mochi_third_party}/nanobind" CACHE STRING "Source directory for building nanobind")
++option(MOCHI_NANOBIND_FIND_PACKAGE "Use find_package for nanobind, rather than building from source" OFF)
+ 
+ option(MOCHI_TRACY_FIND_PACKAGE "Use find_package for Tracy, rather than building from source" OFF)
+ 
+--- a/superdex_physics/libraries/mochi/third_party/CMakeLists.txt
++++ b/superdex_physics/libraries/mochi/third_party/CMakeLists.txt
+@@ -286,8 +286,18 @@
+ 
+     # Combine hdf5 targets into a single target name that other libraries can take a dependency on.
+     add_library(hdf5_targets INTERFACE)
+-    target_link_libraries(hdf5_targets INTERFACE hdf5-static hdf5_cpp-static hdf5_hl_cpp-static)
+-    add_library(HDF5::HDF5 ALIAS hdf5_targets)
++    if (MOCHI_HDF5_FIND_PACKAGE)
++        # A system HDF5 is one shared copy per process, so none of the static-archive handling
++        # below applies. FindHDF5 keeps the high-level libraries out of HDF5_LIBRARIES.
++        target_include_directories(hdf5_targets INTERFACE ${HDF5_INCLUDE_DIRS})
++        target_compile_definitions(hdf5_targets INTERFACE ${HDF5_DEFINITIONS})
++        target_link_libraries(hdf5_targets INTERFACE ${HDF5_CXX_HL_LIBRARIES} ${HDF5_HL_LIBRARIES} ${HDF5_CXX_LIBRARIES} ${HDF5_LIBRARIES})
++    else ()
++        target_link_libraries(hdf5_targets INTERFACE hdf5-static hdf5_cpp-static hdf5_hl_cpp-static)
++    endif ()
++    if (NOT TARGET HDF5::HDF5)
++        add_library(HDF5::HDF5 ALIAS hdf5_targets)
++    endif ()
+ 
+     # The HDF5 archive reaches every Mochi shared library through mochi_core, so a process can end up
+     # with several .so files each carrying a copy of it. ELF's flat symbol namespace binds all copies of
+@@ -384,6 +394,11 @@
+ 
+ # Mochi-owned vendored copy under mochi/third_party (MOCHI_TINYXML2_SOURCE_DIR),
+ # built like tiny_obj_loader.
++if (MOCHI_TINYXML2_FIND_PACKAGE)
++    find_package(tinyxml2 CONFIG REQUIRED)
++    add_library(tinyxml2 INTERFACE)
++    target_link_libraries(tinyxml2 INTERFACE tinyxml2::tinyxml2)
++else ()
+ add_library(tinyxml2 STATIC "${MOCHI_TINYXML2_SOURCE_DIR}/tinyxml2.cpp" "${MOCHI_TINYXML2_SOURCE_DIR}/tinyxml2.h")
+ target_include_directories(tinyxml2 PUBLIC "${MOCHI_TINYXML2_SOURCE_DIR}")
+ set_target_properties(tinyxml2 PROPERTIES
+@@ -391,6 +406,7 @@
+     POSITION_INDEPENDENT_CODE ${MOCHI_BUILD_SHARED}
+ )
+ mochi_target_ignore_all_warnings(tinyxml2)
++endif ()
+ 
+ #-----------------------------------------------------------------------------
+ # tiny_obj_loader (OBJ parser) -- permissive mesh I/O for mochi_core
+@@ -427,8 +443,13 @@
+     message(STATUS "[Mochi] Including nanobind")
+     # Mochi's root CMake setup exposes its FindPython3 result under the FindPython variable and
+     # target names consumed by nanobind.
+-    FetchContent_Declare(nanobind SOURCE_DIR ${MOCHI_NANOBIND_SOURCE_DIR})
+-    FetchContent_MakeAvailable(nanobind)
++    if (MOCHI_NANOBIND_FIND_PACKAGE)
++        # nanobind_DIR comes from `python -m nanobind --cmake_dir`.
++        find_package(nanobind CONFIG REQUIRED)
++    else ()
++        FetchContent_Declare(nanobind SOURCE_DIR ${MOCHI_NANOBIND_SOURCE_DIR})
++        FetchContent_MakeAvailable(nanobind)
++    endif ()
+ endif ()
+ 
+ #-----------------------------------------------------------------------------
+--- a/superdex_physics/libraries/mochi/mochi_core/CMakeLists.txt
++++ b/superdex_physics/libraries/mochi/mochi_core/CMakeLists.txt
+@@ -54,8 +54,14 @@
+     if (MOCHI_BUILD_SHARED AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+         target_compile_definitions(mochi_core PUBLIC "MOCHI_HDF5_LOCAL_VISIBILITY=1")
+     endif ()
+-    target_link_libraries(mochi_core PUBLIC HDF5::HDF5 zlibstatic)
+-    add_dependencies(mochi_core zlibstatic)
++    if (TARGET zlibstatic)
++        target_link_libraries(mochi_core PUBLIC HDF5::HDF5 zlibstatic)
++        add_dependencies(mochi_core zlibstatic)
++    else ()
++        # MOCHI_ZLIB_FIND_PACKAGE=ON: zlib comes from find_package(ZLIB). hdf5_targets carries
++        # every HDF5 library (C, HL, C++), which a system FindHDF5 HDF5::HDF5 does not.
++        target_link_libraries(mochi_core PUBLIC hdf5_targets ZLIB::ZLIB)
++    endif ()
+ endif ()
+ 
+ if (MOCHI_USE_TRACY)

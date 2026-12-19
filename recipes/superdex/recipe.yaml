@@ -1,0 +1,492 @@
+schema_version: 1
+
+# SuperDex native Python distributions.
+# One CMake build per precision (fp32, fp64) runs once in the staging output; each package
+# below picks its own files out of that install, matching the PyPI distribution split.
+# superdex-lab (pure Python) is a noarch output here, so it is only built where
+# superdex-physics is.
+
+context:
+  version: "1.1.0"
+  # superdex-recorder links the Rerun C++ SDK; upstream pins it exactly (== 0.33.0).
+  rerun_version: "0.33.0"
+
+recipe:
+  name: superdex
+  version: ${{ version }}
+
+source:
+  url: https://github.com/facebookresearch/project_superdex/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: d983ea1b459b2260571a310a915577f384fd9a4e1455d800da48a25e2fe32bf9
+  patches:
+    # Each patch adds a CMake switch whose default keeps upstream's wheel build unchanged.
+    # Drop a patch once an upstream release has an equivalent switch.
+    - patches/0001-mochi-optional-system-nanobind-hdf5-zlib-tinyxml2.patch
+    - patches/0002-recorder-optional-system-lz4.patch
+    - patches/0003-mochi-optional-runtime-dependency-bundling.patch
+
+build:
+  number: 0
+  # linux-64 only for now: the macOS and Windows builds are not validated yet, and
+  # upstream publishes no linux-aarch64 wheels.
+  skip:
+    - not (linux and x86_64)
+
+outputs:
+  - staging:
+      name: superdex-native
+    requirements:
+      build:
+        # Upstream supports only Clang 17+ on Linux (GCC is rejected at configure time).
+        - ${{ compiler('clang') }}
+        - ${{ compiler('clangxx') }}
+        - ${{ stdlib('c') }}
+        - cmake >=3.26
+        - ninja
+        # Upstream hard-codes -mavx2 -mfma -mbmi2 -mlzcnt -mf16c -mpclmul on x86_64.
+        - x86_64-microarch-level 3.*
+      host:
+        - python ${{ python_min }}.*
+        - python-abi3
+        - pip
+        - scikit-build-core >=1.0
+        # Same version upstream vendors (third_party/nanobind is 2.13.0).
+        - nanobind 2.13.*
+        # Same version upstream vendors (third_party/eigen is 5.0.1).
+        - eigen 5.0.*
+        - hdf5
+        - zlib
+        - tinyxml2
+        - lz4-c
+        - libarrow
+        - librerun-sdk ==${{ rerun_version }}
+    build:
+      script: build_native.sh
+
+  - package:
+      name: superdex-physics
+    inherit:
+      from: superdex-native
+      run_exports: false
+    build:
+      python:
+        version_independent: true
+      files:
+        - lib/python*/site-packages/superdex/physics/**
+        - lib/python*/site-packages/superdex_physics-${{ version }}.dist-info/**
+    requirements:
+      build:
+        - ${{ compiler('clang') }}
+        - ${{ compiler('clangxx') }}
+        - ${{ stdlib('c') }}
+        - x86_64-microarch-level 3.*
+      host:
+        - python ${{ python_min }}.*
+        - python-abi3
+        - hdf5
+      run:
+        - python >=${{ python_min }}
+        - python-abi3
+        - imageio >=2.36.1
+        - imageio-ffmpeg
+        - numpy
+        - pillow
+        - pycollada
+        - pyre-extensions
+        - rerun-sdk ==${{ rerun_version }}
+        - scipy
+        - tabulate
+        - trimesh
+        - typing_extensions
+    tests:
+      - python:
+          imports:
+            - superdex.physics
+            - superdex.physics.mesh
+          # conda-forge's rerun-sdk ships rerun-notebook metadata that requires ipykernel,
+          # which it does not depend on; pip check runs below with ipykernel installed.
+          pip_check: false
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+      - files:
+          recipe:
+            - tests/
+        requirements:
+          run:
+            - python ${{ python_min }}.*
+            - pip
+            - ipykernel <7  # rerun-notebook 0.33.0 metadata: ipykernel<7.0.0
+            - abi3audit
+        script:
+          - pip check
+          - python tests/check_native_payload.py superdex/physics/_native
+          - abi3audit $SP_DIR/superdex/physics/_native/*.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+          - python tests/physics_smoke.py
+
+  - package:
+      name: superdex-physics-fp64
+    inherit:
+      from: superdex-native
+      run_exports: false
+    build:
+      python:
+        version_independent: true
+      files:
+        - lib/python*/site-packages/superdex_physics_fp64/**
+        - lib/python*/site-packages/superdex_physics_fp64-${{ version }}.dist-info/**
+    requirements:
+      build:
+        - ${{ compiler('clang') }}
+        - ${{ compiler('clangxx') }}
+        - ${{ stdlib('c') }}
+        - x86_64-microarch-level 3.*
+      host:
+        - python ${{ python_min }}.*
+        - python-abi3
+        - hdf5
+      run:
+        - python >=${{ python_min }}
+        - python-abi3
+        - ${{ pin_subpackage('superdex-physics', exact=True) }}
+    tests:
+      - python:
+          imports:
+            - superdex_physics_fp64
+          # conda-forge's rerun-sdk ships rerun-notebook metadata that requires ipykernel,
+          # which it does not depend on; pip check runs below with ipykernel installed.
+          pip_check: false
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+      - files:
+          recipe:
+            - tests/
+        requirements:
+          run:
+            - python ${{ python_min }}.*
+            - pip
+            - ipykernel <7  # rerun-notebook 0.33.0 metadata: ipykernel<7.0.0
+            - abi3audit
+        script:
+          env:
+            SUPERDEX_PRECISION: fp64
+          content:
+            - pip check
+            - python tests/check_native_payload.py superdex_physics_fp64/_native superdex.physics
+            - abi3audit $SP_DIR/superdex_physics_fp64/_native/*.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+            - python tests/physics_smoke.py
+
+  - package:
+      name: superdex-robotics
+    inherit:
+      from: superdex-native
+      run_exports: false
+    build:
+      python:
+        version_independent: true
+      dynamic_linking:
+        # Libraries of sibling packages (superdex-physics, superdex-robotics) live in their
+        # _native/ directories and are found by soname once superdex.physics is imported,
+        # exactly as with the upstream wheels.
+        missing_dso_allowlist:
+          - "**/libmarl.so*"
+          - "**/libmochi_*.so"
+          - "**/libsuperdex_robotics*.so"
+      files:
+        - lib/python*/site-packages/superdex/robotics/**
+        - lib/python*/site-packages/superdex_robotics-${{ version }}.dist-info/**
+    requirements:
+      build:
+        - ${{ compiler('clang') }}
+        - ${{ compiler('clangxx') }}
+        - ${{ stdlib('c') }}
+        - x86_64-microarch-level 3.*
+      host:
+        - python ${{ python_min }}.*
+        - python-abi3
+        - tinyxml2
+      run:
+        - python >=${{ python_min }}
+        - python-abi3
+        - ${{ pin_subpackage('superdex-physics', exact=True) }}
+    tests:
+      - python:
+          imports:
+            - superdex.robotics
+          # conda-forge's rerun-sdk ships rerun-notebook metadata that requires ipykernel,
+          # which it does not depend on; pip check runs below with ipykernel installed.
+          pip_check: false
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+      - files:
+          recipe:
+            - tests/
+        requirements:
+          run:
+            - python ${{ python_min }}.*
+            - pip
+            - ipykernel <7  # rerun-notebook 0.33.0 metadata: ipykernel<7.0.0
+            - abi3audit
+        script:
+          - pip check
+          - python tests/check_native_payload.py superdex/robotics/_native superdex.physics
+          - abi3audit $SP_DIR/superdex/robotics/_native/*.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+          - python tests/robotics_smoke.py
+
+  - package:
+      name: superdex-robotics-fp64
+    inherit:
+      from: superdex-native
+      run_exports: false
+    build:
+      python:
+        version_independent: true
+      dynamic_linking:
+        # Libraries of sibling packages (superdex-physics, superdex-robotics) live in their
+        # _native/ directories and are found by soname once superdex.physics is imported,
+        # exactly as with the upstream wheels.
+        missing_dso_allowlist:
+          - "**/libmarl.so*"
+          - "**/libmochi_*.so"
+          - "**/libsuperdex_robotics*.so"
+      files:
+        - lib/python*/site-packages/superdex_robotics_fp64/**
+        - lib/python*/site-packages/superdex_robotics_fp64-${{ version }}.dist-info/**
+    requirements:
+      build:
+        - ${{ compiler('clang') }}
+        - ${{ compiler('clangxx') }}
+        - ${{ stdlib('c') }}
+        - x86_64-microarch-level 3.*
+      host:
+        - python ${{ python_min }}.*
+        - python-abi3
+        - tinyxml2
+      run:
+        - python >=${{ python_min }}
+        - python-abi3
+        - ${{ pin_subpackage('superdex-robotics', exact=True) }}
+        - ${{ pin_subpackage('superdex-physics-fp64', exact=True) }}
+    tests:
+      - python:
+          imports:
+            - superdex_robotics_fp64
+          # conda-forge's rerun-sdk ships rerun-notebook metadata that requires ipykernel,
+          # which it does not depend on; pip check runs below with ipykernel installed.
+          pip_check: false
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+      - files:
+          recipe:
+            - tests/
+        requirements:
+          run:
+            - python ${{ python_min }}.*
+            - pip
+            - ipykernel <7  # rerun-notebook 0.33.0 metadata: ipykernel<7.0.0
+            - abi3audit
+        script:
+          env:
+            SUPERDEX_PRECISION: fp64
+          content:
+            - pip check
+            - python tests/check_native_payload.py superdex_robotics_fp64/_native superdex.physics
+            - abi3audit $SP_DIR/superdex_robotics_fp64/_native/*.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+            - python tests/robotics_smoke.py
+
+  - package:
+      name: superdex-recorder
+    inherit:
+      from: superdex-native
+      run_exports: false
+    build:
+      python:
+        version_independent: true
+      dynamic_linking:
+        # Libraries of sibling packages (superdex-physics, superdex-robotics) live in their
+        # _native/ directories and are found by soname once superdex.physics is imported,
+        # exactly as with the upstream wheels.
+        missing_dso_allowlist:
+          - "**/libmarl.so*"
+          - "**/libmochi_*.so"
+          - "**/libsuperdex_robotics*.so"
+      files:
+        - lib/python*/site-packages/superdex/recorder/**
+        - lib/python*/site-packages/superdex_recorder-${{ version }}.dist-info/**
+    requirements:
+      build:
+        - ${{ compiler('clang') }}
+        - ${{ compiler('clangxx') }}
+        - ${{ stdlib('c') }}
+        - x86_64-microarch-level 3.*
+      host:
+        - python ${{ python_min }}.*
+        - python-abi3
+        - lz4-c
+        - libarrow
+        - librerun-sdk ==${{ rerun_version }}
+      run:
+        - python >=${{ python_min }}
+        - python-abi3
+        - ${{ pin_subpackage('superdex-physics', exact=True) }}
+        - ${{ pin_subpackage('superdex-robotics', exact=True) }}
+        - pyarrow >=18.0.0
+        - rerun-sdk ==${{ rerun_version }}
+    tests:
+      - python:
+          imports:
+            - superdex.recorder
+          # conda-forge's rerun-sdk ships rerun-notebook metadata that requires ipykernel,
+          # which it does not depend on; pip check runs below with ipykernel installed.
+          pip_check: false
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+      - files:
+          recipe:
+            - tests/
+        requirements:
+          run:
+            - python ${{ python_min }}.*
+            - pip
+            - ipykernel <7  # rerun-notebook 0.33.0 metadata: ipykernel<7.0.0
+            - abi3audit
+        script:
+          - pip check
+          - python tests/check_native_payload.py superdex/recorder/_native superdex.physics superdex.robotics
+          - abi3audit $SP_DIR/superdex/recorder/_native/*.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+          - python tests/recorder_smoke.py
+
+  - package:
+      name: superdex-recorder-fp64
+    inherit:
+      from: superdex-native
+      run_exports: false
+    build:
+      python:
+        version_independent: true
+      dynamic_linking:
+        # Libraries of sibling packages (superdex-physics, superdex-robotics) live in their
+        # _native/ directories and are found by soname once superdex.physics is imported,
+        # exactly as with the upstream wheels.
+        missing_dso_allowlist:
+          - "**/libmarl.so*"
+          - "**/libmochi_*.so"
+          - "**/libsuperdex_robotics*.so"
+      files:
+        - lib/python*/site-packages/superdex_recorder_fp64/**
+        - lib/python*/site-packages/superdex_recorder_fp64-${{ version }}.dist-info/**
+    requirements:
+      build:
+        - ${{ compiler('clang') }}
+        - ${{ compiler('clangxx') }}
+        - ${{ stdlib('c') }}
+        - x86_64-microarch-level 3.*
+      host:
+        - python ${{ python_min }}.*
+        - python-abi3
+        - lz4-c
+        - libarrow
+        - librerun-sdk ==${{ rerun_version }}
+      run:
+        - python >=${{ python_min }}
+        - python-abi3
+        - ${{ pin_subpackage('superdex-recorder', exact=True) }}
+        - ${{ pin_subpackage('superdex-physics-fp64', exact=True) }}
+        - ${{ pin_subpackage('superdex-robotics-fp64', exact=True) }}
+    tests:
+      - python:
+          imports:
+            - superdex_recorder_fp64
+          # conda-forge's rerun-sdk ships rerun-notebook metadata that requires ipykernel,
+          # which it does not depend on; pip check runs below with ipykernel installed.
+          pip_check: false
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+      - files:
+          recipe:
+            - tests/
+        requirements:
+          run:
+            - python ${{ python_min }}.*
+            - pip
+            - ipykernel <7  # rerun-notebook 0.33.0 metadata: ipykernel<7.0.0
+            - abi3audit
+        script:
+          env:
+            SUPERDEX_PRECISION: fp64
+          content:
+            - pip check
+            - python tests/check_native_payload.py superdex_recorder_fp64/_native superdex.physics superdex.robotics
+            - abi3audit $SP_DIR/superdex_recorder_fp64/_native/*.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+            - python tests/recorder_smoke.py
+
+  - package:
+      name: superdex-lab
+    build:
+      noarch: python
+      script: ${{ PYTHON }} -m pip install ./superdex_lab -vv --no-deps --no-build-isolation --disable-pip-version-check
+    requirements:
+      host:
+        - python ${{ python_min }}.*
+        - pip
+        - setuptools >=77
+        - wheel
+      run:
+        - python >=${{ python_min }}
+        - superdex-physics ==${{ version }}
+        - superdex-robotics ==${{ version }}
+        - gymnasium >=1.1.1
+        - h5py >=3.11.0
+        - numpy >=1.26.4
+    tests:
+      - python:
+          imports:
+            - superdex.lab
+            - superdex.lab.gym
+          # rerun-sdk (via superdex-physics) ships rerun-notebook metadata requiring ipykernel.
+          pip_check: false
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+      - requirements:
+          run:
+            - python ${{ python_min }}.*
+            - pip
+            - ipykernel <7  # rerun-notebook 0.33.0 metadata: ipykernel<7.0.0
+        script:
+          - pip check
+    about:
+      summary: Gymnasium-based environment and benchmarking surfaces for SuperDex
+      license: Apache-2.0
+      license_file: superdex_lab/LICENSE
+
+about:
+  homepage: https://github.com/facebookresearch/project_superdex
+  repository: https://github.com/facebookresearch/project_superdex
+  summary: SuperDex physics, robotics and episode-recorder runtimes (native Python distributions)
+  description: |
+    SuperDex is a physics and robotics simulation stack. This recipe builds the native
+    Python distributions superdex-physics, superdex-robotics and superdex-recorder, each
+    with its FP64 extension, from one CMake build tree per precision.
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    # Vendored code still compiled into the binaries (marl, EnTT, happly, picojson,
+    # cityhash, tinyobjloader) and nanobind + robin_map (statically compiled in).
+    - superdex_physics/wheels/superdex-physics/thirdparty_licenses/marl/LICENSE
+    - superdex_physics/wheels/superdex-physics/thirdparty_licenses/entt/LICENSE
+    - superdex_physics/wheels/superdex-physics/thirdparty_licenses/happly/LICENSE
+    - superdex_physics/wheels/superdex-physics/thirdparty_licenses/picojson/LICENSE
+    - superdex_physics/wheels/superdex-physics/thirdparty_licenses/cityhash/LICENSE
+    - superdex_physics/wheels/superdex-physics/thirdparty_licenses/tiny_obj_loader/LICENSE
+    - superdex_physics/wheels/superdex-physics/thirdparty_licenses/nanobind/LICENSE
+    - superdex_physics/wheels/superdex-physics/thirdparty_licenses/robin_map/LICENSE
+
+extra:
+  recipe-maintainers:
+    - jeongseok-meta
