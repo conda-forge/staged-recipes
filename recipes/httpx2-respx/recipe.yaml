@@ -1,0 +1,72 @@
+schema_version: 1
+
+context:
+  version: "1.2.0"
+
+package:
+  name: httpx2-respx
+  version: ${{ version }}
+
+source:
+  - url: https://files.pythonhosted.org/packages/source/h/httpx2-respx/httpx2_respx-${{ version }}.tar.gz
+    sha256: 076adb50a406ec971ebbd6fb1016b029485ba649a417ea5f25c1c1f06088f584
+  # The sdist ships no tests, and the tag's pyproject.toml carries a placeholder
+  # version that the release workflow stamps: the package builds from the sdist,
+  # the test suite comes from the tag.
+  - url: https://github.com/Mergifyio/httpx2-respx/archive/refs/tags/${{ version }}.tar.gz
+    sha256: 8b13891bf63defa673c505fb9a4c74b147ab909d33c5506caa507f2a6b29f5fe
+    target_directory: repository
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - uv-build >=0.13.13,<0.14
+    - pip
+  run:
+    - python >=${{ python_min }}
+    - httpx2 >=2.0.0
+
+tests:
+  - python:
+      imports:
+        - httpx2_respx
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - requirements:
+      run:
+        - pytest
+    script:
+      - pytest --fixtures | python -c "import sys; assert b'respx_mock' in sys.stdin.buffer.read()"
+  - requirements:
+      run:
+        - flask
+        - pytest
+        - pytest-asyncio
+        - starlette
+        - trio
+    files:
+      source:
+        - repository/tests/
+    script:
+      - pytest -p no:httpx2_respx -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=session -v repository/tests
+
+about:
+  summary: A fork of RESPX that mocks the Python httpx2 and httpcore2 libraries.
+  license: BSD-3-Clause
+  license_file: LICENSE.md
+  homepage: https://github.com/Mergifyio/httpx2-respx
+  repository: https://github.com/Mergifyio/httpx2-respx
+  documentation: https://mergifyio.github.io/httpx2-respx/
+
+extra:
+  recipe-maintainers:
+    - JulianMaurin
+    - kozlek
+    - jd
