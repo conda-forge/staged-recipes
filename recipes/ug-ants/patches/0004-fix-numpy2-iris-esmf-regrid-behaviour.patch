@@ -1,0 +1,79 @@
+From 7703a78dee5361283a558cf330188eae076bb57b Mon Sep 17 00:00:00 2001
+From: Kolen Cheung <10970208+ickc@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 14:52:08 +0000
+Subject: [PATCH 4/5] Fix behaviour on numpy 2, iris >=3.10 and
+ iris-esmf-regrid >=0.10
+
+- np.NINF was removed in numpy 2: use -np.inf.
+- iris always parses UGRID now, so load.cf() must look at cube.mesh to
+  reject mesh data (it used to see the cf_role attribute).
+- Regridder.method is an esmf_regrid.Constants.Method, not a string:
+  normalise the requested scheme with check_method before comparing.
+---
+ lib/ugants/io/load.py              | 3 +++
+ lib/ugants/io/xios_command_line.py | 2 +-
+ lib/ugants/regrid/applications.py  | 3 ++-
+ lib/ugants/regrid/command_line.py  | 2 +-
+ 4 files changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/lib/ugants/io/load.py b/lib/ugants/io/load.py
+index f5fd95f..f05619b 100644
+--- a/lib/ugants/io/load.py
++++ b/lib/ugants/io/load.py
+@@ -237,6 +237,9 @@ def error_if_mesh(cube, filename):
+     """
+     if hasattr(cube, "attributes"):
+         cf_role = cube.attributes.get("cf_role", None)
++        # Iris >= 3.10 always parses UGRID, so the mesh is attached to the cube.
++        if getattr(cube, "mesh", None) is not None:
++            cf_role = cube.mesh.cf_role
+         if cf_role == "mesh_topology":
+             message = (
+                 f"Cannot load input file '{filename!s}' as 'cf_role' is '{cf_role}'"
+diff --git a/lib/ugants/io/xios_command_line.py b/lib/ugants/io/xios_command_line.py
+index d26d130..bcc66d7 100644
+--- a/lib/ugants/io/xios_command_line.py
++++ b/lib/ugants/io/xios_command_line.py
+@@ -178,7 +178,7 @@ class ConvertToXIOS(ugants.abc.Application):
+         """
+         fill_values_lookup = {
+             np.dtype("float32"): -np.float32(32768 * 32768),
+-            np.dtype("float64"): np.nan_to_num(np.NINF),
++            np.dtype("float64"): np.nan_to_num(-np.inf),
+         }
+         fill_values = []
+         unrecognised = []
+diff --git a/lib/ugants/regrid/applications.py b/lib/ugants/regrid/applications.py
+index b1df701..2cf8179 100644
+--- a/lib/ugants/regrid/applications.py
++++ b/lib/ugants/regrid/applications.py
+@@ -10,6 +10,7 @@ from typing import Literal
+ 
+ import iris
+ import iris.fileformats.netcdf
++from esmf_regrid import check_method
+ from esmf_regrid.experimental.io import load_regridder, save_regridder
+ from esmf_regrid.experimental.unstructured_scheme import (
+     MeshToGridESMFRegridder,
+@@ -93,7 +94,7 @@ class MeshToGridRegrid(Application):
+ 
+         if self.input_weights:
+             regridder = load_regridder(Path(self.input_weights))
+-            if regridder.method != self.horizontal_regrid_scheme:
++            if regridder.method != check_method(self.horizontal_regrid_scheme):
+                 raise ValueError(
+                     "Regrid scheme of input_weights does not match the scheme "
+                     "provided on command line."
+diff --git a/lib/ugants/regrid/command_line.py b/lib/ugants/regrid/command_line.py
+index 671e420..f92e668 100644
+--- a/lib/ugants/regrid/command_line.py
++++ b/lib/ugants/regrid/command_line.py
+@@ -150,7 +150,7 @@ def _validate_input_weights(
+             "Tolerance value of input_weights does not match the value"
+             " provided on command line."
+         )
+-    if regridder.method != horizontal_regrid_scheme:
++    if regridder.method != esmf_regrid.check_method(horizontal_regrid_scheme):
+         raise ValueError(
+             "Regrid scheme of input_weights does not match the scheme "
+             "provided on command line."
