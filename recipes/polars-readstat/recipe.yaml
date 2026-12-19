@@ -1,0 +1,66 @@
+context:
+  name: polars-readstat
+  version: "0.27.2"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name | replace("-", "_") }}-${{ version }}.tar.gz
+  sha256: 8ca4647906cc117e19e3f940b25992b280fc0511c9e52a18d08aeac40296b1ba
+
+build:
+  number: 0
+  script:
+    - python -m pip install . -vv --no-deps --no-build-isolation
+    - cargo-bundle-licenses --format yaml --output ./THIRDPARTY.yml
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('rust') }}
+    - ${{ stdlib('c') }}
+    - cargo-bundle-licenses
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin >=1,<2
+  host:
+    - python
+    - pip
+    - maturin >=1,<2
+  run:
+    - python
+    - polars >=1.28.1
+
+tests:
+  - python:
+      imports:
+        - polars_readstat
+      pip_check: true
+  - script:
+      - python test_smoke.py
+    files:
+      recipe:
+        - test_smoke.py
+    requirements:
+      run:
+        - python
+
+about:
+  homepage: https://github.com/jrothbaum/polars_readstat
+  repository: https://github.com/jrothbaum/polars_readstat
+  documentation: https://jrothbaum.github.io/polars_readstat
+  summary: Read SAS (sas7bdat), Stata (dta), and SPSS (sav) files with polars
+  # Python package is Apache-2.0; the bundled polars_readstat_rs crate is MIT.
+  license: Apache-2.0 AND MIT
+  license_file:
+    - LICENSE
+    - crates/polars_readstat_rs/LICENSE
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - jrothbaum
