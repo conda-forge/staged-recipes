@@ -1,0 +1,101 @@
+# conda-forge recipe (to be submitted to conda-forge/staged-recipes as
+# recipes/crysfml-ill/). Differs from conda/recipe (local build) in:
+#   - source from a tagged release of code.ill.fr (url + sha256)
+#   - fparser from conda-forge instead of Scripts/PythonAPI_ctypes/_vendor
+#   - python variants come from conda-forge's global pinning
+context:
+  version: "0.1.0"
+
+recipe:
+  name: crysfml-ill
+  version: ${{ version }}
+
+source:
+  url: https://code.ill.fr/scientific-software/CrysFML2008/-/archive/v${{ version }}/CrysFML2008-v${{ version }}.tar.gz
+  sha256: 4c22b53abfef411637958eea09e6d7add56b08b3f49c7a147a5a75145d44b1d1
+
+build:
+  number: 0
+  skip:
+    - win   # Windows: pending (no Intel compiler on conda-forge; flang not tested)
+
+outputs:
+  - package:
+      name: libcrysfml08-static
+    build:
+      script: build_lib.sh
+    requirements:
+      build:
+        - ${{ compiler('fortran') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+      run_exports:
+        # .mod files and static library tied to the gfortran version
+        - ${{ pin_subpackage('libcrysfml08-static', upper_bound='x.x.x') }}
+    tests:
+      - script:
+          - test -f $PREFIX/lib/libCrysFML08.a
+          - test -f $PREFIX/include/crysfml08/cfml_ioform.mod
+    about:
+      homepage: https://code.ill.fr/scientific-software/CrysFML2008
+      repository: https://code.ill.fr/scientific-software/CrysFML2008
+      summary: CrysFML08 crystallographic library (Fortran 2008), static library and modules
+      license: LGPL-3.0-or-later
+      license_file:
+        - LICENSE
+        - COPYING
+        - COPYING.LESSER
+
+  - package:
+      name: crysfml-ill
+    build:
+      script: build_py.sh
+    requirements:
+      build:
+        - ${{ compiler('fortran') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+        - python       # runs the generator (Scripts/PythonAPI_ctypes/generator)
+        - fparser 0.2.5
+      host:
+        - ${{ pin_subpackage('libcrysfml08-static', exact=True) }}
+        - python
+      run:
+        - python
+        - numpy
+      ignore_run_exports:
+        from_package:
+          - libcrysfml08-static
+    tests:
+      - python:
+          imports:
+            - crysfml
+            - crysfml.cfml_metrics
+          pip_check: false
+    about:
+      homepage: https://code.ill.fr/scientific-software/CrysFML2008
+      repository: https://code.ill.fr/scientific-software/CrysFML2008
+      summary: Python API of CrysFML08 (crystallography), C interface + ctypes
+      description: |
+        Python package `crysfml`: objects of CrysFML08 live in Fortran and are
+        reached through a C interface generated from the library sources.
+      license: LGPL-3.0-or-later
+      license_file:
+        - LICENSE
+        - COPYING
+        - COPYING.LESSER
+
+about:
+  homepage: https://code.ill.fr/scientific-software/CrysFML2008
+  license: LGPL-3.0-or-later
+  license_file:
+        - LICENSE
+        - COPYING
+        - COPYING.LESSER
+  summary: CrysFML08 crystallographic library and its Python API
+
+extra:
+  recipe-maintainers:
+    - nebil77
