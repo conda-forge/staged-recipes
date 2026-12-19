@@ -1,0 +1,59 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json
+schema_version: 1
+
+context:
+  version: "2.0.3"
+  go_mod: github.com/betterleaks/betterleaks/v2
+  ldflags: "-s -w -X=${{ go_mod }}/version.Version=${{ version }}"
+
+package:
+  name: betterleaks
+  version: ${{ version }}
+
+
+source:
+  url: https://github.com/betterleaks/betterleaks/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: ed864ac46d9a660fdc2e5d1c71887aff337cf69fce283bd60ad8321ce46963e5
+  target_directory: src
+
+build:
+  number: 0
+  script:
+    - cd src
+    - go-licenses save . --save_path ../library_licenses --ignore ${{ go_mod }}
+    - if: unix
+      then: go build -v -trimpath -o $PREFIX/bin/betterleaks -ldflags="-s -w -X=${{ go_mod }}/version.Version=${{ version }}"
+      else: go build -v -trimpath -o %LIBRARY_BIN%\betterleaks.exe -ldflags="-s -w -X=${{ go_mod }}/version.Version=${{ version }}"
+
+requirements:
+  build:
+    - ${{ compiler("go-nocgo") }}
+    - go-licenses
+
+tests:
+  - script:
+      - betterleaks version
+      - betterleaks --help
+  - package_contents:
+      bin:
+        - betterleaks
+      strict: true
+
+
+about:
+  summary: Find leaked secrets everywhere
+  description: |
+    Betterleaks is a secrets scanner, that
+    finds leaked credentials in files, git history and other sources.
+  license: MIT
+  license_file:
+    - src/LICENSE
+    - library_licenses/
+  homepage: https://betterleaks.com
+  repository: https://github.com/betterleaks/betterleaks
+  documentation: https://github.com/betterleaks/betterleaks#readme
+
+extra:
+  recipe-maintainers:
+    - jsmolic
+    - rxm7706
