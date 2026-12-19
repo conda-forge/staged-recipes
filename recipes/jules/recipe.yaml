@@ -1,0 +1,108 @@
+# JULES -- the Joint UK Land Environment Simulator, the Met Office / UK community
+# land-surface model. This builds the standalone `jules.exe` driven by Fortran
+# namelists, plus the `rose-run` launcher that upstream's make.cfg builds with it.
+#
+# Built by FCM (`fcm make -f etc/fcm-make/make.cfg`), configured through JULES_*
+# environment variables in build.sh. OpenMP is on in every build; the `mpi`
+# variants (nompi, mpich, openmpi) follow conda-forge's usual convention and link
+# the matching MPI build of netCDF/HDF5.
+schema_version: 1
+
+context:
+  version: "8.2"
+  # Simulation Systems release tag that contains JULES vn8.2.
+  tag: "2026.07.1"
+  mpi_prefix: ${{ "nompi" if mpi == "nompi" else "mpi_" ~ mpi }}
+  # Variants are ordered by build number: highest microarch level first, then
+  # the serial build ahead of the MPI ones.
+  build: 0
+  build_number: ${{ build + 100 * ((microarch_level | default(1) | int) - 1) + (1000 if mpi == "nompi" else 0) }}
+
+package:
+  name: jules
+  version: ${{ version }}
+
+source:
+  url: https://github.com/MetOffice/jules/archive/refs/tags/${{ tag }}.tar.gz
+  sha256: 5ce5480adf8a4954b9e6285709651fc285105124e6008c34859ae29742df2a13
+  patches:
+    # bin/rose-run decides whether jules.exe was built against the MPI dummy
+    # library by grepping `nm` output for `T mpi_init`. macOS prints a leading
+    # underscore (`T _mpi_init`), so a serial build there would be taken for an
+    # MPI one and launched through `rose mpi-launch`.
+    - patches/0001-rose-run-macos-mpi-detect.patch
+
+build:
+  number: ${{ build_number }}
+  string: ${{ mpi_prefix }}_h${{ hash }}_${{ build_number }}
+  skip:
+    - win
+
+requirements:
+  build:
+    - ${{ compiler('fortran') }}
+    - ${{ stdlib('c') }}
+    # FCM drives extract and build; `fcm make` also needs make and rsync.
+    - fcm
+    - make
+    - rsync
+    # Levels 2 and 3 take their -march flag from the helper's activation. Level
+    # 4 cannot use it: CI runners are not guaranteed AVX-512, so the helper's
+    # run_exports would make the test environment unsolvable. It passes the flag
+    # itself (build.sh) and requires the level at run time instead.
+    - if: unix and x86_64 and microarch_level < 4
+      then: x86_64-microarch-level ==${{ microarch_level }}
+  host:
+    - if: mpi != "nompi"
+      then:
+        - ${{ mpi }}
+        - hdf5 * mpi_${{ mpi }}_*
+        - libcurl
+    - libnetcdf * ${{ "nompi_*" if mpi == "nompi" else "mpi_" ~ mpi ~ "_*" }}
+    - netcdf-fortran * ${{ "nompi_*" if mpi == "nompi" else "mpi_" ~ mpi ~ "_*" }}
+    - if: linux
+      then: libgomp
+    - if: osx
+      then: llvm-openmp
+  run:
+    - if: linux and x86_64 and microarch_level == 4
+      then: _x86_64-microarch-level >=4
+    # `rose-run` starts MPI builds with `rose mpi-launch`.
+    - if: mpi != "nompi"
+      then: metomi-rose
+
+tests:
+  - package_contents:
+      bin:
+        - jules.exe
+        - rose-run
+  # Level 4 needs AVX-512, which CI runners may lack.
+  - if: microarch_level != 4
+    then:
+      script:
+        - bash test_jules.sh
+      files:
+        recipe:
+          - test_jules.sh
+          - smoke
+
+about:
+  homepage: https://github.com/MetOffice/jules
+  repository: https://github.com/MetOffice/jules
+  documentation: https://metoffice.github.io/jules/
+  summary: JULES, the Joint UK Land Environment Simulator (standalone land-surface model)
+  description: |
+    JULES is the community land-surface model of the Met Office and the UK
+    research community. This package provides the standalone `jules.exe`, which
+    is run from a directory of Fortran namelists, and the `rose-run` launcher.
+  # BSD-3-Clause for JULES itself; the vendored FLake lake model
+  # (src/science/flake) is MIT and ships no licence file of its own, so its
+  # notice is carried in LICENSE.flake.
+  license: BSD-3-Clause AND MIT
+  license_file:
+    - LICENCE
+    - LICENSE.flake
+
+extra:
+  recipe-maintainers:
+    - ickc
