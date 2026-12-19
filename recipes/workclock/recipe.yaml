@@ -1,0 +1,70 @@
+schema_version: 1
+
+context:
+  name: workclock
+  version: "0.4.0"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
+  sha256: b2f96bef0cc86cb17ad7dd971c24ab0d709e7e36e16dbc98ff173d5796f85bad
+
+build:
+  number: 0
+  skip: match(python, "<3.11")
+  script:
+    - python -m pip install . -vv --no-deps --no-build-isolation
+    - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin >=1.15,<2
+    - ${{ compiler("c") }}
+    - ${{ stdlib("c") }}
+    - ${{ compiler("rust") }}
+    - cargo-bundle-licenses
+  host:
+    - python
+    - pip
+    - maturin >=1.15,<2
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - workclock
+        - workclock.compat
+  - requirements:
+      run:
+        - pip
+    script:
+      - pip check
+      - python -c "from datetime import datetime, time, timedelta, timezone; from workclock import Schedule, WorkDay; s = Schedule([WorkDay(time(9), time(17))], time_zone='Europe/London'); assert s.between(datetime(2026, 12, 7, 9, tzinfo=timezone.utc), datetime(2026, 12, 7, 12, tzinfo=timezone.utc)) == timedelta(hours=3)"
+
+about:
+  summary: Fast, correct business-time arithmetic (working hours, SLAs, shifts, holidays, time zones)
+  description: |
+    workclock measures and adds working time over a schedule of working hours,
+    breaks, holidays and special days in IANA time zones, with the same answers
+    in Rust, Python and JavaScript. It is a maintained replacement for
+    businesstimedelta, with a compatibility layer for existing code.
+  license: MIT
+  license_file:
+    - LICENSE
+    - NOTICE
+    - THIRDPARTY.yml
+  homepage: https://workclock.karthik.nz
+  repository: https://github.com/Karthik-beta/workclock
+  documentation: https://workclock.karthik.nz/docs/
+
+extra:
+  recipe-maintainers:
+    - Karthik-beta
