@@ -1,0 +1,80 @@
+schema_version: 1
+
+context:
+  name: cunibs
+  version: "0.6.1"
+  # conda-forge's CUDA 12 default starts at sm_50, and the kernels need sm_70 or newer.
+  cuda_archs_arg: ${{ ' "-Ccmake.define.CMAKE_CUDA_ARCHITECTURES=70-real;75-real;80-real;86-real;89-real;90a-real;100f-real;103f-real;120a-real;121f-real;121-virtual"' if match(cuda_compiler_version, "<13") else "" }}
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
+  sha256: 10d46479fd5cf254e8535f5c7aa0546f056e275f289e9398d615a6236dc1f194
+
+build:
+  number: 0
+  skip:
+    - cuda_compiler_version == "None"
+    - match(python, "<3.12")
+  script:
+    env:
+      # rattler-build sets "Unix Makefiles" on unix, and scikit-build-core follows it.
+      CMAKE_GENERATOR: Ninja
+    content: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation${{ cuda_archs_arg }}
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ compiler('cuda') }}
+    - ${{ stdlib('c') }}
+    - cmake >=3.24
+    - ninja
+  host:
+    - python
+    - pip
+    - scikit-build-core >=0.12
+    - nanobind >=2.13.0
+    - cuda-version ${{ cuda_compiler_version }}.*
+    # CUDA 12 bundles CCCL 2, and the kernels need CCCL 3.
+    - if: match(cuda_compiler_version, "<13")
+      then: cccl >=3.2
+  run:
+    - python
+    - numpy >=2.0
+    - h5py >=3.10.0
+    - cuda-core >=1.3.1,<2
+    - cupy >=14.2.0
+
+tests:
+  - python:
+      imports:
+        - cunibs
+      pip_check: true
+  - files:
+      source:
+        - pyproject.toml
+        - tests/
+    requirements:
+      run:
+        - pytest >=9.0
+    script:
+      - pytest tests
+
+about:
+  homepage: https://vcubiomag.github.io/cunibs/
+  repository: https://github.com/vcubiomag/cunibs
+  documentation: https://vcubiomag.github.io/cunibs/
+  summary: GPU FEM solver for the TMS E-field
+  description: |
+    cuNIBS computes the electric field that transcranial magnetic stimulation (TMS) induces in
+    an individual head model. It solves the full-volume finite-element model on an NVIDIA GPU
+    and reads head models built with the SimNIBS CHARM pipeline.
+  license: GPL-3.0-only
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - srimanachanta
