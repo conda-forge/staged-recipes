@@ -95,9 +95,20 @@ build:
       else
         CONFS=(zlib.conf)
       fi
+      # non-unix: backslash forms of the prefixes, for the leftover-path check
+      if [[ "${target_platform}" == win-* ]]; then
+        if command -v cygpath > /dev/null 2>&1; then
+          PREFIX_BS=$(cygpath -w "${PREFIX}")
+          BUILD_PREFIX_BS=$(cygpath -w "${BUILD_PREFIX}")
+        else
+          PREFIX_BS=$(printf '%s' "${PREFIX}" | sed 's|/|\\|g')
+          BUILD_PREFIX_BS=$(printf '%s' "${BUILD_PREFIX}" | sed 's|/|\\|g')
+        fi
+      fi
       for f in "${CONFS[@]}"; do
         # drop haddock-* fields together with their indented continuation lines
-        awk '/^[^ \t]/{skip = ($0 ~ /^haddock-/)} !skip' "${f}" > "${f}.tmp" && mv "${f}.tmp" "${f}"
+        awk '/^[^ \t]/{skip = ($0 ~ /^haddock-/)} !skip' "${f}" > "${f}.tmp" || { echo "awk failed stripping haddock fields" >&2; exit 1; }
+        mv "${f}.tmp" "${f}"
         sed -i \
           -e "s|${PREFIX_ROOT}/lib/haskell|\${pkgroot}|g" \
           -e "s|${PREFIX_ROOT}/share|\${pkgroot}/../../share|g" \
@@ -105,6 +116,10 @@ build:
           -e "s|${PREFIX_ROOT}/include|\${pkgroot}/../../include|g" \
           "${f}"
         if grep -nE "${PREFIX}|${BUILD_PREFIX}" "${f}"; then echo "absolute path left in conf"; exit 1; fi
+        # non-unix: also catch the backslash form of the prefixes
+        if [[ "${target_platform}" == win-* ]]; then
+          if grep -nF -e "${PREFIX_BS}" -e "${BUILD_PREFIX_BS}" "${f}"; then echo "backslash absolute path left in conf"; exit 1; fi
+        fi
       done
 
       DB="${PREFIX_ROOT}/lib/haskell/package.conf.d"
@@ -140,6 +155,7 @@ requirements:
         - m2-coreutils
         - m2-sed
         - m2-grep
+        - m2-gawk
   host:
     - zlib
     - ghc ==${{ ghc_version }}
