@@ -43,8 +43,10 @@ build:
         mkdir -p "${USERPROFILE}/AppData/Roaming" "${USERPROFILE}/AppData/Local"
         PREFIX_ROOT="${PREFIX}/Library"
         LINK_OPTS="--disable-shared --enable-library-vanilla"
+        SETUP_OPTS="-fno-embed-manifest"
       else
         PREFIX_ROOT="${PREFIX}"
+        SETUP_OPTS=""
         LINK_OPTS="--enable-shared --enable-library-vanilla"
         # drop unused boot-lib NEEDED entries (libHSpretty)
         if [[ "${target_platform}" == linux-* ]]; then
@@ -63,11 +65,14 @@ build:
       cp hackage-revision/${{ hs_name }}-revision-${{ cabal_revision }}.cabal ${{ hs_name }}.cabal
 
       printf 'import Distribution.Simple\nmain = defaultMain\n' > Setup.hs
+      # compiled Setup: osx ghc ships no runghc; non-unix runghc crashes in the RTS interpreter
+      # shellcheck disable=SC2086
+      ghc --make -O0 ${SETUP_OPTS} -outputdir setup-build Setup.hs -o Setup
       # no --with-gcc: ghc settings pass clang-style --target= flags that gcc rejects; use ghc's own C compiler
 
       # shellcheck disable=SC2086
       # strip shared libs (cabal default leaves them unstripped)
-      runghc Setup.hs configure \
+      ./Setup configure \
         --prefix="${PREFIX_ROOT}" \
         --libdir="${PREFIX_ROOT}/lib/haskell" \
         --libsubdir='$abi/$libname' \
@@ -80,9 +85,9 @@ build:
         --enable-library-stripping \
         ${LINK_OPTS}
 
-      runghc Setup.hs build -v1
-      runghc Setup.hs copy
-      runghc Setup.hs register --gen-pkg-config=zlib.conf
+      ./Setup build -v1
+      ./Setup copy
+      ./Setup register --gen-pkg-config=zlib.conf
 
       # relocatable conf: Cabal --enable-relocatable rejects ghc boot pkgs outside PREFIX, so rewrite paths to ${pkgroot}
       if [[ -d zlib.conf ]]; then
