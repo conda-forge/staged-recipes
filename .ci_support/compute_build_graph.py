@@ -529,7 +529,7 @@ def _installable(name, version, build_string, config, conda_resolve):
 def _buildable(name, version, recipes_dir, worker, config, finalize):
     """Does the recipe that we have available produce the package we need?"""
     possible_dirs = os.listdir(recipes_dir)
-    packagename_re = re.compile(r"%s(?:\-[0-9]+[\.0-9\_\-a-zA-Z]*)?$" % name)
+    packagename_re = re.compile(re.escape(name) + r"(?:\-[0-9]+[\.0-9\_\-a-zA-Z]*)?$")
     likely_dirs = (
         dirname
         for dirname in possible_dirs
