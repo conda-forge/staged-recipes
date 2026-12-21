@@ -1,4 +1,8 @@
 set -euxo pipefail
+# rattler-build drops empty env values; default them so set -u holds on unix
+PREFIX_SUBDIR="${PREFIX_SUBDIR:-}"
+IS_UNIX="${IS_UNIX:-}"
+GHC_EXE_OPTS="${GHC_EXE_OPTS:-}"
 
 # env from recipe.yaml: PREFIX_SUBDIR ("/Library" on non-unix, else empty), IS_UNIX (1/0), GHC_EXE_OPTS
 PREFIX_ROOT="${PREFIX}${PREFIX_SUBDIR}"
