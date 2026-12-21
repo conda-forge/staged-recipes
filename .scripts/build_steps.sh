@@ -81,12 +81,14 @@ PIXI_WORKSPACE=/home/conda/pixi-base
 mkdir -p "${PIXI_WORKSPACE}"
 cp "${FEEDSTOCK_ROOT}/pixi.toml" "${FEEDSTOCK_ROOT}/LICENSE.txt" "${PIXI_WORKSPACE}/"
 sed -i -E "s/^platforms = .*/platforms = [\"linux-${arch}\"]/" "${PIXI_WORKSPACE}/pixi.toml"
+pushd "$PIXI_WORKSPACE"
 
 echo "Creating environment"
-PIXI_CACHE_DIR=/opt/conda pixi install --manifest-path "${PIXI_WORKSPACE}/pixi.toml" --environment build
-pixi list --manifest-path "${PIXI_WORKSPACE}/pixi.toml" --environment build
+PIXI_CACHE_DIR=/opt/conda pixi install --environment build
+pixi list --environment build
 echo "Activating environment"
-eval "$(pixi shell-hook --manifest-path "${PIXI_WORKSPACE}/pixi.toml" --environment build)"
+eval "$(pixi shell-hook --environment build)"
+popd # $PIXI_WORKSPACE
 
 setup_conda_rc "${FEEDSTOCK_ROOT}" "/home/conda/staged-recipes-copy/recipes" "${CI_SUPPORT}/${CONFIG}.yaml"
 source run_conda_forge_build_setup

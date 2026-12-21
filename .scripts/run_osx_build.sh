@@ -39,11 +39,14 @@ fi
 mkdir -p "${MINIFORGE_HOME}"
 cp pixi.toml LICENSE.txt "${MINIFORGE_HOME}/"
 sed -i.bak -E "s/^platforms = .*/platforms = [\"osx-${arch}\"]/" "${MINIFORGE_HOME}/pixi.toml"
+pushd "${MINIFORGE_HOME}"
+
 echo "Creating environment"
-"${pixi_exe}" install --manifest-path "${MINIFORGE_HOME}/pixi.toml" --environment build
-"${pixi_exe}" list --manifest-path "${MINIFORGE_HOME}/pixi.toml" --environment build
+"${pixi_exe}" install --environment build
+"${pixi_exe}" list --environment build
 echo "Activating environment"
-eval "$("${pixi_exe}" shell-hook --manifest-path "${MINIFORGE_HOME}/pixi.toml" --environment build)"
+eval "$("${pixi_exe}" shell-hook --environment build)"
+popd # ${MINIFORGE_HOME}
 
 ( endgroup "Provisioning build tools" ) 2> /dev/null
 
