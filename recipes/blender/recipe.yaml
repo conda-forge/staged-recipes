@@ -1,0 +1,149 @@
+schema_version: 1
+
+context:
+  version: "4.5.18"
+  # FreeType enabled Brotli for Blender's WOFF2 fonts in 2.15.0 build 2.
+  freetype_spec: "[version='==2.15.0',build_number='>=2']"
+  share: ${{ 'Library/share/blender' if win else 'share/blender' }}
+
+recipe:
+  name: blender-split
+  version: ${{ version }}
+
+source:
+  url: https://download.blender.org/source/blender-${{ version }}.tar.xz
+  sha256: 856f2895daf1a26777131e7de2885af90d817b376dd2adae1b55d507785fb745
+  patches:
+    - tbb-const-comparator.patch
+    - if: win
+      then:
+        - windows.patch
+        - shared-resources.patch
+        - ocio-shutdown.patch
+      else:
+        - link-libdl.patch
+        - link-librt.patch
+        - relocatable-system-prefix.patch
+
+build:
+  number: 0
+  skip: target_platform not in ["win-64", "linux-64"]
+
+outputs:
+  - staging:
+      name: blender-build
+    build:
+      script:
+        file: build
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake <4
+        - ninja
+        - if: linux
+          then:
+            - pkgconf
+            - wayland  # wayland-scanner
+      host:
+        - python 3.11.*
+        - if: linux
+          then:
+            - libdecor
+            - libxkbcommon
+            - wayland
+            - wayland-protocols >=1.31
+            - xorg-libx11
+            - xorg-libxfixes
+            - xorg-xorgproto
+        - if: win
+          then:
+            - numpy
+            - eigen <5
+            - libtiff
+            - pthreads4w-static >=3
+        - epoxy
+        - fmt
+        - freetype${{ freetype_spec }}
+        - libjpeg-turbo
+        - libopencolorio
+        - ${{ 'libopenimageio 3.1.*' if win else 'libopenimageio' }}
+        - libpng
+        - libvulkan-headers
+        - libvulkan-loader
+        - shaderc
+        - tbb-devel
+        - zlib
+        - zstd
+
+  - package:
+      name: blender-data
+    inherit:
+      from: blender-build
+      run_exports: false
+    requirements:
+      run:
+        - libfreetype6${{ freetype_spec }}
+    build:
+      skip: linux and cuda_compiler_version != 'None'
+      files:
+        - ${{ share }}/**
+    tests:
+      - package_contents:
+          files:
+            - ${{ share }}/4.5/scripts/modules/bpy/__init__.py
+
+  - package:
+      name: bpy
+    inherit: blender-build
+    build:
+      skip: linux and cuda_compiler_version != 'None'
+      files:
+        - if: win
+          then: Lib/site-packages/bpy/**
+          else: lib/python3.11/site-packages/bpy/**
+    requirements:
+      run:
+        - ${{ pin_subpackage('blender-data', exact=True) }}
+        - python 3.11.*
+        - numpy
+    tests:
+      - script:
+          - python render_test.py
+        files:
+          recipe:
+            - render_test.py
+
+  - package:
+      name: blender
+    inherit: blender-build
+    build:
+      skip: linux and cuda_compiler_version != 'None'
+      files:
+        - ${{ 'Library/bin/blender.exe' if win else 'bin/blender' }}
+    requirements:
+      run:
+        - ${{ pin_subpackage('blender-data', exact=True) }}
+        - python 3.11.*
+        - numpy
+    tests:
+      - script:
+          - blender --background --factory-startup --python-exit-code 1 --python render_test.py
+        files:
+          recipe:
+            - render_test.py
+
+about:
+  homepage: https://www.blender.org/
+  license: GPL-3.0-or-later
+  license_file:
+    - release/license/license.md
+    - release/license/spdx/*
+    - release/license/others/*
+  summary: Blender 3D creation suite and its Python API
+
+extra:
+  feedstock-name: blender
+  recipe-maintainers:
+    - baszalmstra
