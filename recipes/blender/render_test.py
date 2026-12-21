@@ -98,3 +98,20 @@ with tempfile.TemporaryDirectory() as tmp:
     bpy.ops.render.render(write_still=True)
     pixels = bpy.data.images.load(scene.render.filepath).pixels[:]
     assert max(pixels[0::4]) > max(pixels[1::4]) + 0.1, "missing red volume emission"
+
+    volume.hide_render = True
+    cube.hide_render = False
+    scene.cycles.shading_system = True
+    source = bpy.data.texts.new("green.osl")
+    source.write("shader green(output closure color result = 0) { result = color(0,1,0) * emission(); }")
+    tree = cube.active_material.node_tree
+    script = tree.nodes.new("ShaderNodeScript")
+    script.script = source
+    tree.links.new(script.outputs["result"], tree.nodes["Material Output"].inputs["Surface"])
+    scene.render.filepath = os.path.join(tmp, "shader.exr")
+    bpy.ops.render.render(write_still=True)
+    image = bpy.data.images.load(scene.render.filepath)
+    width, height = image.size
+    center = 4 * ((height // 2) * width + width // 2)
+    red, green, blue = image.pixels[center:center + 3]
+    assert green > 0.9 and max(red, blue) < 0.1, (red, green, blue)

@@ -37,6 +37,9 @@ case "${1:-}" in
       -DWITH_OPENVDB_BLOSC=ON
       -DWITH_NANOVDB=ON
       -DWITH_CYCLES_PATH_GUIDING=ON
+      -DWITH_CYCLES_OSL=ON
+      -DWITH_PUGIXML=ON
+      -DOSL_ROOT_DIR="${PREFIX}"
     )
     ;;
   *) exit 1 ;;
