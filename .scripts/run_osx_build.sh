@@ -49,6 +49,9 @@ eval "$("${pixi_exe}" shell-hook --manifest-path "${MINIFORGE_HOME}/pixi.toml" -
 
 ( startgroup "Configuring conda" ) 2> /dev/null
 
+export CONDA_ALWAYS_YES=1
+export CONDA_SHOW_CHANNEL_URLS=1
+
 echo -e "\n\nSetting up the condarc and mangling the compiler."
 setup_conda_rc ./ ./recipes ./.ci_support/${CONFIG}.yaml
 if [[ "${CI:-}" != "" ]]; then
