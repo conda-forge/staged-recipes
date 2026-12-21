@@ -32,6 +32,10 @@ case "${1:-}" in
       -DWITH_CYCLES_EMBREE=ON
       -DWITH_OPENIMAGEDENOISE=ON
       -DWITH_OPENSUBDIV=ON
+      -DWITH_BOOST=ON
+      -DWITH_OPENVDB=ON
+      -DWITH_OPENVDB_BLOSC=ON
+      -DWITH_NANOVDB=ON
     )
     ;;
   *) exit 1 ;;
@@ -50,6 +54,8 @@ fi
 cmake -S . -B build -G Ninja ${CMAKE_ARGS} \
   -C build_files/cmake/config/blender_lite.cmake \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g0 -DNDEBUG" \
+  -DCMAKE_CXX_COMPILER_LAUNCHER="bash;${RECIPE_DIR}/heavy-compile.sh" \
   -DCMAKE_INSTALL_PREFIX="${PREFIX}" \
   -DWITH_LIBS_PRECOMPILED=OFF \
   -DWITH_STRICT_BUILD_OPTIONS=ON \

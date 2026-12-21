@@ -71,3 +71,27 @@ with tempfile.TemporaryDirectory() as tmp:
     ])
     (stream,) = json.loads(result)["streams"]
     assert stream == {"codec_name": "mpeg4", "width": 64, "height": 48, "nb_read_frames": "3"}, stream
+
+    # Only the density grid emits light. An empty grid or a missing volume kernel stays black.
+    text.hide_render = cube.hide_render = True
+    scene.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0
+    bpy.ops.object.volume_add()
+    volume = bpy.context.object
+    modifier = volume.modifiers.new("Density", "MESH_TO_VOLUME")
+    modifier.object = cube
+    modifier.voxel_amount = 32
+    material = bpy.data.materials.new("Fog")
+    material.use_nodes = True
+    volume.data.materials.append(material)
+    nodes = material.node_tree.nodes
+    density = nodes.new("ShaderNodeVolumeInfo")
+    fog = nodes.new("ShaderNodeVolumePrincipled")
+    fog.inputs["Emission Color"].default_value = (1, 0, 0, 1)
+    links = material.node_tree.links
+    links.new(density.outputs["Density"], fog.inputs["Emission Strength"])
+    links.new(fog.outputs["Volume"], nodes["Material Output"].inputs["Volume"])
+    scene.render.image_settings.file_format = "OPEN_EXR"
+    scene.render.filepath = os.path.join(tmp, "fog.exr")
+    bpy.ops.render.render(write_still=True)
+    pixels = bpy.data.images.load(scene.render.filepath).pixels[:]
+    assert max(pixels[0::4]) > max(pixels[1::4]) + 0.1, "missing red volume emission"

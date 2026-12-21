@@ -14,6 +14,8 @@ cmake -S . -B build -G Ninja ^
     -DWITH_CYCLES_EMBREE=ON -DWITH_OPENIMAGEDENOISE=ON ^
     -DWITH_IMAGE_OPENEXR=ON -DWITH_CODEC_FFMPEG=ON ^
     -DWITH_OPENSUBDIV=ON ^
+    -DWITH_BOOST=ON -DWITH_OPENVDB=ON -DWITH_OPENVDB_BLOSC=ON ^
+    -DWITH_NANOVDB=ON ^
     -DWITH_VULKAN_BACKEND=ON -DWITH_TBB=ON || exit /b 1
 cmake --build build --parallel %CPU_COUNT% || exit /b 1
 cmake --install build || exit /b 1
