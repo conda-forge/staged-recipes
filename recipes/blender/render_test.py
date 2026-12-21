@@ -29,7 +29,10 @@ print("text vertices:", len(mesh.vertices))
 
 scene.render.engine = "CYCLES"
 assert _cycles.with_embree
+assert _cycles.with_path_guiding
 scene.cycles.device = "CPU"
+scene.cycles.use_guiding = True
+scene.cycles.guiding_training_samples = 2
 scene.cycles.use_denoising = True
 scene.cycles.denoiser = "OPENIMAGEDENOISE"
 scene.cycles.samples = 4

@@ -36,6 +36,7 @@ case "${1:-}" in
       -DWITH_OPENVDB=ON
       -DWITH_OPENVDB_BLOSC=ON
       -DWITH_NANOVDB=ON
+      -DWITH_CYCLES_PATH_GUIDING=ON
     )
     ;;
   *) exit 1 ;;
