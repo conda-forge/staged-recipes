@@ -1,0 +1,96 @@
+schema_version: 1
+
+context:
+  version: "0.1.0"
+
+package:
+  name: skuld
+  version: ${{ version }}
+
+source:
+  url: https://github.com/tnn111/Skuld/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: b7854a080497da4a7d9aed8d2610015c36eacd55231f51e159ffa0f2f99e5c57
+
+build:
+  number: 0
+  # Skuld runs on Linux x86-64 and on macOS with Apple silicon. Its package holds no compiled Python module, only the
+  # Rust program skuld-core and the pure-Python command skuld (upstream's wheels are cp310-abi3), so one build per
+  # platform at python_min serves every newer Python.
+  skip:
+    - not (target_platform == "linux-64" or target_platform == "osx-arm64")
+    - is_abi3 and not is_python_min
+  python:
+    version_independent: ${{ is_abi3 }}
+    entry_points:
+      - skuld = skuld.cli:main
+  script:
+    env:
+      # no git commit stamped into the headers of skuld-core's outputs (skuld-core/build.rs)
+      SKULD_GIT: ""
+    content:
+      - cd skuld-core
+      - cargo-bundle-licenses --format yaml --output ../THIRDPARTY.yml
+      - cd ..
+      # setuptools-rust builds skuld-core (cargo --locked) and installs it beside the command
+      - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+  host:
+    - if: is_abi3
+      then: python-abi3
+    - python
+    - pip
+    - setuptools >=77
+    - setuptools-rust >=1.9
+  run:
+    - python
+    - numpy
+    - pytorch >=2.0
+
+tests:
+  - python:
+      imports:
+        - skuld
+      pip_check: true
+      python_version:
+        - if: is_abi3
+          then: ${{ python_min }}.*
+        - "*"
+  - files:
+      source:
+        - tests/data/tm7x.fna.gz
+        - tests/data/tm7x.pLM-109Mf.scores.tsv
+    script:
+      - skuld --version
+      - skuld-core --version
+      # the gene model alone, and the default from the language model's stored scores (no weights needed)
+      - skuld -i tests/data/tm7x.fna.gz --pLM none -o tm7x.gff -q
+      - skuld -i tests/data/tm7x.fna.gz --scores tests/data/tm7x.pLM-109Mf.scores.tsv -o tm7x.default.gff -q
+
+about:
+  homepage: https://github.com/tnn111/Skuld
+  repository: https://github.com/tnn111/Skuld
+  documentation: https://github.com/tnn111/Skuld/blob/main/docs/how_to_use.md
+  summary: A gene caller for bacterial and archaeal genomes
+  description: |
+    Skuld finds the protein-coding genes in bacterial and archaeal genomes. It combines evidence about genes (the
+    genome's own coding and start statistics, profiles of protein families and a protein language model, pLM-109Mf)
+    in one probabilistic model.
+  license: GPL-3.0-or-later
+  license_file:
+    - LICENSE
+    - NOTICE
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - tnn111
