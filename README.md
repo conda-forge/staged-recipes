@@ -74,8 +74,8 @@ On Linux, everything runs in a Docker container. The `staged-recipes` directory 
 On macOS and Windows, some environment variables control where files are kept:
 
 - `MINIFORGE_HOME`: Where the build tools will be installed, as a `pixi` workspace. Defaults to
-  `miniforge3` in the repository directory.
-- `CONDA_BLD_PATH`: Where the build artifacts will be kept. Defaults to `$MINIFORGE_HOME/conda-bld`
+  `.pixi/miniforge3` in the repository directory.
+- `CONDA_BLD_PATH`: Where the build artifacts will be kept. Defaults to `./build_artifacts`
   on macOS and `C:\bld` on Windows.
 
 `build-locally.py` can be run with any recent Python, or via a [`pixi`](#pixi) task.
