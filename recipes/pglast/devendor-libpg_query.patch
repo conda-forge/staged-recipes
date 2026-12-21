@@ -1,0 +1,54 @@
+Build pglast against the conda libpg-query package instead of the upstream git
+submodule.
+
+Following Debian's `libpq-query` patch (debian/patches in the pglast source
+package), update parser.pyx to include pg_query_internal.h and pg_query.pb-c.h
+from `pg_query/`, and drop setup.py's custom build_ext that runs `make` in the
+submodule. All external headers then resolve from $PREFIX/include at build time:
+  - pg_query.h, pg_query/pg_query_internal.h, pg_query/pg_query.pb-c.h  -> libpg-query
+  - postgres.h, nodes/*.h (via -I$PREFIX/include/pg_query/postgres)     -> libpg-query
+  - protobuf-c/protobuf-c.h                                             -> protobuf-c
+
+parser.pyx calls protobuf_c_enum_descriptor_get_value() directly, and
+libpg-query links protobuf-c dynamically rather than bundling it, so the
+extension must also link against libprotobuf-c.
+
+build.sh regenerates pglast/parser.c from the patched parser.pyx so the
+updated include paths take effect.
+--- a/pglast/parser.pyx
++++ b/pglast/parser.pyx
+@@ -144,7 +144,7 @@
+     int PG_QUERY_PARSE_DEFAULT
+ 
+ 
+-cdef extern from "src/pg_query_internal.h" nogil:
++cdef extern from "pg_query/pg_query_internal.h" nogil:
+     ctypedef struct PgQueryInternalParsetreeAndError:
+         structs.List* tree
+         char* stderr_buffer
+@@ -172,7 +172,7 @@
+                                                              int value)
+ 
+ 
+-cdef extern from "protobuf/pg_query.pb-c.h" nogil:
++cdef extern from "pg_query/pg_query.pb-c.h" nogil:
+     ctypedef enum PgQuery__Token:
+         pass
+ 
+Only in b/pglast: parser.pyx.orig
+--- a/setup.py
++++ b/setup.py
+@@ -38,12 +38,11 @@
+ 
+ 
+ setup(
+-    cmdclass={'build_ext': BuildLibPgQueryFirst},
+     ext_modules=[
+         Extension(
+             'pglast.parser',
+             sources=['pglast/parser.c'],
+-            libraries=['pg_query'],
++            libraries=['pg_query', 'protobuf-c'],
+             include_dirs=[fspath(p) for p in include_dirs],
+             library_dirs=[fspath(libpg_query_dir)]
+         ),
