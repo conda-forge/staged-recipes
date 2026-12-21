@@ -1,0 +1,110 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json
+context:
+  version: "2.0.0"
+
+package:
+  name: debasher
+  version: ${{ version }}
+
+source:
+  # Built with "make dist": it carries the generated ./configure and
+  # Makefile.in files, so the build needs neither autoconf nor automake, and
+  # only the sources of the frontend, which the build compiles with npm.
+  url: https://github.com/daormar/debasher/releases/download/v${{ version }}/debasher-${{ version }}.tar.gz
+  sha256: 530a1edda3dbe782dbccad826478ecc4c0b3b554bdfd5f31cc20f93c49e9e8e1
+
+build:
+  number: 0
+  # One package for Linux and macOS: everything installed is Bash, Python
+  # and the built frontend, and every tool path that configure writes into
+  # the installed scripts points inside the environment (see the host
+  # requirements below) or is a bare name looked up in the PATH at run time
+  # (see build.sh).
+  noarch: generic
+
+requirements:
+  build:
+    - make
+    # npm, which builds the frontend and the MCP server
+    - nodejs >=22.12
+  # Every tool whose absolute path configure writes into the installed
+  # scripts is a host requirement, not only a run one: configure then finds
+  # it under $PREFIX, and the installation rewrites that prefix to the one of
+  # the environment. Found anywhere else (the build machine's /usr/bin, or
+  # $BUILD_PREFIX), the path would point to a tool that may not exist where
+  # the package runs, such as a Bash 4.3 or newer on macOS, or would be a BSD
+  # tool there instead of the GNU one that the engine needs.
+  host:
+    - bash >=4.3
+    # With a version, so that conda-forge builds the package once and not for
+    # each Python of its list: the one of the build does not matter, since the
+    # Python files go outside site-packages (see build.sh).
+    - python >=3.11
+    - coreutils
+    - findutils
+    - sed
+    - grep
+    - gawk
+    - diffutils
+    - gzip
+    - util-linux  # flock
+    - graphviz
+  run:
+    # Linux and macOS: on Windows, DeBasher is installed under WSL2
+    - __unix
+    - bash >=4.3
+    - python
+    - coreutils
+    - findutils
+    - sed
+    - grep
+    - gawk
+    - diffutils
+    - gzip
+    - util-linux  # flock
+    - graphviz
+    # The web UI's server (api/): its direct dependencies only, the rest
+    # comes with them.
+    - fastapi >=0.110
+    - pydantic >=2
+    - uvicorn >=0.30
+    - python-multipart >=0.0.9
+
+tests:
+  # Checks the tool paths written into the installed scripts, runs example
+  # programs to their end and checks the web UI.
+  - files:
+      recipe:
+        - run_test.sh
+    requirements:
+      run:
+        - curl
+    script:
+      - bash run_test.sh
+
+about:
+  homepage: https://daormar.github.io/debasher/
+  license: LGPL-3.0-or-later
+  # After the two of DeBasher (the LGPL adds to the GPL), the licenses of the
+  # npm packages bundled in the page of the web UI and in the MCP server.
+  license_file:
+    - COPYING
+    - COPYING.LESSER
+    - frontend/dist/third_party_licenses_uiw.md
+    - frontend/dist/third_party_licenses_web.md
+    - frontend/mcp/dist/third_party_licenses_mcp.md
+  summary: Flow-based programming extension for Bash, for batch workflows and long-lived streaming programs
+  description: |
+    DeBasher lets you write programs as Bash (or Python/R/Perl/Groovy)
+    functions ("processes") with named input/output options; the way options
+    connect across processes implicitly defines the program's dependency
+    graph, which the engine schedules and executes, with fifo-based streaming
+    between processes and optional conda/docker environments per process.
+    This package installs the engine, the Python SDK, the FastAPI backend and
+    the visual editor (`debasher_webui`).
+  documentation: https://debasher.readthedocs.io/en/latest/
+  repository: https://github.com/daormar/debasher
+
+extra:
+  recipe-maintainers:
+    - daormar
