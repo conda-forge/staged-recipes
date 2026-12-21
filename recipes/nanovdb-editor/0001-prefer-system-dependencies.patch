@@ -1,17 +1,30 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 0dc0636..de41f64 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -279,7 +279,7 @@ create_nanovdb_library(pnanovdbeditor
+         ${glfw_SOURCE_DIR}/include
+         ${FileWatch_SOURCE_DIR}
+         ${llhttp_SOURCE_DIR}/include
+-        ${asio_SOURCE_DIR}/asio/include
++        ${NANOVDB_EDITOR_ASIO_INCLUDE_DIR}
+         ${expected_SOURCE_DIR}/include
+         ${restinio_SOURCE_DIR}/dev
+     LIBS
 diff --git a/cmake/build_config.cmake b/cmake/build_config.cmake
-index 1f6d0f7..aaa8b84 100644
+index 1f6d0f7..993b6fb 100644
 --- a/cmake/build_config.cmake
 +++ b/cmake/build_config.cmake
 @@ -15,6 +15,7 @@ option(NANOVDB_EDITOR_ENABLE_LTO "Enable Link Time Optimization" ON)
  option(NANOVDB_EDITOR_DIST_PACKAGE "Create distribution package" OFF)
  option(NANOVDB_EDITOR_FORCE_REBUILD_DEPS "Force rebuild all dependencies (clears dependencies cache)" OFF)
  option(NANOVDB_EDITOR_USE_GLFW "Use GLFW, not needed for streaming only, when OFF, Vulkan loadeer is built to ensure streaming compatibility" ON)
-+option(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS "Use installed Slang, Vulkan headers, zlib, blosc, nlohmann_json, fmt and openh264 when found, downloading only what is missing" OFF)
++option(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS "Use installed Slang, Vulkan headers, zlib, blosc, nlohmann_json, fmt, cnpy and openh264 when found, downloading only what is missing" OFF)
  option(NANOVDB_EDITOR_BUILD_SLANG_FROM_SOURCE "Build Slang from source instead of downloading prebuilt binaries (Linux x86 only; intended for wheel builds)" OFF)
  set(NANOVDB_SLANG_IMAGE_ROOT_DIR "" CACHE PATH "Path to a prebuilt Slang package root containing include/ and lib/ directories on Unix-like platforms, or include/ and bin/ directories on Windows")
  
 diff --git a/cmake/packages.cmake b/cmake/packages.cmake
-index 8aec9f6..6403950 100644
+index 8aec9f6..2d5ced9 100644
 --- a/cmake/packages.cmake
 +++ b/cmake/packages.cmake
 @@ -24,6 +24,14 @@ CPMAddPackage(
@@ -120,15 +133,57 @@ index 8aec9f6..6403950 100644
  CPMAddPackage(
      NAME json
      URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
-@@ -539,6 +589,7 @@ CPMAddPackage(
+@@ -539,7 +589,18 @@ CPMAddPackage(
      OPTIONS
          "JSON_BuildTests OFF"
  )
 +endif()
  
++if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS)
++    find_path(NANOVDB_EDITOR_CNPY_INCLUDE_DIR cnpy.h)
++    find_library(NANOVDB_EDITOR_CNPY_LIBRARY NAMES cnpy)
++endif()
++if(NANOVDB_EDITOR_CNPY_INCLUDE_DIR AND NANOVDB_EDITOR_CNPY_LIBRARY)
++    message(STATUS "Using system cnpy ${NANOVDB_EDITOR_CNPY_LIBRARY}")
++    add_library(cnpy-static INTERFACE)
++    target_include_directories(cnpy-static INTERFACE ${NANOVDB_EDITOR_CNPY_INCLUDE_DIR})
++    target_link_libraries(cnpy-static INTERFACE ${NANOVDB_EDITOR_CNPY_LIBRARY})
++else()
  CPMAddPackage(
      NAME cnpy
-@@ -601,6 +652,12 @@ CPMAddPackage(
+     GITHUB_REPOSITORY rogersce/cnpy
+@@ -551,6 +612,7 @@ CPMAddPackage(
+         "CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS OFF"
+         "ENABLE_STATIC ON"
+ )
++endif()
+ 
+ # Fix cnpy dependency on zlib
+ if(cnpy_ADDED AND zlib_ADDED)
+@@ -583,6 +645,13 @@ CPMAddPackage(
+         "CMAKE_POSITION_INDEPENDENT_CODE ON"
+ )
+ 
++if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS)
++    find_path(NANOVDB_EDITOR_SYSTEM_ASIO_INCLUDE_DIR asio.hpp)
++endif()
++if(NANOVDB_EDITOR_SYSTEM_ASIO_INCLUDE_DIR)
++    message(STATUS "Using system asio headers from ${NANOVDB_EDITOR_SYSTEM_ASIO_INCLUDE_DIR}")
++    set(NANOVDB_EDITOR_ASIO_INCLUDE_DIR "${NANOVDB_EDITOR_SYSTEM_ASIO_INCLUDE_DIR}")
++else()
+ CPMAddPackage(
+     NAME asio
+     GITHUB_REPOSITORY chriskohlhoff/asio
+@@ -590,6 +659,8 @@ CPMAddPackage(
+     VERSION 1.29.0
+     DOWNLOAD_ONLY YES
+ )
++set(NANOVDB_EDITOR_ASIO_INCLUDE_DIR "${asio_SOURCE_DIR}/asio/include")
++endif()
+ 
+ CPMAddPackage(
+     NAME restinio
+@@ -601,6 +672,12 @@ CPMAddPackage(
  
  # Utilities
  set(FMT_VERSION 11.2.0)
@@ -141,7 +196,7 @@ index 8aec9f6..6403950 100644
  CPMAddPackage(
      NAME fmt
      GITHUB_REPOSITORY fmtlib/fmt
-@@ -612,6 +669,7 @@ CPMAddPackage(
+@@ -612,6 +689,7 @@ CPMAddPackage(
          "FMT_DOC OFF"
          "CMAKE_POSITION_INDEPENDENT_CODE ON"
  )
@@ -149,7 +204,24 @@ index 8aec9f6..6403950 100644
  
  if(fmt_ADDED)
      include_directories(SYSTEM ${fmt_SOURCE_DIR}/include)
-@@ -664,7 +722,13 @@ if(WIN32 AND NANOVDB_EDITOR_USE_H264 AND NOT NANOVDB_EDITOR_USE_VCPKG)
+@@ -627,6 +705,8 @@ if(fmt_ADDED)
+     endif()
+ endif()
+ 
++# argparse is only used by the standalone editor app, which is not built for the Python module
++if(NOT SKBUILD)
+ CPMAddPackage(
+     NAME argparse
+     GITHUB_REPOSITORY morrisfranken/argparse
+@@ -634,6 +714,7 @@ CPMAddPackage(
+     VERSION 1.0.0
+     DOWNLOAD_ONLY YES
+ )
++endif()
+ 
+ set(EXPECTED_VERSION 0.9.0)
+ CPMAddPackage(
+@@ -664,7 +745,13 @@ if(WIN32 AND NANOVDB_EDITOR_USE_H264 AND NOT NANOVDB_EDITOR_USE_VCPKG)
      )
  endif()
  
@@ -164,7 +236,7 @@ index 8aec9f6..6403950 100644
      CPMAddPackage(
          NAME openh264
          GITHUB_REPOSITORY cisco/openh264
-@@ -755,6 +819,8 @@ if(restinio_ADDED)
+@@ -755,6 +842,8 @@ if(restinio_ADDED)
      # restinio headers depend on fmt, so link to fmt target
      if(TARGET fmt)
          target_link_libraries(restinio INTERFACE fmt)
@@ -173,7 +245,7 @@ index 8aec9f6..6403950 100644
      endif()
  endif()
  
-@@ -1036,6 +1102,12 @@ if(WIN32 AND NANOVDB_EDITOR_USE_VCPKG AND NANOVDB_EDITOR_USE_H264)
+@@ -1036,6 +1125,12 @@ if(WIN32 AND NANOVDB_EDITOR_USE_VCPKG AND NANOVDB_EDITOR_USE_H264)
              INTERFACE_INCLUDE_DIRECTORIES ${OPENH264_INCLUDE_DIR}
          )
      endif()

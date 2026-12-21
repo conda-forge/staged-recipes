@@ -8,13 +8,51 @@ package:
   version: ${{ version }}
 
 source:
-  url: https://github.com/openvdb/nanovdb-editor/archive/v${{ version }}.tar.gz
-  sha256: b51b31d289f277b4a94197cd2c464195964b266416ddb8ba9d7408d73a280fd5
-  patches:
-    # Upstream candidate: adds NANOVDB_EDITOR_PREFER_SYSTEM_DEPS so Slang, Vulkan
-    # headers and other dependencies available on conda-forge are used instead
-    # of being downloaded and bundled.
-    - 0001-prefer-system-dependencies.patch
+  - url: https://github.com/openvdb/nanovdb-editor/archive/v${{ version }}.tar.gz
+    sha256: b51b31d289f277b4a94197cd2c464195964b266416ddb8ba9d7408d73a280fd5
+    patches:
+      # Upstream candidate: adds NANOVDB_EDITOR_PREFER_SYSTEM_DEPS so Slang, Vulkan
+      # headers and other dependencies available on conda-forge are used instead
+      # of being downloaded and bundled.
+      - 0001-prefer-system-dependencies.patch
+  # Bundled dependencies not available on conda-forge. Upstream fetches these with
+  # CPM at configure time; build.sh points CPM at these copies instead.
+  # NanoVDB headers at the openvdb commit pinned upstream. conda-forge's nanovdb-dev
+  # is v14.0.0, whose io/IO.h needs openvdb's bundled nanovdb_blosc, which
+  # nanovdb-dev does not ship.
+  - url: https://github.com/AcademySoftwareFoundation/openvdb/archive/cfba6dff785629c9f02583fde6e38bf845b3509b.tar.gz
+    sha256: 8a1f667fa3eeb0366d1f0dc5a9df6675f0f3ea35feadee35b49815c4a3de70ca
+    target_directory: deps/nanovdb
+  # docking branch, patched upstream (cmake/patch_imgui.cmake)
+  - url: https://github.com/ocornut/imgui/archive/refs/tags/v1.92.0-docking.tar.gz
+    sha256: 6f2b483efba74a42ed3f9fe02a4b83f7611eb1f7aa66d33b01295d789d9e207c
+    target_directory: deps/imgui
+  - url: https://github.com/aiekick/ImGuiFileDialog/archive/refs/tags/v0.6.7.tar.gz
+    sha256: 136e714965afaec2bac857bf46a653fdd74a0bf493e281682706c604113026b8
+    target_directory: deps/imguifiledialog
+  - url: https://github.com/goossens/ImGuiColorTextEdit/archive/453536464d686660f583db3809af85ffe2d54a68.tar.gz
+    sha256: 2cb4eb3a47ce935e7a344d896441339ca9bc05c3d47f9c90b825e4b7550b8f6d
+    target_directory: deps/imguicolortextedit
+  - url: https://github.com/ThomasMonkman/filewatch/archive/a59891baf375b73ff28144973a6fafd3fe40aa21.tar.gz
+    sha256: caaee1496035d6872cc48f4da854ffe76dfd6df40833f8bdc8b005b98b05fafb
+    target_directory: deps/filewatch
+  - url: https://github.com/mateidavid/zstr/archive/refs/tags/v1.0.7.tar.gz
+    sha256: 8d2ddae68ff7bd0a6fce6150a8f52ad9ce1bed2c4056c8846f4dec4f2dc60819
+    target_directory: deps/zstr
+  - url: https://github.com/nodejs/llhttp/archive/refs/tags/release/v9.3.0.tar.gz
+    sha256: 1a2b45cb8dda7082b307d336607023aa65549d6f060da1d246b1313da22b685a
+    target_directory: deps/llhttp
+  - url: https://github.com/Stiffstream/restinio/archive/refs/tags/v0.7.7.tar.gz
+    sha256: 1549c5016e6c039f7628581fa9bf507c368b77cd2d09bfe69341e427b41ca21d
+    target_directory: deps/restinio
+  - url: https://github.com/martinmoene/expected-lite/archive/refs/tags/v0.9.0.tar.gz
+    sha256: e1b3ac812295ef8512c015d8271204105a71957323f8ab4e75f6856d71b8868d
+    target_directory: deps/expected-lite
+  # CPM.cmake itself (build tool only, not shipped)
+  - url: https://github.com/cpm-cmake/CPM.cmake/releases/download/v0.40.2/CPM.cmake
+    sha256: c8cdc32c03816538ce22781ed72964dc864b2a34a310d3b7104812a5ca2d835d
+    file_name: CPM.cmake
+    target_directory: deps/cpm
 
 build:
   number: 0
@@ -28,8 +66,6 @@ requirements:
     - ${{ stdlib('c') }}
     - cmake >=3.25
     - ninja
-    - pkg-config
-    - git
   host:
     - python
     - pip
@@ -41,6 +77,8 @@ requirements:
     - blosc
     - nlohmann_json
     - fmt
+    - libcnpy
+    - asio
     - openh264
   run:
     - python
@@ -53,13 +91,24 @@ tests:
       pip_check: true
       imports:
         - nanovdb_editor
+  # Compile a shader without a GPU: exercises Slang, including the spirv-opt
+  # step that needs shader-slang's slang-glslang module.
+  - script:
+      - python tests/compile_shader.py tests/compute.slang
+    requirements:
+      run:
+        - python
+    files:
+      recipe:
+        - tests/compile_shader.py
+        - tests/compute.slang
   # PREFER_SYSTEM_DEPS falls back to downloading anything it cannot find;
   # fail if a conda-forge dependency was bundled instead of used.
   - script:
       - if: unix
         then:
           - ls $PREFIX/lib/python3*/site-packages/nanovdb_editor/lib
-          - "! ls $PREFIX/lib/python3*/site-packages/nanovdb_editor/lib | grep -E 'slang|vulkan|libz|blosc|fmt|openh264'"
+          - "! ls $PREFIX/lib/python3*/site-packages/nanovdb_editor/lib | grep -E 'slang|vulkan|libz|blosc|fmt|cnpy|openh264'"
 about:
   homepage: https://github.com/openvdb/nanovdb-editor
   summary: NanoVDB Editor Python module for volume rendering and Gaussian splatting
@@ -67,8 +116,18 @@ about:
     Python bindings for the NanoVDB Editor, a Vulkan-based volume rendering
     and editing tool from the OpenVDB project. Supports headless rendering,
     streaming, and shader-based visualization of NanoVDB volumes.
-  license: Apache-2.0
-  license_file: LICENSE
+  license: Apache-2.0 AND MIT AND BSL-1.0 AND BSD-3-Clause
+  license_file:
+    - LICENSE
+    - deps/nanovdb/LICENSE
+    - deps/imgui/LICENSE.txt
+    - deps/imguifiledialog/LICENSE
+    - deps/imguicolortextedit/LICENSE
+    - deps/filewatch/LICENSE
+    - deps/zstr/LICENSE
+    - deps/llhttp/LICENSE
+    - deps/restinio/LICENSE
+    - deps/expected-lite/LICENSE.txt
   repository: https://github.com/openvdb/nanovdb-editor
 
 extra:
