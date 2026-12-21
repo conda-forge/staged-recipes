@@ -1,0 +1,124 @@
+# Recipe derived from the four-platform qualified HaoZeke/rg-forge rgconf
+# recipe at 79d315bec1da80ec4ea361d42a03d57051678247 (linux-64, linux-aarch64,
+# osx-64, osx-arm64). Windows remains skipped: rg-forge CI leaves win-64
+# commented out, and upstream meson selects only .so/.dylib shared names.
+context:
+  version: "0.3.0"
+
+recipe:
+  name: rgconf-split
+  version: ${{ version }}
+
+source:
+  url: https://github.com/OmniPotentRPC/rgconf/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: f96fa6f7cbff799221d2a2cd5581c22f08fdd489f20d952ade3aa17429316eec
+  patches:
+    - cargo-target-layout.patch
+    - darwin-consumer-rpath.patch
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: rgconf
+    build:
+      number: 0
+      skip: win
+      script:
+        - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+        - export CARGO_TARGET_DIR="$PWD/target"
+        - meson setup build --buildtype=release --prefix="$PREFIX" --libdir=lib
+        - meson install -C build
+        # Cargo cdylib LC_ID_DYLIB is the absolute build-tree path; rewrite or
+        # macOS consumers (abi smoke / dyld) keep resolving the vanished OUT_DIR.
+        - if: osx
+          then: install_name_tool -id "@rpath/librgconf_c_abi.dylib" "$PREFIX/lib/librgconf_c_abi.dylib"
+        - cargo install --locked --path crates/rgconf-cli --root "$PREFIX"
+        - mkdir -p "$PREFIX/share/rgconf/schema"
+        - cp crates/rgconf-core/schema/*.capnp "$PREFIX/share/rgconf/schema/"
+    requirements:
+      build:
+        - ${{ compiler('rust') }}
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - cargo-bundle-licenses
+        - meson
+        - ninja
+        - python
+      run_exports:
+        - ${{ pin_subpackage('rgconf', upper_bound='x.x') }}
+    tests:
+      - package_contents:
+          bin:
+            - rgconf
+          include:
+            - rgconf.h
+          lib:
+            - rgconf_c_abi
+          files:
+            - share/rgconf/schema/rgconf.capnp
+            - share/rgconf/schema/descriptor.capnp
+      - script:
+          - rgconf resolve --profile eonLegacyIni --ini examples/lineb.ini | grep -F 'lineb.energyEv=0.25'
+          - test -d "$(pkg-config --variable=schemadir rgconf)"
+          - $CC tests/c/abi_smoke.c -o abi-check $(pkg-config --cflags --libs rgconf)
+          - ./abi-check
+        requirements:
+          run:
+            - ${{ compiler('c') }}
+            - pkg-config
+        files:
+          source:
+            - examples/lineb.ini
+            - tests/c/abi_smoke.c
+
+  - package:
+      name: rgconf-python
+    build:
+      number: 0
+      skip: win
+      script:
+        - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+        - python -m pip install ./python -vv --no-deps --no-build-isolation
+    requirements:
+      build:
+        - ${{ compiler('rust') }}
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - cargo-bundle-licenses
+      host:
+        - python
+        - pip
+        - maturin >=1.7,<2
+      run:
+        - python
+    tests:
+      - python:
+          imports:
+            - rgconf
+            - rgconf._core
+          pip_check: true
+      - script: python -c "from pathlib import Path; import rgconf; assert rgconf.resolve_lineb_ini_fields('eonLegacyIni', Path('examples/lineb.ini').read_text())['lineb.energyEv'] == 0.25"
+        files:
+          source:
+            - examples/lineb.ini
+
+about:
+  homepage: https://github.com/OmniPotentRPC/rgconf
+  repository: https://github.com/OmniPotentRPC/rgconf
+  documentation: https://rgconf.rgoswami.me/
+  summary: Resolve and validate scientific run parameters across the command line, C and Python.
+  description: |
+    rgconf turns layered Cap'n Proto configuration defaults, files, environment
+    variables, command-line options, and runtime edits into one validated
+    configuration. This feedstock ships the rgconf CLI, C ABI, Cap'n Proto
+    schemas, and the rgconf-python extension.
+  license: MIT
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - HaoZeke
