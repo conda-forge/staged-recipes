@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 import bpy
+import _cycles
 
 bpy.ops.wm.read_factory_settings(use_empty=False)
 scene = bpy.context.scene
@@ -21,8 +22,10 @@ assert len(mesh.vertices) > 0, "the default font produced no geometry"
 print("text vertices:", len(mesh.vertices))
 
 scene.render.engine = "CYCLES"
+assert _cycles.with_embree
 scene.cycles.device = "CPU"
-scene.cycles.use_denoising = False
+scene.cycles.use_denoising = True
+scene.cycles.denoiser = "OPENIMAGEDENOISE"
 scene.cycles.samples = 4
 scene.render.resolution_x = 64
 scene.render.resolution_y = 48

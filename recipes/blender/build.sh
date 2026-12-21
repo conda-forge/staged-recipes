@@ -29,6 +29,8 @@ case "${1:-}" in
       -DWITH_OPENCOLORIO=ON
       -DWITH_IMAGE_OPENEXR=ON
       -DWITH_CODEC_FFMPEG=ON
+      -DWITH_CYCLES_EMBREE=ON
+      -DWITH_OPENIMAGEDENOISE=ON
     )
     ;;
   *) exit 1 ;;
