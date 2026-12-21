@@ -1,0 +1,280 @@
+From 8bdfcd75799a7678b4ab9dedaab0c51ce54d7eaf Mon Sep 17 00:00:00 2001
+From: Kolen Cheung <10970208+ickc@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 14:48:37 +0000
+Subject: [PATCH 3/5] Port iris.experimental.ugrid to iris.mesh (iris >=3.10)
+
+Mesh is now iris.mesh.MeshXY (imported as Mesh), load_meshes/save_mesh/
+Connectivity live in iris.mesh, and UGRID parsing is always on, so the
+PARSE_UGRID_ON_LOAD contexts are dropped.
+---
+ lib/ugants/abc.py                                 |  2 +-
+ lib/ugants/filter/generic.py                      |  2 +-
+ lib/ugants/io/applications.py                     |  2 +-
+ lib/ugants/io/load.py                             | 15 +++++++--------
+ lib/ugants/io/save.py                             |  3 ++-
+ lib/ugants/regrid/applications.py                 |  5 ++---
+ lib/ugants/regrid/band_utils.py                   |  3 ++-
+ lib/ugants/regrid/command_line.py                 |  3 ++-
+ lib/ugants/tests/abc/test_Application.py          |  2 +-
+ .../test_FaceNeighbourhoodFilter.py               |  3 ++-
+ lib/ugants/tests/io/load/test_mesh.py             |  2 +-
+ lib/ugants/tests/io/load/test_meshes.py           |  2 +-
+ .../test_SplitGridToMeshByLatitude.py             |  2 +-
+ lib/ugants/tests/stock.py                         |  3 ++-
+ .../utils/cube/test_get_connectivity_indices.py   |  4 ++--
+ 15 files changed, 28 insertions(+), 25 deletions(-)
+
+diff --git a/lib/ugants/abc.py b/lib/ugants/abc.py
+index dc881e6..131bf2d 100644
+--- a/lib/ugants/abc.py
++++ b/lib/ugants/abc.py
+@@ -12,7 +12,7 @@ from typing import Literal, get_args, get_origin
+ 
+ import iris
+ import iris.cube
+-from iris.experimental.ugrid import Mesh
++from iris.mesh import MeshXY as Mesh
+ 
+ from ugants.io import load, save
+ 
+diff --git a/lib/ugants/filter/generic.py b/lib/ugants/filter/generic.py
+index fbd649c..f2cda84 100644
+--- a/lib/ugants/filter/generic.py
++++ b/lib/ugants/filter/generic.py
+@@ -8,7 +8,7 @@
+ import abc
+ 
+ from iris.cube import Cube
+-from iris.experimental.ugrid.mesh import Mesh
++from iris.mesh import MeshXY as Mesh
+ 
+ 
+ class UnstructuredFilterABC(abc.ABC):
+diff --git a/lib/ugants/io/applications.py b/lib/ugants/io/applications.py
+index b926c2c..bcbb5d4 100644
+--- a/lib/ugants/io/applications.py
++++ b/lib/ugants/io/applications.py
+@@ -7,7 +7,7 @@
+ from collections.abc import Sequence
+ from dataclasses import dataclass
+ 
+-from iris.experimental.ugrid import Mesh
++from iris.mesh import MeshXY as Mesh
+ 
+ from ugants.abc import Application
+ from ugants.io import save
+diff --git a/lib/ugants/io/load.py b/lib/ugants/io/load.py
+index d5cbf10..f5fd95f 100644
+--- a/lib/ugants/io/load.py
++++ b/lib/ugants/io/load.py
+@@ -11,7 +11,8 @@ from pathlib import Path
+ import iris
+ import iris.cube
+ import iris.exceptions
+-from iris.experimental.ugrid import PARSE_UGRID_ON_LOAD, Mesh, load_meshes
++from iris.mesh import MeshXY as Mesh
++from iris.mesh import load_meshes
+ 
+ from ugants.utils.cube import is_ugrid
+ 
+@@ -43,10 +44,9 @@ def ugrid(uris, constraints=None) -> iris.cube.CubeList:
+         If a mesh has been removed from a cube during constrained load.
+         This may be caused by constraining on an unstructured dimension.
+     """
+-    with PARSE_UGRID_ON_LOAD.context():
+-        ugrid_cubelist = iris.load(
+-            uris, constraints=constraints, callback=_check_for_non_ugrid
+-        )
++    ugrid_cubelist = iris.load(
++        uris, constraints=constraints, callback=_check_for_non_ugrid
++    )
+ 
+     if len(ugrid_cubelist) == 0:
+         raise iris.exceptions.InvalidCubeError(
+@@ -125,7 +125,7 @@ def cf(uris, **kwargs):
+ 
+ def mesh(
+     uri: str | Path, mesh_name: str | None = None
+-) -> iris.experimental.ugrid.mesh.Mesh:
++) -> Mesh:
+     """Load a single mesh from a uri.
+ 
+     If no mesh_name is given, the mesh_name is inferred from the file itself,
+@@ -179,8 +179,7 @@ def meshes(uris: str | Iterable[str], mesh_name: str | None = None) -> list[Mesh
+         ``mesh_name`` (if provided).
+     """
+     is_netcdf(uris)
+-    with PARSE_UGRID_ON_LOAD.context():
+-        mesh_dict = load_meshes(uris, mesh_name)
++    mesh_dict = load_meshes(uris, mesh_name)
+ 
+     error_message = f"No meshes were found at {uris}"
+     if mesh_name:
+diff --git a/lib/ugants/io/save.py b/lib/ugants/io/save.py
+index 3262371..dfc1aa1 100644
+--- a/lib/ugants/io/save.py
++++ b/lib/ugants/io/save.py
+@@ -13,7 +13,8 @@ import os
+ import warnings
+ from pathlib import Path
+ 
+-from iris.experimental.ugrid import Mesh, save_mesh
++from iris.mesh import MeshXY as Mesh
++from iris.mesh import save_mesh
+ from iris.fileformats.netcdf import save as save_netcdf
+ 
+ from ugants.exceptions import PROVISIONAL_WARNING_MESSAGE, ProvisionalWarning
+diff --git a/lib/ugants/regrid/applications.py b/lib/ugants/regrid/applications.py
+index afdfad9..b1df701 100644
+--- a/lib/ugants/regrid/applications.py
++++ b/lib/ugants/regrid/applications.py
+@@ -15,8 +15,8 @@ from esmf_regrid.experimental.unstructured_scheme import (
+     MeshToGridESMFRegridder,
+ )
+ from iris.cube import CubeList
+-from iris.experimental.ugrid import PARSE_UGRID_ON_LOAD, Mesh
+ from iris.fileformats.netcdf import save as save_netcdf
++from iris.mesh import MeshXY as Mesh
+ 
+ from ugants.abc import Application
+ from ugants.io import save
+@@ -30,8 +30,7 @@ from ugants.utils.cube import prepare_for_save
+ 
+ 
+ def _load_any_cubes(uri):
+-    with PARSE_UGRID_ON_LOAD.context():
+-        cubelist = iris.load(uri)
++    cubelist = iris.load(uri)
+     return cubelist
+ 
+ 
+diff --git a/lib/ugants/regrid/band_utils.py b/lib/ugants/regrid/band_utils.py
+index c78c900..9f89f7e 100644
+--- a/lib/ugants/regrid/band_utils.py
++++ b/lib/ugants/regrid/band_utils.py
+@@ -11,7 +11,8 @@ import iris
+ import numpy as np
+ from iris.coords import AuxCoord
+ from iris.cube import Cube, CubeList
+-from iris.experimental.ugrid import Connectivity, Mesh
++from iris.mesh import Connectivity
++from iris.mesh import MeshXY as Mesh
+ 
+ 
+ def mesh_to_cube(mesh, dtype: np.dtype = np.float64):
+diff --git a/lib/ugants/regrid/command_line.py b/lib/ugants/regrid/command_line.py
+index 5aa4a6b..671e420 100644
+--- a/lib/ugants/regrid/command_line.py
++++ b/lib/ugants/regrid/command_line.py
+@@ -13,7 +13,8 @@ import numpy as np
+ from esmf_regrid.experimental.io import load_regridder, save_regridder
+ from esmf_regrid.experimental.unstructured_scheme import GridToMeshESMFRegridder
+ from iris.cube import Cube, CubeList
+-from iris.experimental.ugrid import Mesh, save_mesh
++from iris.mesh import MeshXY as Mesh
++from iris.mesh import save_mesh
+ from iris.fileformats.netcdf import save as save_netcdf
+ 
+ from ugants.abc import Application
+diff --git a/lib/ugants/tests/abc/test_Application.py b/lib/ugants/tests/abc/test_Application.py
+index a8e4bde..65cc6d5 100644
+--- a/lib/ugants/tests/abc/test_Application.py
++++ b/lib/ugants/tests/abc/test_Application.py
+@@ -13,7 +13,7 @@ from unittest import mock
+ 
+ import pytest
+ from iris.cube import CubeList
+-from iris.experimental.ugrid import Mesh
++from iris.mesh import MeshXY as Mesh
+ from ugants.abc import Application
+ from ugants.io import load
+ from ugants.tests import get_data_path
+diff --git a/lib/ugants/tests/filter/example_filters/test_FaceNeighbourhoodFilter.py b/lib/ugants/tests/filter/example_filters/test_FaceNeighbourhoodFilter.py
+index 1663adc..da5f429 100644
+--- a/lib/ugants/tests/filter/example_filters/test_FaceNeighbourhoodFilter.py
++++ b/lib/ugants/tests/filter/example_filters/test_FaceNeighbourhoodFilter.py
+@@ -6,7 +6,8 @@ import numpy as np
+ import pytest
+ from iris.coords import AuxCoord
+ from iris.cube import CubeList
+-from iris.experimental.ugrid.mesh import Connectivity, Mesh
++from iris.mesh import Connectivity
++from iris.mesh import MeshXY as Mesh
+ from numpy import ndarray
+ from numpy.ma import MaskedArray, is_masked, masked, masked_array, masked_less
+ 
+diff --git a/lib/ugants/tests/io/load/test_mesh.py b/lib/ugants/tests/io/load/test_mesh.py
+index abb2d10..2ff0e11 100644
+--- a/lib/ugants/tests/io/load/test_mesh.py
++++ b/lib/ugants/tests/io/load/test_mesh.py
+@@ -3,7 +3,7 @@
+ # This file is part of UG-ANTS and is released under the BSD 3-Clause license.
+ # See LICENSE.txt in the root of the repository for full licensing details.
+ import pytest
+-from iris.experimental.ugrid.mesh import Mesh
++from iris.mesh import MeshXY as Mesh
+ 
+ from ugants.io.load import mesh
+ from ugants.tests import get_data_path
+diff --git a/lib/ugants/tests/io/load/test_meshes.py b/lib/ugants/tests/io/load/test_meshes.py
+index cf3db0b..fd3c614 100644
+--- a/lib/ugants/tests/io/load/test_meshes.py
++++ b/lib/ugants/tests/io/load/test_meshes.py
+@@ -5,7 +5,7 @@
+ from unittest import mock
+ 
+ import pytest
+-from iris.experimental.ugrid import Mesh
++from iris.mesh import MeshXY as Mesh
+ 
+ from ugants.io.load import meshes
+ from ugants.tests import get_data_path
+diff --git a/lib/ugants/tests/regrid/applications/test_SplitGridToMeshByLatitude.py b/lib/ugants/tests/regrid/applications/test_SplitGridToMeshByLatitude.py
+index 0b32827..d293f2c 100644
+--- a/lib/ugants/tests/regrid/applications/test_SplitGridToMeshByLatitude.py
++++ b/lib/ugants/tests/regrid/applications/test_SplitGridToMeshByLatitude.py
+@@ -10,7 +10,7 @@ import iris
+ import numpy as np
+ import pytest
+ from iris.cube import Cube, CubeList
+-from iris.experimental.ugrid import Mesh
++from iris.mesh import MeshXY as Mesh
+ 
+ from ugants.io import load
+ from ugants.regrid.band_utils import mesh_to_cube
+diff --git a/lib/ugants/tests/stock.py b/lib/ugants/tests/stock.py
+index e09c61c..d29bc63 100644
+--- a/lib/ugants/tests/stock.py
++++ b/lib/ugants/tests/stock.py
+@@ -17,7 +17,8 @@ import iris.coord_systems
+ import numpy as np
+ from iris.coords import AuxCoord, DimCoord
+ from iris.cube import Cube
+-from iris.experimental.ugrid import Connectivity, Mesh
++from iris.mesh import Connectivity
++from iris.mesh import MeshXY as Mesh
+ from iris.tests.stock.mesh import sample_mesh, sample_mesh_cube
+ 
+ 
+diff --git a/lib/ugants/tests/utils/cube/test_get_connectivity_indices.py b/lib/ugants/tests/utils/cube/test_get_connectivity_indices.py
+index 3605913..9113785 100644
+--- a/lib/ugants/tests/utils/cube/test_get_connectivity_indices.py
++++ b/lib/ugants/tests/utils/cube/test_get_connectivity_indices.py
+@@ -2,7 +2,7 @@
+ #
+ # This file is part of UG-ANTS and is released under the BSD 3-Clause license.
+ # See LICENSE.txt in the root of the repository for full licensing details.
+-import iris.experimental.ugrid.mesh
++import iris.mesh
+ from numpy.testing import assert_array_equal
+ from ugants.io import load
+ from ugants.tests import get_data_path
+@@ -55,7 +55,7 @@ def _face_face_zero_index(cube):
+     """Replace the face to face connectivity with a zero indexed equivalent."""
+     cube = cube.copy()
+     old_face_face = cube.mesh.face_face_connectivity
+-    new_face_face = iris.experimental.ugrid.mesh.Connectivity(
++    new_face_face = iris.mesh.Connectivity(
+         indices=old_face_face.indices - 1, cf_role=old_face_face.cf_role, start_index=0
+     )
+     cube.mesh.remove_connectivities(old_face_face)
