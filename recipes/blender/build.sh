@@ -31,6 +31,7 @@ case "${1:-}" in
       -DWITH_CODEC_FFMPEG=ON
       -DWITH_CYCLES_EMBREE=ON
       -DWITH_OPENIMAGEDENOISE=ON
+      -DWITH_OPENSUBDIV=ON
     )
     ;;
   *) exit 1 ;;

@@ -12,6 +12,12 @@ import _cycles
 bpy.ops.wm.read_factory_settings(use_empty=False)
 scene = bpy.context.scene
 
+cube = bpy.context.object
+subdivision = cube.modifiers.new("Subdivision", "SUBSURF")
+subdivision.levels = subdivision.render_levels = 1
+surface = cube.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+assert len(surface.polygons) == 24, len(surface.polygons)
+
 # The default font is decoded from Blender's bundled font file; an empty text mesh means
 # FreeType could not read it.
 bpy.ops.object.text_add(location=(0.0, -1.5, 1.2))
