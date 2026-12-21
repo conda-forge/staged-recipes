@@ -1,0 +1,70 @@
+schema_version: 1
+
+context:
+  version: "0.1.0"
+
+package:
+  name: receipt-toolkit
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/r/receipt-toolkit/receipt_toolkit-${{ version }}.tar.gz
+  sha256: 20e08f52c0cc406ae3e36c86c4c3682c7c9028402b66a96d925fe6d46b17a73f
+
+build:
+  number: 0
+  noarch: python
+  script: python -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    entry_points:
+      - receipt-toolkit = receipt_toolkit.cli:main
+      - receipt-toolkit-mcp = receipt_toolkit.mcp_server:main
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - setuptools >=68
+  run:
+    - python >=${{ python_min }}
+    # The library and CLI are pure standard library (zero dependencies
+    # upstream). mcp is the optional [mcp] extra upstream; included so
+    # the receipt-toolkit-mcp entry point works out of the box.
+    - mcp >=1.2,<2
+
+tests:
+  - python:
+      imports:
+        - receipt_toolkit
+        - receipt_toolkit.cli
+        - receipt_toolkit.mcp_server
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - requirements:
+      run:
+        - python ${{ python_min }}.*
+    script:
+      - receipt-toolkit --help
+      - receipt-toolkit --version
+      - receipt-toolkit calc --item "Coffee:2:3.50" --tax-rate 8.875 --tip-percent 15 --paid 10 --json
+      - receipt-toolkit change --total 17.83 --paid 20
+
+about:
+  homepage: https://buildreceipt.com/receipt-maker
+  repository: https://github.com/dunwar/receipt-toolkit
+  summary: Calculate and verify receipts from the command line - items, discount, tax, tip, total and change
+  description: |
+    receipt-toolkit calculates and verifies receipts: line items
+    (qty x price), discount, sales tax, tip, total and change, plus
+    cash denomination breakdowns. Money is computed with Decimal and
+    rounded half-up to whole cents at each step. It also ships an MCP
+    stdio server (receipt-toolkit-mcp) exposing calculate/verify/change
+    as tools. Everything runs locally; no uploads, no account.
+  license: MIT
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - dunwar
