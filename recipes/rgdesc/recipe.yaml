@@ -1,0 +1,122 @@
+schema_version: 1
+
+context:
+  version: "0.1.1"
+  # Replace after pushing tag v0.1.0 to OmniPotentRPC/rgdesc:
+  # curl -sL https://github.com/OmniPotentRPC/rgdesc/archive/refs/tags/v0.1.0.tar.gz | sha256sum
+  sha256: "2a62c1dc1a8593dca10dcc0191c53371060a4c389b674b4256ac24bd26af1b17"
+
+recipe:
+  name: rgdesc-split
+  version: ${{ version }}
+
+source:
+  url: https://github.com/OmniPotentRPC/rgdesc/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: ${{ sha256 }}
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: librgdesc
+    build:
+      number: 0
+      # Windows shared-library packaging is tracked separately; skip win for initial v0.1.0.
+      skip: win
+      script:
+        - bash "${RECIPE_DIR}/build-librgdesc.sh"
+      prefix_detection:
+        force_file_type:
+          text:
+            - "**/rgdesc.pc"
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - ${{ compiler('rust') }}
+        - capnproto
+        - cargo-c
+        - cargo-auditable
+        - cargo-bundle-licenses
+      run_exports:
+        - ${{ pin_subpackage('librgdesc', upper_bound='x.x') }}
+    tests:
+      - package_contents:
+          include:
+            - rgdesc.h
+            - rgdesc.hpp
+            - rgdesc_version.h
+            - dlpack/dlpack.h
+          lib:
+            - rgdesc
+          files:
+            - lib/pkgconfig/rgdesc.pc
+      - script:
+          - $CC -std=c11 abi_smoke.c $(pkg-config --cflags --libs rgdesc) -Wl,-rpath,"${PREFIX}/lib" -o abi_smoke
+          - ./abi_smoke
+        files:
+          recipe:
+            - abi_smoke.c
+        requirements:
+          run:
+            - ${{ compiler('c') }}
+            - ${{ stdlib('c') }}
+            - pkg-config
+
+  - package:
+      name: rgdesc
+    build:
+      number: 0
+      skip: win
+      script:
+        - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+        - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+    requirements:
+      build:
+        - if: build_platform != target_platform
+          then:
+            - python
+            - cross-python_${{ target_platform }}
+            - numpy
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - ${{ compiler('rust') }}
+        - capnproto
+        - cargo-bundle-licenses
+      host:
+        - python
+        - pip
+        - maturin >=1.7,<2
+        - numpy >=1.24
+      run:
+        - python
+        - numpy >=1.24
+    tests:
+      - python:
+          imports:
+            - rgdesc
+          pip_check: true
+      - script:
+          - python -c "import numpy as np, rgdesc; p = rgdesc.Plan.soap(cutoff=4.5, n_max=3, l_max=2); wire = p.to_capnp(); p2 = rgdesc.Plan.from_capnp(wire); out = p2.eval(np.array([[0.,0.,0.],[1.16,0.,0.],[0.58,1.5,0.]]), np.array([6,7,1], dtype=np.uint32)); assert out.size > 0"
+
+about:
+  homepage: https://rgdesc.rgoswami.me
+  repository: https://github.com/OmniPotentRPC/rgdesc
+  documentation: https://rgdesc.rgoswami.me
+  summary: Differentiable atomistic structural descriptors (SOAP, ACE, pair, Steinhardt) with analytic Jacobians.
+  description: |
+    rgdesc computes differentiable atomistic structural descriptors (SOAP, ACE
+    nu=3, inverse-distance/Morse pair, Steinhardt order parameters) with exact
+    analytic Jacobians, JVP/VJP operators, constrained pullback, and single-source
+    rgconf Cap'n Proto configuration wire support. librgdesc ships the shared C/C++
+    library and pkg-config metadata; rgdesc ships the Python extension.
+  license: MIT
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+
+extra:
+  feedstock-name: rgdesc
+  recipe-maintainers:
+    - HaoZeke
