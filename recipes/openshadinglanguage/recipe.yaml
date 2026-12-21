@@ -1,0 +1,156 @@
+context:
+  version: "1.14.12.0"
+  oiio: ${{ '3.1' if win else '3.2' }}
+  site_packages: ${{ 'Lib/site-packages' if win else 'lib/python3.11/site-packages' }}
+
+recipe:
+  name: openshadinglanguage-split
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/AcademySoftwareFoundation/OpenShadingLanguage/archive/refs/tags/v${{ version }}.tar.gz
+    sha256: 0f6e76c300bc7414db1c2839bfeb0a3ffa950352e996e48d0ac389704c53866d
+    patches:
+      - if: linux
+        then: oiio-nanobind.patch
+  # The Windows libraries link LLVM and Clang statically.
+  - if: win
+    then:
+      - url: https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-20.1.8/llvm/LICENSE.TXT
+        sha256: 8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee
+        file_name: LICENSE-LLVM.txt
+      - url: https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-20.1.8/clang/LICENSE.TXT
+        sha256: ebcd9bbf783a73d05c53ba4d586b8d5813dcdf3bbec50265860ccc885e606f47
+        file_name: LICENSE-Clang.txt
+
+build:
+  number: 0
+  skip: not (win or linux)
+
+outputs:
+  - staging:
+      name: osl-build
+    build:
+      script:
+        - if: win
+          then: >-
+            cmake -S . -B build -G Ninja %CMAKE_ARGS% -DCMAKE_INSTALL_PREFIX="%LIBRARY_PREFIX%"
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOSL_BUILD_TESTS=OFF -DOSL_BUILD_PLUGINS=OFF
+            -DUSE_PYTHON=ON -DPython3_EXECUTABLE="%PYTHON%" -DPYTHON_SITE_DIR="%SP_DIR%"
+            -DUSE_QT=OFF -DBUILD_MISSING_ROBINMAP=OFF -DLLVM_STATIC=ON
+          else: >-
+            cmake -S . -B build -G Ninja ${CMAKE_ARGS} -DCMAKE_INSTALL_PREFIX="$PREFIX"
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOSL_BUILD_TESTS=OFF -DOSL_BUILD_PLUGINS=OFF
+            -DUSE_PYTHON=ON -DPython3_EXECUTABLE="$PYTHON" -DPYTHON_SITE_DIR="$SP_DIR"
+            -DUSE_QT=OFF -DBUILD_MISSING_ROBINMAP=OFF
+        # llvm-config --system-libs names the Windows import library zstd.dll.lib.
+        - if: win
+          then: copy "%LIBRARY_LIB%\zstd.lib" build\zstd.dll.lib
+        - cmake --build build --parallel 3
+        - cmake --install build
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+        - if: win
+          then: winflexbison
+          else:
+            - flex
+            - bison
+      host:
+        - clangdev 20.*
+        - fmt
+        - llvmdev 20.*
+        - imath
+        - libopenimageio ${{ oiio }}.*
+        - if: win
+          then:
+            - libxml2-devel
+            - zstd
+          else:
+            - libclang-cpp 20.*
+            - libllvm20
+        - pugixml
+        # OpenImageIO 3.1 registers TypeDesc with pybind11 ABI 11.
+        - pybind11 3.0.*
+        - python 3.11.*
+        - tsl_robin_map
+        - zlib
+      ignore_run_exports:
+        by_name:
+          - python
+          - python_abi
+          - pybind11-abi
+
+  - package:
+      name: openshadinglanguage
+    inherit: osl-build
+    build:
+      files:
+        exclude:
+          - ${{ site_packages }}/oslquery/**
+    requirements:
+      run_exports:
+        - ${{ pin_subpackage('openshadinglanguage', upper_bound='x.x') }}
+    tests:
+      - package_contents:
+          bin:
+            - oslc
+            - oslinfo
+          include:
+            - OSL/oslexec.h
+          lib:
+            - oslcomp
+            - oslexec
+            - oslquery
+      - script:
+          - oslc --help
+          - oslinfo --help
+          - if: win
+            then: oslc -I"%LIBRARY_PREFIX%\share\OSL\shaders" -o matte.oso "%LIBRARY_PREFIX%\share\OSL\shaders\matte.osl"
+            else: oslc -I"$PREFIX/share/OSL/shaders" -o matte.oso "$PREFIX/share/OSL/shaders/matte.osl"
+          - oslinfo matte.oso
+
+  - package:
+      name: python-oslquery
+    inherit:
+      from: osl-build
+      run_exports: false
+    build:
+      files:
+        - ${{ site_packages }}/oslquery/**
+    requirements:
+      run:
+        - ${{ pin_subpackage('openshadinglanguage', exact=True) }}
+        - python 3.11.*
+        - pybind11-abi 11.*
+        - py-openimageio ${{ oiio }}.*
+    tests:
+      - script:
+          - if: win
+            then: oslc -I"%LIBRARY_PREFIX%\share\OSL\shaders" -o matte.oso "%LIBRARY_PREFIX%\share\OSL\shaders\matte.osl"
+            else: oslc -I"$PREFIX/share/OSL/shaders" -o matte.oso "$PREFIX/share/OSL/shaders/matte.osl"
+          - >-
+            python -c "import oslquery; q = oslquery.OSLQuery('matte.oso');
+            assert q.shadername() == 'matte';
+            assert [(p.name, str(p.type)) for p in q.parameters] == [('Kd', 'float'), ('Cs', 'color')]"
+
+about:
+  homepage: https://openshadinglanguage.readthedocs.io/
+  repository: https://github.com/AcademySoftwareFoundation/OpenShadingLanguage
+  summary: Shading language for physically based rendering
+  license: BSD-3-Clause
+  license_file:
+    - LICENSE.md
+    - if: win
+      then:
+        - LICENSE-LLVM.txt
+        - LICENSE-Clang.txt
+
+extra:
+  feedstock-name: openshadinglanguage
+  recipe-maintainers:
+    - baszalmstra
