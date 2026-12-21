@@ -1,0 +1,80 @@
+context:
+  version: "2.0.1"
+
+package:
+  name: clipper2
+  version: ${{ version }}
+
+source:
+  url: https://github.com/PolyClipping/Clipper2/archive/refs/tags/Clipper2_${{ version }}.tar.gz
+  sha256: 2a3693aceab4aed3e39b743e038d87701acc53cf05ed7b2013aab3e0aec5287e
+
+build:
+  number: 0
+  script:
+    - if: unix
+      then: |
+        cmake -S CPP -B build -G Ninja ${CMAKE_ARGS} \
+          -DBUILD_SHARED_LIBS=ON \
+          -DCLIPPER2_EXAMPLES=OFF \
+          -DCLIPPER2_TESTS=OFF \
+          -DCLIPPER2_UTILS=OFF
+        cmake --build build --parallel ${CPU_COUNT}
+        cmake --install build
+      else: |
+        cmake -S CPP -B build -G Ninja %CMAKE_ARGS% ^
+          -DBUILD_SHARED_LIBS=ON ^
+          -DCMAKE_WINDOWS_EXPORT_ALL_SYMBOLS=ON ^
+          -DCLIPPER2_EXAMPLES=OFF ^
+          -DCLIPPER2_TESTS=OFF ^
+          -DCLIPPER2_UTILS=OFF
+        if %ERRORLEVEL% neq 0 exit 1
+        cmake --build build --parallel %CPU_COUNT%
+        if %ERRORLEVEL% neq 0 exit 1
+        cmake --install build
+        if %ERRORLEVEL% neq 0 exit 1
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+  run_exports:
+    - ${{ pin_subpackage('clipper2', upper_bound='x') }}
+
+tests:
+  - package_contents:
+      include:
+        - clipper2/clipper.h
+      lib:
+        - Clipper2
+        - Clipper2Z
+  - script:
+      - cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - cmake --build build
+      - if: unix
+        then: ./build/test_clipper2
+        else: build\test_clipper2.exe
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+    files:
+      recipe:
+        - CMakeLists.txt
+        - test_clipper2.cpp
+
+about:
+  homepage: https://www.angusj.com/clipper2/Docs/Overview.htm
+  repository: https://github.com/PolyClipping/Clipper2
+  summary: Polygon clipping, offsetting and triangulation library
+  license: BSL-1.0
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - roaldarbol

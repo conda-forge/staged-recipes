@@ -1,0 +1,131 @@
+context:
+  version: "2026.11"
+  rc: "1"
+
+package:
+  name: openscad
+  version: ${{ version }}rc${{ rc }}
+
+source:
+  url: https://files.openscad.org/rc/openscad-${{ version }}-RC${{ rc }}.src.tar.gz
+  sha256: 84344272098c22c5ec40862dca1cd268ecaee1c98dfacfa90436b890e62e30ac
+  patches:
+    - if: win
+      then:
+        - patches/0001-msvc-source-fixes.patch
+        - patches/0002-windows-conda-layout.patch
+
+build:
+  number: 0
+  script:
+    - if: unix
+      then: build.sh
+      else: build.bat
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - gettext
+    - ninja
+    - pkgconf
+    - if: unix
+      then:
+        - bison
+        - flex
+      else: winflexbison
+  host:
+    - cairo
+    - cgal-cpp
+    - clipper2
+    - double-conversion
+    - eigen
+    # expat and zlib are only needed to resolve cairo.pc
+    - expat
+    - fontconfig
+    - freetype
+    - glib
+    - gmp
+    - harfbuzz
+    - lib3mf
+    - libboost-devel
+    - libhidapi
+    - libmanifold
+    - libxml2-devel
+    - libzip
+    - mpfr
+    - nlohmann_json
+    - opencsg
+    - openssl
+    - qscintilla2
+    - qt6-main
+    - qt6-multimedia
+    - tbb-devel
+    - zlib
+    - if: unix
+      then: mimalloc
+      else: libintl-devel
+    - if: linux
+      then:
+        - libegl-devel
+        - libgl-devel
+        - libglu
+        - libglx-devel
+        - libopengl-devel
+        - libspnav
+        - xorg-libx11
+  run:
+    # these packages have no run_exports
+    - ${{ pin_compatible('lib3mf', lower_bound='x.x', upper_bound='x') }}
+    - ${{ pin_compatible('qscintilla2', lower_bound='x.x', upper_bound='x.x') }}
+    - if: linux
+      then: ${{ pin_compatible('libspnav', lower_bound='x.x', upper_bound='x') }}
+  ignore_run_exports:
+    by_name:
+      - libexpat
+      - libgl
+      - libopengl
+      - libzip
+      - libzlib
+
+tests:
+  - script:
+      - openscad --version
+      - openscad -o out.stl test.scad
+      - openscad --backend=cgal -o out.3mf test.scad
+      - openscad -o out.pdf test2d.scad
+      - if: unix
+        then: test -s out.stl && test -s out.3mf && test -s out.pdf
+        else: if not exist out.stl exit 1
+    files:
+      recipe:
+        - test.scad
+        - test2d.scad
+  - package_contents:
+      files:
+        - if: unix
+          then: share/openscad/locale/de/LC_MESSAGES/openscad.mo
+          else: Library/share/openscad/locale/de/LC_MESSAGES/openscad.mo
+
+about:
+  homepage: https://openscad.org
+  repository: https://github.com/openscad/openscad
+  documentation: https://openscad.org/documentation.html
+  summary: The Programmer's Solid 3D CAD Modeller
+  # vendored in src/ext: glad output (Apache-2.0, MIT), lexertl (BSL-1.0, locally
+  # modified), libtess2 (SGI-B-2.0) and lodepng (Zlib, newer than on conda-forge).
+  # The shipped Liberation fonts are OFL-1.1.
+  license: GPL-2.0-or-later AND Apache-2.0 AND BSL-1.0 AND MIT AND OFL-1.1 AND SGI-B-2.0 AND Zlib
+  license_file:
+    - COPYING
+    - fonts/Liberation-2.00.1/LICENSE
+    - licenses/glad.txt
+    - licenses/lexertl.txt
+    - licenses/libtess2.txt
+    - licenses/lodepng.txt
+
+extra:
+  recipe-maintainers:
+    - roaldarbol
