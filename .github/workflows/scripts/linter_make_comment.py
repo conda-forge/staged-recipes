@@ -7,8 +7,10 @@ import requests
 
 def _get_latest_run_summary(repo, workflow_run_id):
     latest_run = repo.get_workflow_run(workflow_run_id)
-    for job in latest_run.jobs():
-        pass
+    jobs = list(latest_run.jobs())
+    if not jobs:
+        return ""
+    job = jobs[-1]
 
     r = requests.get(job.logs_url())
 
