@@ -1,17 +1,46 @@
 #!/bin/bash
 set -euo pipefail
 
-options=(
-  -DPYTHON_SITE_PACKAGES="${SP_DIR}"
-  -DWITH_HEADLESS=OFF
-  -DWITH_GHOST_X11=ON
-  -DWITH_GHOST_WAYLAND=ON
-  -DWITH_GHOST_WAYLAND_DYNLOAD=ON
-  -DWITH_GHOST_WAYLAND_LIBDECOR=ON
-  -DWITH_OPENGL_BACKEND=ON
-  -DWITH_VULKAN_BACKEND=ON
-  -DWITH_OPENCOLORIO=ON
-)
+# The kernel outputs need Blender's CMake configuration, but only build the
+# corresponding Cycles target. The application loads the driver at runtime.
+options=()
+case "${1:-}" in
+  cuda)
+    options+=(
+      -DWITH_CYCLES_CUDA_BINARIES=ON
+      -DWITH_CYCLES_CUDA_BUILD_SERIAL=ON
+      -DCUDA_TOOLKIT_ROOT_DIR="${PREFIX}/targets/x86_64-linux"
+      -DCUDA_HOST_COMPILER="$(command -v "${CXX}")"
+    )
+    ;;
+  hip)
+    options+=(-DWITH_CYCLES_HIP_BINARIES=ON -DHIP_ROOT_DIR="${BUILD_PREFIX}")
+    ;;
+  '')
+    options+=(
+      -DPYTHON_SITE_PACKAGES="${SP_DIR}"
+      -DWITH_HEADLESS=OFF
+      -DWITH_GHOST_X11=ON
+      -DWITH_GHOST_WAYLAND=ON
+      -DWITH_GHOST_WAYLAND_DYNLOAD=ON
+      -DWITH_GHOST_WAYLAND_LIBDECOR=ON
+      -DWITH_OPENGL_BACKEND=ON
+      -DWITH_VULKAN_BACKEND=ON
+      -DWITH_OPENCOLORIO=ON
+    )
+    ;;
+  *) exit 1 ;;
+esac
+
+if [[ $# -gt 0 ]]; then
+  # Kernel-only builds do not need a window system.
+  options+=(
+    -C build_files/cmake/config/blender_headless.cmake
+    -DWITH_GHOST_X11=OFF
+    -DWITH_GHOST_WAYLAND=OFF
+    -DWITH_VULKAN_BACKEND=OFF
+  )
+fi
 
 cmake -S . -B build -G Ninja ${CMAKE_ARGS} \
   -C build_files/cmake/config/blender_lite.cmake \
@@ -35,8 +64,8 @@ cmake -S . -B build -G Ninja ${CMAKE_ARGS} \
   -DPYTHON_VERSION=3.11 \
   -DWITH_TBB=ON \
   -DWITH_CYCLES=ON \
-  -DWITH_CYCLES_DEVICE_CUDA=OFF \
-  -DWITH_CYCLES_DEVICE_HIP=OFF \
+  -DWITH_CYCLES_DEVICE_CUDA=ON \
+  -DWITH_CYCLES_DEVICE_HIP=ON \
   -DWITH_CYCLES_DEVICE_OPTIX=OFF \
   -DWITH_CYCLES_CUDA_BINARIES=OFF \
   -DWITH_CYCLES_HIP_BINARIES=OFF \
@@ -47,6 +76,18 @@ cmake -S . -B build -G Ninja ${CMAKE_ARGS} \
 # PKG_VERSION, so read it from the source.
 version_number=$(sed -n 's/^#define BLENDER_VERSION \([0-9]*\)$/\1/p' source/blender/blenkernel/BKE_blender_version.h)
 series="$((version_number / 100)).$((version_number % 100))"
+if [[ $# -gt 0 ]]; then
+  if [[ $1 == cuda ]]; then
+    # FindCUDA resets nvcc when the toolkit root changes. Use the build
+    # environment's compiler once the host headers have been located.
+    cmake -S . -B build -DCUDA_NVCC_EXECUTABLE="$(command -v nvcc)"
+  fi
+  cmake --build build --parallel "${CPU_COUNT}" --target "cycles_kernel_$1"
+  destination="${PREFIX}/share/blender/${series}/scripts/addons_core/cycles/lib"
+  mkdir -p "${destination}"
+  cp build/intern/cycles/kernel/kernel_*.zst "${destination}/"
+  exit 0
+fi
 
 cmake --build build --parallel "${CPU_COUNT}"
 cmake --install build --strip
@@ -56,6 +97,6 @@ cmake -S . -B build -DWITH_PYTHON_MODULE=ON
 cmake --build build --parallel "${CPU_COUNT}"
 cmake --install build --strip
 
-# Both entry points use blender-data.
+# Both entry points use blender-data and the same Cycles kernel directory.
 rm -r "${SP_DIR}/bpy/${series}"
 ln -s "../../../../share/blender/${series}" "${SP_DIR}/bpy/${series}"

@@ -30,6 +30,119 @@ build:
   skip: target_platform not in ["win-64", "linux-64"]
 
 outputs:
+  - package:
+      name: blender-cycles-kernels-${{ cycles_gpu_backend }}
+    build:
+      skip:
+        - linux and cycles_gpu_backend == 'cuda' and cuda_compiler_version != '12.9'
+        - linux and cycles_gpu_backend == 'hip' and (cuda_compiler_version != 'None' or hip_compiler_version == 'None')
+      script:
+        - if: win
+          then: call "%RECIPE_DIR%\build-kernels.bat"
+          else: bash "$RECIPE_DIR/build.sh" ${{ cycles_gpu_backend }}
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake <4
+        - ninja
+        - zstd
+        - if: win
+          then:
+            - python 3.11.*
+            - numpy
+            - zlib
+            - libpng
+            - libjpeg-turbo
+            - libtiff
+            - freetype
+            - pthreads4w-static >=3
+            - cuda-nvcc_win-64 12.9.*
+            - cuda-cudart-dev 12.9.*
+        - if: linux
+          then: pkgconf
+        - if: linux and cycles_gpu_backend == 'cuda'
+          then: ${{ compiler('cuda') }}
+        - if: linux and cycles_gpu_backend == 'hip'
+          then: ${{ compiler('hip') }}
+      host:
+        - if: linux
+          then:
+            - python 3.11.*
+            - libjpeg-turbo
+            - libpng
+            - zlib
+            - zstd
+            - epoxy
+            - freetype${{ freetype_spec }}
+            - libopenimageio
+            - fmt
+            - tbb-devel
+            - if: cycles_gpu_backend == 'cuda'
+              then:
+                - cuda-version 12.9.*
+                - cuda-cudart-dev
+              else: hip-devel
+      # Only compressed kernels ship. Cycles loads the CUDA driver or HIP runtime directly.
+      ignore_run_exports:
+        by_name:
+          - cuda-cudart
+          - cuda-version
+          - epoxy
+          - fmt
+          - libfreetype
+          - libfreetype6
+          - libgcc
+          - libjpeg-turbo
+          - libopenimageio
+          - libpng
+          - libstdcxx
+          - libzlib
+          - python_abi
+          - tbb
+          - ucrt
+          - vc
+          - vc14_runtime
+          - zstd
+    tests:
+      - if: cycles_gpu_backend == 'hip'
+        then:
+          package_contents:
+            files:
+              - ${{ share }}/4.5/scripts/addons_core/cycles/lib/kernel_gfx*.fatbin.zst
+      - if: cycles_gpu_backend == 'cuda'
+        then:
+          package_contents:
+            files:
+              - ${{ share }}/4.5/scripts/addons_core/cycles/lib/kernel_sm_*.cubin.zst
+              - ${{ share }}/4.5/scripts/addons_core/cycles/lib/kernel_compute_*.ptx.zst
+
+  # The Linux CUDA and HIP jobs build independently, so match the Blender
+  # version rather than pinning a build hash from another job.
+  - package:
+      name: blender-cycles-kernels
+    build:
+      skip: linux and cuda_compiler_version != 'None'
+      # Prefer both backends over one, and either over the built-in CPU kernels.
+      number: ${{ 200 if cycles_devices == 'hip_cuda' else 0 if cycles_devices == 'cpu' else 100 }}
+      string: ${{ cycles_devices }}_h${{ hash }}_${{ build_number }}
+    requirements:
+      run:
+        - if: cycles_devices in ['hip', 'hip_cuda']
+          then:
+            - blender-cycles-kernels-hip ==${{ version }}
+            - __amdgpu
+        - if: cycles_devices in ['cuda', 'hip_cuda']
+          then:
+            - blender-cycles-kernels-cuda ==${{ version }}
+            - __cuda >=12.9
+    tests:
+      - package_contents:
+          files:
+            not_exists:
+              - ${{ share }}/4.5/scripts/addons_core/cycles/lib/kernel_*.zst
+
   - staging:
       name: blender-build
     build:
@@ -106,6 +219,7 @@ outputs:
     requirements:
       run:
         - ${{ pin_subpackage('blender-data', exact=True) }}
+        - blender-cycles-kernels ==${{ version }}
         - python 3.11.*
         - numpy
     tests:
@@ -125,6 +239,7 @@ outputs:
     requirements:
       run:
         - ${{ pin_subpackage('blender-data', exact=True) }}
+        - blender-cycles-kernels ==${{ version }}
         - python 3.11.*
         - numpy
     tests:
