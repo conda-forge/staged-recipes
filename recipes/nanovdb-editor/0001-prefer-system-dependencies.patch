@@ -1,0 +1,204 @@
+diff --git a/cmake/build_config.cmake b/cmake/build_config.cmake
+index 1f6d0f7..aaa8b84 100644
+--- a/cmake/build_config.cmake
++++ b/cmake/build_config.cmake
+@@ -15,6 +15,7 @@ option(NANOVDB_EDITOR_ENABLE_LTO "Enable Link Time Optimization" ON)
+ option(NANOVDB_EDITOR_DIST_PACKAGE "Create distribution package" OFF)
+ option(NANOVDB_EDITOR_FORCE_REBUILD_DEPS "Force rebuild all dependencies (clears dependencies cache)" OFF)
+ option(NANOVDB_EDITOR_USE_GLFW "Use GLFW, not needed for streaming only, when OFF, Vulkan loadeer is built to ensure streaming compatibility" ON)
++option(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS "Use installed Slang, Vulkan headers, zlib, blosc, nlohmann_json, fmt and openh264 when found, downloading only what is missing" OFF)
+ option(NANOVDB_EDITOR_BUILD_SLANG_FROM_SOURCE "Build Slang from source instead of downloading prebuilt binaries (Linux x86 only; intended for wheel builds)" OFF)
+ set(NANOVDB_SLANG_IMAGE_ROOT_DIR "" CACHE PATH "Path to a prebuilt Slang package root containing include/ and lib/ directories on Unix-like platforms, or include/ and bin/ directories on Windows")
+ 
+diff --git a/cmake/packages.cmake b/cmake/packages.cmake
+index 8aec9f6..6403950 100644
+--- a/cmake/packages.cmake
++++ b/cmake/packages.cmake
+@@ -24,6 +24,14 @@ CPMAddPackage(
+     DOWNLOAD_ONLY YES
+ )
+ 
++if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS)
++    find_package(ZLIB QUIET)
++endif()
++if(ZLIB_FOUND)
++    message(STATUS "Using system zlib ${ZLIB_VERSION_STRING}")
++    add_library(zlibstatic INTERFACE)
++    target_link_libraries(zlibstatic INTERFACE ZLIB::ZLIB)
++else()
+ set(ZLIB_VERSION 1.3.1)
+ CPMAddPackage(
+     NAME zlib
+@@ -37,6 +45,7 @@ CPMAddPackage(
+         "SKIP_INSTALL_ALL OFF"
+         "ZLIB_BUILD_EXAMPLES OFF"
+ )
++endif()
+ 
+ # Blosc depends on zlib, so ensure it's available and configure paths
+ if(zlib_ADDED)
+@@ -82,6 +91,16 @@ endif()
+ 
+ # Blosc: always use the project-built static library so the editor and Python
+ # wheel do not depend on a vcpkg-provided Blosc runtime package/DLL.
++if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS)
++    find_path(NANOVDB_EDITOR_BLOSC_INCLUDE_DIR blosc.h)
++    find_library(NANOVDB_EDITOR_BLOSC_LIBRARY NAMES blosc)
++endif()
++if(NANOVDB_EDITOR_BLOSC_INCLUDE_DIR AND NANOVDB_EDITOR_BLOSC_LIBRARY)
++    message(STATUS "Using system blosc ${NANOVDB_EDITOR_BLOSC_LIBRARY}")
++    add_library(blosc_static INTERFACE)
++    target_include_directories(blosc_static INTERFACE ${NANOVDB_EDITOR_BLOSC_INCLUDE_DIR})
++    target_link_libraries(blosc_static INTERFACE ${NANOVDB_EDITOR_BLOSC_LIBRARY})
++else()
+ set(BLOSC_VERSION 1.21.4)
+ CPMAddPackage(
+     NAME blosc
+@@ -96,18 +115,31 @@ CPMAddPackage(
+         "PREFER_EXTERNAL_ZLIB ON"
+         "CMAKE_POSITION_INDEPENDENT_CODE ON"
+ )
++endif()
+ 
+ # Graphics and UI dependencies
+ set(VULKAN_VERSION 1.4.341)
+ 
+ set(VULKAN_HEADERS_ENABLE_MODULE OFF CACHE BOOL "Disable C++20 module in Vulkan-Headers" FORCE)
+ 
++if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS)
++    find_package(VulkanHeaders CONFIG QUIET)
++endif()
++if(VulkanHeaders_FOUND)
++    # The loader (libvulkan.so.1 / vulkan-1.dll) is loaded at runtime with
++    # dlopen/LoadLibrary, so with system headers the installed loader is used
++    # and no loader is built or bundled.
++    message(STATUS "Using system Vulkan headers ${VulkanHeaders_VERSION}")
++    add_library(VulkanHeaders INTERFACE)
++    target_link_libraries(VulkanHeaders INTERFACE Vulkan::Headers)
++else()
+ CPMAddPackage(
+     NAME VulkanHeaders
+     GITHUB_REPOSITORY KhronosGroup/Vulkan-Headers
+     GIT_TAG v${VULKAN_VERSION}
+     VERSION ${VULKAN_VERSION}
+ )
++endif()
+ 
+ if(VulkanHeaders_ADDED)
+     set(VULKAN_LOADER_OPTIONS
+@@ -321,7 +353,19 @@ CPMAddPackage(
+ # Shader compilation
+ set(SLANG_VERSION 2025.24)
+ 
+-if(DEFINED NANOVDB_SLANG_IMAGE_ROOT_DIR AND NOT "${NANOVDB_SLANG_IMAGE_ROOT_DIR}" STREQUAL "")
++# An explicit NANOVDB_SLANG_IMAGE_ROOT_DIR or NANOVDB_EDITOR_BUILD_SLANG_FROM_SOURCE wins.
++if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS
++   AND NOT NANOVDB_EDITOR_BUILD_SLANG_FROM_SOURCE
++   AND "${NANOVDB_SLANG_IMAGE_ROOT_DIR}" STREQUAL "")
++    find_package(slang CONFIG QUIET)
++endif()
++if(slang_FOUND)
++    message(STATUS "Using system Slang ${slang_VERSION}")
++    # Expose the system library under the 'slang' target name used by the project.
++    # Slang_ADDED stays unset, so no Slang libraries are copied or installed.
++    add_library(slang INTERFACE)
++    target_link_libraries(slang INTERFACE slang::slang)
++elseif(DEFINED NANOVDB_SLANG_IMAGE_ROOT_DIR AND NOT "${NANOVDB_SLANG_IMAGE_ROOT_DIR}" STREQUAL "")
+     if(NOT EXISTS "${NANOVDB_SLANG_IMAGE_ROOT_DIR}/include")
+         message(FATAL_ERROR "NANOVDB_SLANG_IMAGE_ROOT_DIR is missing include/: ${NANOVDB_SLANG_IMAGE_ROOT_DIR}")
+     endif()
+@@ -532,6 +576,12 @@ CPMAddPackage(
+         "BuildTests OFF"
+ )
+ 
++if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS)
++    find_package(nlohmann_json 3.11.3 CONFIG QUIET)
++endif()
++if(nlohmann_json_FOUND)
++    message(STATUS "Using system nlohmann_json ${nlohmann_json_VERSION}")
++else()
+ CPMAddPackage(
+     NAME json
+     URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+@@ -539,6 +589,7 @@ CPMAddPackage(
+     OPTIONS
+         "JSON_BuildTests OFF"
+ )
++endif()
+ 
+ CPMAddPackage(
+     NAME cnpy
+@@ -601,6 +652,12 @@ CPMAddPackage(
+ 
+ # Utilities
+ set(FMT_VERSION 11.2.0)
++if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS)
++    find_package(fmt CONFIG QUIET)
++endif()
++if(fmt_FOUND AND TARGET fmt::fmt)
++    message(STATUS "Using system fmt ${fmt_VERSION}")
++else()
+ CPMAddPackage(
+     NAME fmt
+     GITHUB_REPOSITORY fmtlib/fmt
+@@ -612,6 +669,7 @@ CPMAddPackage(
+         "FMT_DOC OFF"
+         "CMAKE_POSITION_INDEPENDENT_CODE ON"
+ )
++endif()
+ 
+ if(fmt_ADDED)
+     include_directories(SYSTEM ${fmt_SOURCE_DIR}/include)
+@@ -664,7 +722,13 @@ if(WIN32 AND NANOVDB_EDITOR_USE_H264 AND NOT NANOVDB_EDITOR_USE_VCPKG)
+     )
+ endif()
+ 
+-if(NANOVDB_EDITOR_USE_H264 AND NOT (WIN32 AND NANOVDB_EDITOR_USE_VCPKG))
++if(NANOVDB_EDITOR_USE_H264 AND NANOVDB_EDITOR_PREFER_SYSTEM_DEPS AND NOT (WIN32 AND NANOVDB_EDITOR_USE_VCPKG))
++    find_path(NANOVDB_EDITOR_OPENH264_INCLUDE_DIR wels/codec_api.h)
++    find_library(NANOVDB_EDITOR_OPENH264_LIBRARY NAMES openh264)
++endif()
++if(NANOVDB_EDITOR_OPENH264_INCLUDE_DIR AND NANOVDB_EDITOR_OPENH264_LIBRARY)
++    message(STATUS "Using system openh264 ${NANOVDB_EDITOR_OPENH264_LIBRARY}")
++elseif(NANOVDB_EDITOR_USE_H264 AND NOT (WIN32 AND NANOVDB_EDITOR_USE_VCPKG))
+     CPMAddPackage(
+         NAME openh264
+         GITHUB_REPOSITORY cisco/openh264
+@@ -755,6 +819,8 @@ if(restinio_ADDED)
+     # restinio headers depend on fmt, so link to fmt target
+     if(TARGET fmt)
+         target_link_libraries(restinio INTERFACE fmt)
++    elseif(TARGET fmt::fmt)
++        target_link_libraries(restinio INTERFACE fmt::fmt)
+     endif()
+ endif()
+ 
+@@ -1036,6 +1102,12 @@ if(WIN32 AND NANOVDB_EDITOR_USE_VCPKG AND NANOVDB_EDITOR_USE_H264)
+             INTERFACE_INCLUDE_DIRECTORIES ${OPENH264_INCLUDE_DIR}
+         )
+     endif()
++elseif(NANOVDB_EDITOR_OPENH264_INCLUDE_DIR AND NANOVDB_EDITOR_OPENH264_LIBRARY)
++    add_library(openh264 UNKNOWN IMPORTED)
++    set_target_properties(openh264 PROPERTIES
++        IMPORTED_LOCATION ${NANOVDB_EDITOR_OPENH264_LIBRARY}
++        INTERFACE_INCLUDE_DIRECTORIES ${NANOVDB_EDITOR_OPENH264_INCLUDE_DIR}
++    )
+ elseif(openh264_ADDED)
+     file(MAKE_DIRECTORY ${CPM_PACKAGE_openh264_BINARY_DIR})     # DOWNLOAD_ONLY does not create build dir
+ 
+diff --git a/vulkan/DeviceVulkan.cpp b/vulkan/DeviceVulkan.cpp
+index 7c0cd93..801c067 100644
+--- a/vulkan/DeviceVulkan.cpp
++++ b/vulkan/DeviceVulkan.cpp
+@@ -61,6 +61,11 @@ pnanovdb_compute_device_manager_t* createDeviceManager(pnanovdb_bool_t enableVal
+ #    endif
+ 
+     ptr->vulkan_module = pnanovdb_load_library(vulkanPath, vulkanPath, vulkanPath);
++    if (!ptr->vulkan_module)
++    {
++        // No loader bundled next to this library: fall back to the library search path.
++        ptr->vulkan_module = pnanovdb_load_library("vulkan-1.dll", "libvulkan.so.1", "libvulkan.1.dylib");
++    }
+ #else
+     ptr->vulkan_module = pnanovdb_load_library("vulkan-1.dll", "libvulkan.so.1", "libvulkan.1.dylib");
+ #endif // PNANOVDB_USE_GLFW

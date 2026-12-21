@@ -9,4 +9,5 @@ $PYTHON -m pip install \
     -C 'skbuild.ninja.make-fallback=false' \
     -C 'cmake.define.NANOVDB_EDITOR_USE_GLFW=OFF' \
     -C 'cmake.define.NANOVDB_EDITOR_BUILD_TESTS=OFF' \
+    -C 'cmake.define.NANOVDB_EDITOR_PREFER_SYSTEM_DEPS=ON' \
     .

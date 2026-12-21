@@ -1,7 +1,7 @@
 schema_version: 1
 
 context:
-  version: "0.0.9"
+  version: "0.1.6"
 
 package:
   name: nanovdb-editor
@@ -9,7 +9,12 @@ package:
 
 source:
   url: https://github.com/openvdb/nanovdb-editor/archive/v${{ version }}.tar.gz
-  sha256: 194c0fd61d516c8a03de414764db568bf5029235678a1e43977afea1b7fed05c
+  sha256: b51b31d289f277b4a94197cd2c464195964b266416ddb8ba9d7408d73a280fd5
+  patches:
+    # Upstream candidate: adds NANOVDB_EDITOR_PREFER_SYSTEM_DEPS so Slang, Vulkan
+    # headers and other dependencies available on conda-forge are used instead
+    # of being downloaded and bundled.
+    - 0001-prefer-system-dependencies.patch
 
 build:
   number: 0
@@ -23,7 +28,6 @@ requirements:
     - ${{ stdlib('c') }}
     - cmake >=3.25
     - ninja
-    - make
     - pkg-config
     - git
   host:
@@ -31,15 +35,31 @@ requirements:
     - pip
     - scikit-build-core
     - numpy
+    - shader-slang
+    - libvulkan-headers
+    - zlib
+    - blosc
+    - nlohmann_json
+    - fmt
+    - openh264
   run:
     - python
     - numpy
+    # Loaded at runtime with dlopen("libvulkan.so.1"), so it is not a run_export
+    - libvulkan-loader
 
 tests:
   - python:
       pip_check: true
       imports:
         - nanovdb_editor
+  # PREFER_SYSTEM_DEPS falls back to downloading anything it cannot find;
+  # fail if a conda-forge dependency was bundled instead of used.
+  - script:
+      - if: unix
+        then:
+          - ls $PREFIX/lib/python3*/site-packages/nanovdb_editor/lib
+          - "! ls $PREFIX/lib/python3*/site-packages/nanovdb_editor/lib | grep -E 'slang|vulkan|libz|blosc|fmt|openh264'"
 about:
   homepage: https://github.com/openvdb/nanovdb-editor
   summary: NanoVDB Editor Python module for volume rendering and Gaussian splatting
