@@ -61,6 +61,23 @@ def run_win_build(ns):
     subprocess.check_call(["cmd", "/D", "/Q", "/C", f"CALL {script}"])
 
 
+def prompt_for_config(valid_configs):
+    """Interactively choose one of ``valid_configs``, re-asking on bad input."""
+    print("config not selected, please choose from the following:\n")
+    choices = sorted(valid_configs)
+    for i, c in enumerate(choices, 1):
+        print(f"{i}. {c}")
+    while True:
+        try:
+            selection = input("\n> ")
+        except (KeyboardInterrupt, EOFError):
+            print("\nno option selected, bye!", file=sys.stderr)
+            sys.exit(1)
+        if selection.strip().isdecimal() and 1 <= int(selection) <= len(choices):
+            return choices[int(selection) - 1]
+        print(f"please enter a number between 1 and {len(choices)}")
+
+
 def verify_config(ns):
     choices_filter = ns.filter or "*"
     valid_configs = {
@@ -77,17 +94,7 @@ def verify_config(ns):
         ns.config = valid_configs.pop()
         print("Found " + ns.config + " configuration")
     elif ns.config is None:
-        print("config not selected, please choose from the following:\n")
-        selections = list(enumerate(sorted(valid_configs), 1))
-        for i, c in selections:
-            print(f"{i}. {c}")
-        try:
-            s = input("\n> ")
-        except KeyboardInterrupt:
-            print("\nno option selected, bye!", file=sys.stderr)
-            sys.exit(1)
-        idx = int(s) - 1
-        ns.config = selections[idx][1]
+        ns.config = prompt_for_config(valid_configs)
         print(f"selected {ns.config}")
     else:
         raise ValueError("config " + ns.config + " is not valid")
