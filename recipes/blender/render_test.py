@@ -1,7 +1,10 @@
 # Renders a small scene with Cycles on the CPU. Runs both inside `blender --python` and as a
 # plain `python` script that imports the `bpy` module.
+import json
 import os
+import subprocess
 import tempfile
+from pathlib import Path
 
 import bpy
 
@@ -37,3 +40,25 @@ with tempfile.TemporaryDirectory() as tmp:
     distinct = len({round(value, 3) for value in pixels[0::4]})
     assert distinct > 10, f"only {distinct} distinct red values in the render"
     print("rendered", tuple(image.size), "distinct red values:", distinct)
+
+    scene.view_layers[0].use_pass_z = True
+    scene.render.image_settings.file_format = "OPEN_EXR_MULTILAYER"
+    scene.render.filepath = os.path.join(tmp, "render.exr")
+    bpy.ops.render.render(write_still=True)
+    header = subprocess.check_output(["exrheader", scene.render.filepath], text=True)
+    assert "ViewLayer.Combined.R" in header, header
+    assert "ViewLayer.Depth.Z" in header, header
+
+    scene.frame_end = 3
+    scene.render.image_settings.file_format = "FFMPEG"
+    scene.render.ffmpeg.format = "MPEG4"
+    scene.render.ffmpeg.codec = "MPEG4"
+    scene.render.filepath = os.path.join(tmp, "movie")
+    bpy.ops.render.render(animation=True)
+    (movie,) = Path(tmp).glob("*.mp4")
+    result = subprocess.check_output([
+        "ffprobe", "-v", "error", "-count_frames", "-show_entries",
+        "stream=codec_name,width,height,nb_read_frames", "-of", "json", movie,
+    ])
+    (stream,) = json.loads(result)["streams"]
+    assert stream == {"codec_name": "mpeg4", "width": 64, "height": 48, "nb_read_frames": "3"}, stream
