@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.15)
+project(openpgl_consumer LANGUAGES CXX)
+find_package(openpgl CONFIG REQUIRED)
+add_executable(consumer main.cpp)
+target_link_libraries(consumer PRIVATE openpgl::openpgl)
+enable_testing()
+add_test(NAME create_device COMMAND consumer)
