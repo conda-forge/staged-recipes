@@ -1,0 +1,122 @@
+context:
+  version: "0.1.1"
+  # the commit of MODFLOW-ORG/triangle that subprojects/triangle.wrap names
+  triangle_commit: c0eee16a76f6edb2992beb25fddf050f30dd0fcf
+
+recipe:
+  name: modflow-grid-utils
+  version: ${{ version }}
+
+source:
+  - url: https://pypi.org/packages/source/m/modflow-grid-utils/modflow_grid_utils-${{ version }}.tar.gz
+    sha256: 8014602da9430c73372193025342f50e00b00d5c408b98d814f7a38577f4afa4
+  # Triangle, unpacked where meson looks for the wrap's source
+  - url: https://github.com/MODFLOW-ORG/triangle/archive/${{ triangle_commit }}.tar.gz
+    sha256: 41123e350451e8ebde149ed1494074a8a6537e67698d42fedbfca2d097e0902a
+    target_directory: subprojects/triangle-${{ triangle_commit }}
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: libmgu
+    build:
+      script:
+        - if: unix
+          then:
+            - meson setup builddir --prefix="$PREFIX" --libdir=lib --wrap-mode=nodownload -Dtests=false -Dmetis=enabled -Dmetis_dir="$PREFIX"
+            - meson install -C builddir
+          else:
+            - meson setup builddir --prefix="%LIBRARY_PREFIX%" --wrap-mode=nodownload -Dtests=false -Dmetis=enabled -Dmetis_dir="%PREFIX%"
+            - if errorlevel 1 exit 1
+            - meson install -C builddir
+            - if errorlevel 1 exit 1
+    requirements:
+      build:
+        - ${{ compiler("c") }}
+        - ${{ compiler("cxx") }}
+        - ${{ stdlib("c") }}
+        - meson
+        - ninja
+      host:
+        - metis
+    tests:
+      - script:
+          - mgu --version
+      # the library is libmgu on every platform (name_prefix in src/meson.build)
+      - package_contents:
+          include:
+            - mgu.h
+            - mgu_version.h
+          bin:
+            - mgu
+          files:
+            - if: linux
+              then: lib/libmgu.so*
+            - if: osx
+              then: lib/libmgu*.dylib
+            - if: win
+              then:
+                - Library/bin/libmgu*.dll
+                - Library/lib/libmgu*.lib
+    about:
+      license: CC0-1.0 AND LicenseRef-Triangle AND MIT
+      license_file:
+        - LICENSE
+        - LICENSE-Triangle
+        - LICENSE-shapelib
+        - NOTICE
+
+  - package:
+      name: modflow-grid-utils
+    build:
+      noarch: python
+      script: python -m pip install . -vv --no-deps --no-build-isolation -Csetup-args=-Dpython_library=false
+    requirements:
+      host:
+        - python ${{ python_min }}.*
+        - pip
+        - meson-python >=0.18
+        - meson
+        - ninja
+      run:
+        - python >=${{ python_min }}
+        - numpy
+        # the version only: an exact pin would name one platform's build
+        - libmgu ==${{ version }}
+    tests:
+      - python:
+          imports:
+            - mgu
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+      - requirements:
+          run:
+            - python ${{ python_min }}.*
+        script:
+          - python -c "import mgu; assert mgu.version()[0] == '${{ version }}'"
+    about:
+      license: CC0-1.0 AND LicenseRef-Triangle AND MIT
+      license_file:
+        - LICENSE
+        - LICENSE-Triangle
+        - LICENSE-shapelib
+        - NOTICE
+
+about:
+  homepage: https://github.com/MODFLOW-ORG/modflow-grid-utils
+  documentation: https://modflow-grid-utils.readthedocs.io
+  summary: Meshes and grids for MODFLOW from Triangle
+  license: CC0-1.0 AND LicenseRef-Triangle AND MIT
+  license_file:
+    - LICENSE
+    - LICENSE-Triangle
+    - LICENSE-shapelib
+    - NOTICE
+  repository: https://github.com/MODFLOW-ORG/modflow-grid-utils
+
+extra:
+  recipe-maintainers:
+    - jdhughes-dev
