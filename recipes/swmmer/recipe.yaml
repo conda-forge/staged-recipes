@@ -1,0 +1,90 @@
+schema_version: 1
+
+context:
+  version: "0.4.0"
+
+package:
+  name: swmmer
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/s/swmmer/swmmer-${{ version }}.tar.gz
+  sha256: 4a82808560f707c07809e87073a85d00957be14fa984e68a401508cfc31084c6
+
+build:
+  number: 0
+  skip: match(python, "<3.12")
+  python:
+    # pip's Windows launchers hold the build prefix and do not relocate.
+    entry_points:
+      - runswmm = swmmer.run:_runswmm_cli
+  script:
+    env:
+      # conda-forge's vc14_runtime provides the MSVC and OpenMP runtimes the solver's
+      # CMake would otherwise copy into the package. A define keeps swmmer's own
+      # cmake.args, which SKBUILD_CMAKE_ARGS would replace.
+      SKBUILD_CMAKE_DEFINE: CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP=ON
+      # scikit-build-core falls back to Makefiles under rattler-build, and the Linux
+      # image has no make. On Windows, swmmer's cmake.args already pass -GNinja.
+      CMAKE_GENERATOR: ${{ "Ninja" if unix else "" }}
+    content: ${{ PYTHON }} -m pip install . -vv
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - if: build_platform != host_platform
+      then:
+        - python
+        - cross-python_${{ host_platform }}
+    - cmake >=3.23
+    - ninja >=1.11
+  host:
+    - python
+    - pip
+    - scikit-build-core >=1
+    - setuptools-scm >=8
+    - if: osx
+      then: llvm-openmp
+    - if: win
+      then: vcomp14
+  run:
+    - python
+    - numpy >=2
+    - if: win
+      then: vcomp14
+
+tests:
+  - python:
+      imports:
+        - swmmer
+      pip_check: true
+  - files:
+      source:
+        - tests/smoketest.py
+        - tests/data/swmmer/test_example1.inp
+    requirements:
+      run:
+        - python
+    script:
+      - python -c "import swmmer; v = swmmer.solver_version(); print(v); assert v.endswith('+swmmer.${{ version }}'), v"
+      - runswmm --version
+      - python tests/smoketest.py
+
+about:
+  homepage: https://cheginit.github.io/swmmer
+  repository: https://github.com/cheginit/swmmer
+  documentation: https://cheginit.github.io/swmmer
+  summary: A numpy-only toolkit for EPA SWMM file and solver I/O.
+  description: |
+    swmmer builds EPA SWMM input files, runs a bundled SWMM 5.2.4 solver, and reads
+    the binary results into NumPy arrays through the EPA libswmm-output library.
+  license: BSD-3-Clause AND MIT
+  license_file:
+    - LICENSE
+    - extern/Stormwater-Management-Model/LICENSE
+
+extra:
+  recipe-maintainers:
+    - cheginit
