@@ -1,0 +1,94 @@
+schema_version: 1
+
+context:
+  name: ml-metadata
+  version: "1.21.0"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://github.com/google/ml-metadata/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 19b8b4bbb71e11ac1f3727e8e59d710627a3240c476956e5b222374a6be97fd1
+  patches:
+    - patches/0001-system-libs.patch
+
+build:
+  number: 0
+  skip:
+    - win
+  script: build.sh
+  dynamic_linking:
+    rpaths:
+      - lib/
+      - lib/mariadb/
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - bazel 7.7.*
+    - bazel-toolchain >=0.5.12
+    - git
+    - patch
+    - python  # Bazel repository patch_cmds call python3
+    - pkgconf
+    - libprotobuf  # protoc
+    - libgrpc  # grpc_python_plugin
+    - protobuf-bazel-rules
+    - grpc-bazel-rules
+  host:
+    - python
+    - pip
+    - setuptools
+    - wheel
+    - libabseil
+    - zlib
+    - libsqlite
+    - pybind11
+    - glog
+    - libpq
+    - mariadb-connector-c
+    - libprotobuf
+    - libgrpc  # grpcpp headers for the service stubs; nothing links it (see ignore_run_exports)
+    - protobuf ${{ libprotobuf }}.*
+  ignore_run_exports:
+    from_package:
+      - libgrpc
+  run:
+    - python
+    - absl-py >=0.9,<2.0.0
+    - attrs >=20.3,<24
+    - grpcio >=1.8.6,<2
+    - ${{ pin_compatible('protobuf', upper_bound='x') }}
+    - six >=1.10,<2
+    # libmariadb.so.3; the package has no run_exports
+    - ${{ pin_compatible('mariadb-connector-c', upper_bound='x') }}
+
+tests:
+  - python:
+      imports:
+        - ml_metadata
+        - ml_metadata.metadata_store
+        - ml_metadata.proto.metadata_store_pb2
+        - ml_metadata.proto.metadata_store_service_pb2_grpc
+      pip_check: true
+  - files:
+      recipe:
+        - tests/roundtrip.py
+    script:
+      - python tests/roundtrip.py
+
+about:
+  homepage: https://github.com/google/ml-metadata
+  repository: https://github.com/google/ml-metadata
+  documentation: https://www.tensorflow.org/tfx/guide/mlmd
+  license: Apache-2.0
+  license_file: LICENSE
+  summary: ML Metadata (MLMD), a library for recording and retrieving ML workflow metadata
+
+extra:
+  recipe-maintainers:
+    - sammuli
