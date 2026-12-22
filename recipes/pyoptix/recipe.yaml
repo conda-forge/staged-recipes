@@ -2,10 +2,11 @@ schema_version: 1
 
 context:
   version: "9.1.5"
+  optix_version: "9.1.0"
   optix_headers_commit: "f1f6dd803f3159992d248178f6e09421c6eb8b6d"
 
-package:
-  name: pyoptix
+recipe:
+  name: pyoptix-split
   version: ${{ version }}
 
 source:
@@ -19,53 +20,95 @@ build:
   number: 0
   skip:
     - osx
-    - match(python, "<3.12")
-  script:
-    - if: unix
-      then:
-        - export CMAKE_ARGS="${CMAKE_ARGS:-} -DFETCHCONTENT_SOURCE_DIR_OPTIX_HEADERS=${SRC_DIR}/third_party/optix-headers -DCUDAToolkit_ROOT=${PREFIX}"
-      else:
-        - set "CMAKE_ARGS=%CMAKE_ARGS% -DFETCHCONTENT_SOURCE_DIR_OPTIX_HEADERS=%SRC_DIR%\third_party\optix-headers -DCUDAToolkit_ROOT=%LIBRARY_PREFIX%"
-        - set "CL=-bigobj -D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR"
-    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
 
-requirements:
-  build:
-    - ${{ compiler('cxx') }}
-    - ${{ stdlib('c') }}
-    - cmake >=3.26
-    - ninja >=1.11
-    - if: build_platform != target_platform
-      then:
+outputs:
+  - package:
+      name: optix-dev
+      version: ${{ optix_version }}
+    build:
+      script:
+        - if: unix
+          then:
+            - mkdir -p "${PREFIX}/share/optix-dev"
+            - cp -r "${SRC_DIR}/third_party/optix-headers/include" "${PREFIX}/share/optix-dev/"
+            - cp "${SRC_DIR}/third_party/optix-headers/LICENSE.txt" "${PREFIX}/share/optix-dev/LICENSE.txt"
+          else:
+            - mkdir "%PREFIX%\share\optix-dev"
+            - xcopy /E /I /Y "%SRC_DIR%\third_party\optix-headers\include" "%PREFIX%\share\optix-dev\include"
+            - copy /Y "%SRC_DIR%\third_party\optix-headers\LICENSE.txt" "%PREFIX%\share\optix-dev\LICENSE.txt"
+    tests:
+      - package_contents:
+          files:
+            - share/optix-dev/include/optix.h
+            - share/optix-dev/include/optix_stubs.h
+            - share/optix-dev/LICENSE.txt
+    about:
+      homepage: https://github.com/NVIDIA/optix-dev
+      summary: Header files for the NVIDIA OptiX ray tracing SDK
+      license: LicenseRef-NVIDIA-OptiX
+      license_file: third_party/optix-headers/LICENSE.txt
+      repository: https://github.com/NVIDIA/optix-dev
+
+  - package:
+      name: pyoptix
+      version: ${{ version }}
+    build:
+      skip:
+        - match(python, "<3.12")
+      script:
+        - if: unix
+          then:
+            - export CMAKE_ARGS="${CMAKE_ARGS:-} -DFETCHCONTENT_SOURCE_DIR_OPTIX_HEADERS=${PREFIX}/share/optix-dev -DCUDAToolkit_ROOT=${PREFIX}"
+          else:
+            - set "CMAKE_ARGS=%CMAKE_ARGS% -DFETCHCONTENT_SOURCE_DIR_OPTIX_HEADERS=%PREFIX%\share\optix-dev -DCUDAToolkit_ROOT=%LIBRARY_PREFIX%"
+            - set "CL=-bigobj -D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR"
+        - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake >=3.26
+        - ninja >=1.11
+        - if: build_platform != target_platform
+          then:
+            - python
+            - cross-python_${{ target_platform }}
+            - nanobind ==3.1.0
+      host:
         - python
-        - cross-python_${{ target_platform }}
-        - nanobind ==3.1.0
-  host:
-    - python
-    - pip
-    - scikit-build-core >=0.12
-    - nanobind ==3.1.0
-    - cuda-cudart-dev
-    - if: linux
-      then:
-        - cuda-driver-dev
-  run:
-    - python
-
-tests:
-  - package_contents:
-      site_packages:
-        - optix/__init__.py
-  - requirements:
-      run:
         - pip
-    script:
-      - pip check
-      - python -c "import importlib.util; assert importlib.util.find_spec('optix._optix') is not None"
+        - scikit-build-core >=0.12
+        - nanobind ==3.1.0
+        - ${{ pin_subpackage('optix-dev', exact=True) }}
+        - cuda-cudart-dev
+        - if: linux
+          then:
+            - cuda-driver-dev
+      run:
+        - python
+    tests:
+      - package_contents:
+          site_packages:
+            - optix/__init__.py
+      - requirements:
+          run:
+            - pip
+        script:
+          - pip check
+          - python -c "import importlib.util; assert importlib.util.find_spec('optix._optix') is not None"
+    about:
+      homepage: https://github.com/NVIDIA/otk-pyoptix
+      summary: Python bindings for NVIDIA OptiX ray tracing SDK
+      license: BSD-3-Clause AND LicenseRef-NVIDIA-OptiX
+      license_file:
+        - LICENSE.txt
+        - OptiX_LICENSE.txt
+      documentation: https://github.com/NVIDIA/otk-pyoptix/blob/master/README.md
+      repository: https://github.com/NVIDIA/otk-pyoptix
 
 about:
   homepage: https://github.com/NVIDIA/otk-pyoptix
-  summary: Python bindings for NVIDIA OptiX ray tracing SDK
+  summary: Python bindings and headers for NVIDIA OptiX ray tracing SDK
   license: BSD-3-Clause AND LicenseRef-NVIDIA-OptiX
   license_file:
     - LICENSE.txt
