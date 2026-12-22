@@ -1,0 +1,79 @@
+schema_version: 1
+
+context:
+  version: "9.1.5"
+  optix_headers_commit: "f1f6dd803f3159992d248178f6e09421c6eb8b6d"
+
+package:
+  name: pyoptix
+  version: ${{ version }}
+
+source:
+  - url: https://pypi.org/packages/source/p/pyoptix/pyoptix-${{ version }}.tar.gz
+    sha256: 31785294f332505883c208f027e2004e5e0773f91736d09f7b389e38fafd80a6
+  - url: https://github.com/NVIDIA/optix-dev/archive/${{ optix_headers_commit }}.tar.gz
+    sha256: c36d6e52289138685dcce77befb8f966d2761c6840556f6a04945b01700c8ebc
+    target_directory: third_party/optix-headers
+
+build:
+  number: 0
+  skip:
+    - osx
+    - match(python, "<3.12")
+  script:
+    - if: unix
+      then:
+        - export CMAKE_ARGS="${CMAKE_ARGS:-} -DFETCHCONTENT_SOURCE_DIR_OPTIX_HEADERS=${SRC_DIR}/third_party/optix-headers -DCUDAToolkit_ROOT=${PREFIX}"
+      else:
+        - set "CMAKE_ARGS=%CMAKE_ARGS% -DFETCHCONTENT_SOURCE_DIR_OPTIX_HEADERS=%SRC_DIR%\third_party\optix-headers -DCUDAToolkit_ROOT=%LIBRARY_PREFIX%"
+        - set "CL=-bigobj -D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR"
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake >=3.26
+    - ninja >=1.11
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - nanobind ==3.1.0
+  host:
+    - python
+    - pip
+    - scikit-build-core >=0.12
+    - nanobind ==3.1.0
+    - cuda-cudart-dev
+    - if: linux
+      then:
+        - cuda-driver-dev
+  run:
+    - python
+
+tests:
+  - package_contents:
+      site_packages:
+        - optix/__init__.py
+  - requirements:
+      run:
+        - pip
+    script:
+      - pip check
+      - python -c "import importlib.util; assert importlib.util.find_spec('optix._optix') is not None"
+
+about:
+  homepage: https://github.com/NVIDIA/otk-pyoptix
+  summary: Python bindings for NVIDIA OptiX ray tracing SDK
+  license: BSD-3-Clause AND LicenseRef-NVIDIA-OptiX
+  license_file:
+    - LICENSE.txt
+    - OptiX_LICENSE.txt
+  documentation: https://github.com/NVIDIA/otk-pyoptix/blob/master/README.md
+  repository: https://github.com/NVIDIA/otk-pyoptix
+
+extra:
+  feedstock-name: pyoptix
+  recipe-maintainers:
+    - flferretti
