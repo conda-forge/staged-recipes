@@ -1,65 +1,142 @@
 set -euxo pipefail
 
-# env from recipe.yaml: PREFIX_SUBDIR (empty on unix), IS_UNIX, GHC_VERSION
-PREFIX_SUBDIR="${PREFIX_SUBDIR:-}"
-ROOT="${PREFIX}${PREFIX_SUBDIR}/lib/ghc-${GHC_VERSION}/haskell-db"
-DB="${ROOT}/splitmix"
-
-# own package db next to the files; no global ghc db, no post-link
-mkdir -p "${ROOT}"
-[[ -f "${DB}/package.cache" ]] || ghc-pkg init "${DB}"
-
-# producer uses Setup only
-if [[ ! -f Setup.hs && ! -f Setup.lhs ]]; then
-  printf 'import Distribution.Simple\nmain = defaultMain\n' > Setup.hs
-fi
-SETUP=Setup.hs
-[[ -f "${SETUP}" ]] || SETUP=Setup.lhs
-
-if [[ "${IS_UNIX}" == "1" ]]; then
-  LINKING=(--enable-shared --enable-library-vanilla)
+if [[ "${target_platform}" == win-* ]]; then
+  mkdir -p "${USERPROFILE}/AppData/Roaming" "${USERPROFILE}/AppData/Local"
+  PREFIX_ROOT="${PREFIX}/Library"
+  LINK_OPTS="--disable-shared --enable-library-vanilla"
+  SETUP_OPTS="-fno-embed-manifest"
 else
-  # non-unix: static only
-  LINKING=(--disable-shared)
+  PREFIX_ROOT="${PREFIX}"
+  SETUP_OPTS=""
+  LINK_OPTS="--enable-shared --enable-library-vanilla"
+  # drop unused boot-lib NEEDED entries
+  if [[ "${target_platform}" == linux-* ]]; then
+    LINK_OPTS="${LINK_OPTS} --ghc-option=-optl-Wl,--as-needed"
+  fi
 fi
 
-runghc "${SETUP}" configure \
-  --prefix="${PREFIX}${PREFIX_SUBDIR}" \
-  --libdir="${ROOT}/lib" \
-  --package-db="${DB}" \
-  --with-compiler="$(command -v ghc)" \
-  "${LINKING[@]}" \
-  --disable-tests --disable-benchmarks --disable-profiling
-
-runghc "${SETUP}" build -j"${CPU_COUNT:-1}"
-runghc "${SETUP}" copy
-runghc "${SETUP}" register --gen-pkg-config=splitmix.conf
-
-# conf may be a file or a directory of files depending on Cabal version
-CONF=splitmix.conf
-[[ -d "${CONF}" ]] && CONF="${CONF}/$(ls "${CONF}" | head -n1)"
-
-# make every absolute path ${pkgroot}-relative; pkgroot is the dir containing the db dir
-esc() { printf '%s' "$1" | sed 's/[][\.*^$|/]/\\&/g'; }
-variants=("${ROOT}")
-if command -v cygpath >/dev/null 2>&1; then
-  fwd="$(cygpath -m "${ROOT}")"
-  back="$(cygpath -w "${ROOT}")"
-  variants+=("${fwd}" "${back}" "${back//\\/\\\\}")
+# require ghc build_number >= 6 for 9.6.7 (no minimum for other versions)
+GHC_VER=$(ghc --numeric-version)
+case "${GHC_VER}" in
+  9.6.7) GHC_MIN_BUILD=6 ;;
+  *) GHC_MIN_BUILD=0 ;;
+esac
+GHC_JSON=""
+if compgen -G "${BUILD_PREFIX}/conda-meta/ghc-${GHC_VER}-*.json" > /dev/null; then
+  GHC_JSON=$(compgen -G "${BUILD_PREFIX}/conda-meta/ghc-${GHC_VER}-*.json" | head -n 1)
 fi
-for v in "${variants[@]}"; do
-  sed -i "s|$(esc "${v}")|\${pkgroot}|g" "${CONF}"
-done
+if [[ -z "${GHC_JSON}" ]]; then
+  echo "ERROR: no conda-meta/ghc-${GHC_VER}-*.json found in ${BUILD_PREFIX}" >&2
+  exit 1
+fi
+GHC_BUILD=$(sed -n 's/.*"build_number": *\([0-9][0-9]*\).*/\1/p' "${GHC_JSON}" | head -n 1)
+if [[ -z "${GHC_BUILD}" || "${GHC_BUILD}" -lt "${GHC_MIN_BUILD}" ]]; then
+  echo "ERROR: ghc ${GHC_VER} build_number >= ${GHC_MIN_BUILD} required, found '${GHC_BUILD}' in ${GHC_JSON}" >&2
+  exit 1
+fi
 
-# no build paths may leak into the conf
-for p in "${SRC_DIR}" "${BUILD_PREFIX}"; do
-  if grep -qF -e "${p}" "${CONF}"; then
-    echo "build path ${p} left in ${CONF}" >&2
-    cat "${CONF}" >&2
-    exit 1
+printf 'import Distribution.Simple\nmain = defaultMain\n' > Setup.hs
+# compiled Setup: osx ghc ships no runghc; non-unix runghc crashes in the RTS interpreter
+# shellcheck disable=SC2086
+ghc --make -O0 ${SETUP_OPTS} -outputdir setup-build Setup.hs -o Setup
+# no --with-gcc: ghc settings pass clang-style --target= flags that gcc rejects; use ghc's own C compiler
+
+# shellcheck disable=SC2086
+# strip shared libs (cabal default leaves them unstripped)
+./Setup configure \
+  --prefix="${PREFIX_ROOT}" \
+  --libdir="${PREFIX_ROOT}/lib/haskell" \
+  --libsubdir='$abi/$libname' \
+  --dynlibdir="${PREFIX_ROOT}/lib/haskell/\$abi" \
+  --package-db=clear --package-db=global \
+  --enable-library-stripping \
+  ${LINK_OPTS}
+
+./Setup build -v1
+./Setup copy
+./Setup register --gen-pkg-config=splitmix.conf
+
+# relocatable conf: Cabal --enable-relocatable rejects ghc boot pkgs outside PREFIX, so rewrite paths to ${pkgroot}
+if [[ -d splitmix.conf ]]; then
+  CONFS=(splitmix.conf/*.conf)
+else
+  CONFS=(splitmix.conf)
+fi
+# non-unix: backslash forms of the prefixes, for the leftover-path check
+# non-unix: catch-all for remaining Library paths (e.g. default data-dir)
+EXTRA_SED=()
+if [[ "${target_platform}" == win-* ]]; then
+  if command -v cygpath > /dev/null 2>&1; then
+    PREFIX_BS=$(cygpath -w "${PREFIX}")
+    BUILD_PREFIX_BS=$(cygpath -w "${BUILD_PREFIX}")
+    PREFIX_M=$(cygpath -m "${PREFIX}")
+    BUILD_PREFIX_M=$(cygpath -m "${BUILD_PREFIX}")
+  else
+    PREFIX_BS=$(printf '%s' "${PREFIX}" | sed 's|/|\\|g')
+    BUILD_PREFIX_BS=$(printf '%s' "${BUILD_PREFIX}" | sed 's|/|\\|g')
+    PREFIX_M="${PREFIX}"
+    BUILD_PREFIX_M="${BUILD_PREFIX}"
+  fi
+  # non-unix: mixed-form (D:/...) prefix root, matches the separator-normalised conf lines
+  PREFIX_ROOT_M="${PREFIX_M}/Library"
+  EXTRA_SED=(
+    -e "s|${PREFIX_ROOT_M}/lib/haskell|\${pkgroot}|g"
+    -e "s|${PREFIX_ROOT_M}/share|\${pkgroot}/../../share|g"
+    -e "s|${PREFIX_ROOT_M}/lib|\${pkgroot}/..|g"
+    -e "s|${PREFIX_ROOT_M}/include|\${pkgroot}/../../include|g"
+    -e "s|${PREFIX_ROOT_M}/|\${pkgroot}/../../|g"
+  )
+  export PREFIX PREFIX_BS BUILD_PREFIX BUILD_PREFIX_BS PREFIX_M BUILD_PREFIX_M
+fi
+for f in "${CONFS[@]}"; do
+  # non-unix debug aid: show raw path fields
+  if [[ "${target_platform}" == win-* ]]; then
+    grep -n -e Library "${f}" >&2 || true
+  fi
+  # drop haddock-* fields together with their indented continuation lines
+  awk '/^[^ \t]/{skip = ($0 ~ /^haddock-/)} !skip' "${f}" > "${f}.tmp" || { echo "awk failed stripping haddock fields" >&2; exit 1; }
+  mv "${f}.tmp" "${f}"
+  if [[ "${target_platform}" == win-* ]]; then
+    # non-unix: normalise backslashes to "/" only on lines holding the prefix in any form
+    awk '
+      BEGIN {
+        n = split(ENVIRON["PREFIX_BS"] "\n" ENVIRON["BUILD_PREFIX_BS"] "\n" ENVIRON["PREFIX_M"] "\n" ENVIRON["BUILD_PREFIX_M"] "\n" ENVIRON["PREFIX"] "\n" ENVIRON["BUILD_PREFIX"], needles, "\n")
+      }
+      {
+        hit = 0
+        for (i = 1; i <= n; i++) if (needles[i] != "" && index($0, needles[i])) hit = 1
+        if (hit) gsub(/\\/, "/")
+        print
+      }
+    ' "${f}" > "${f}.tmp" || { echo "awk failed normalising separators" >&2; exit 1; }
+    mv "${f}.tmp" "${f}"
+  fi
+  sed -i \
+    -e "s|${PREFIX_ROOT}/lib/haskell|\${pkgroot}|g" \
+    -e "s|${PREFIX_ROOT}/share|\${pkgroot}/../../share|g" \
+    -e "s|${PREFIX_ROOT}/lib|\${pkgroot}/..|g" \
+    -e "s|${PREFIX_ROOT}/include|\${pkgroot}/../../include|g" \
+    ${EXTRA_SED[@]+"${EXTRA_SED[@]}"} \
+    "${f}"
+  if grep -nE "${PREFIX}|${BUILD_PREFIX}" "${f}"; then echo "absolute path left in conf"; exit 1; fi
+  # non-unix: also catch the backslash and mixed forms of the prefixes
+  if [[ "${target_platform}" == win-* ]]; then
+    if grep -nF -e "${PREFIX_BS}" -e "${BUILD_PREFIX_BS}" -e "${PREFIX_M}" -e "${BUILD_PREFIX_M}" "${f}"; then echo "backslash absolute path left in conf"; exit 1; fi
   fi
 done
 
-ghc-pkg register --package-db="${DB}" "${CONF}"
-ghc-pkg recache --package-db="${DB}"
-ghc-pkg --package-db="${DB}" list
+DB="${PREFIX_ROOT}/lib/haskell/package.conf.d"
+mkdir -p "${DB}"
+if [[ -d splitmix.conf ]]; then
+  cp splitmix.conf/*.conf "${DB}/"
+else
+  cp splitmix.conf "${DB}/splitmix-${PKG_VERSION}.conf"
+fi
+
+# no package.cache shipped: avoids clobbering between lib packages
+rm -f "${PREFIX_ROOT}/lib/haskell/package.cache" "${PREFIX_ROOT}/lib/haskell/package.cache.lock"
+rm -f "${DB}/package.cache" "${DB}/package.cache.lock"
+rm -rf "${PREFIX_ROOT}/share/doc"
+
+# host ghc's post-link regenerates its package.cache; never ship it
+rm -f "${PREFIX_ROOT}"/lib/ghc-*/lib/package.conf.d/package.cache "${PREFIX_ROOT}"/lib/ghc-*/lib/package.conf.d/package.cache.lock
