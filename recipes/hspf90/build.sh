@@ -6,17 +6,22 @@ echo "Building using ${BUILD_PREFIX}"
 echo "From ${PWD}"
 
 mkdir build
-cd build
 
-cmake -G "${CMAKE_GENERATOR}" \
+cmake -S "${SRC_DIR}" -B build -G "${CMAKE_GENERATOR}" \
       "${CMAKE_ARGS}" \
       -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_PREFIX_PATH="${BUILD_PREFIX}" \
-      -DCMAKE_INSTALL_PREFIX="${PREFIX}" \
       -DCMAKE_FIND_FRAMEWORK=NEVER \
       -DCMAKE_FIND_APPBUNDLE=NEVER \
+      -DBUILD_SHARED_LIBS=ON \
+      -DBUILD_TESTING=ON \
+      -DBUILD_DOCS=OFF \
       "${SRC_DIR}"
 
-make -j"${CPU_COUNT}"
+# Build in parallel using all available cores
+cmake --build build --config Release --parallel
 
-make install
+# Install
+cmake --install build --config Release
+
+# Run tests
+cmake --build build --target test
