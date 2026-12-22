@@ -1,0 +1,166 @@
+context:
+  version: "0.6.0"
+
+recipe:
+  name: grunk
+  version: ${{ version }}
+
+source:
+  url: https://github.com/grunk-dev/grunk/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 075cefe25031cb47c69b5e626e6475b420f1ccd85c12340143f5321407e58fc6
+
+build:
+  number: 0
+
+outputs:
+  # The C++ libraries, headers and CMake config, which native grunk plugins build
+  # against and link. run_exports pin a plugin to grunk's major.minor version, the
+  # boundary of grunk's plugin ABI while grunk is 0.x.
+  - package:
+      name: libgrunk
+    build:
+      script:
+        - if: win
+          then:
+            - cmake -G Ninja -S . -B build-conda %CMAKE_ARGS% -D CMAKE_BUILD_TYPE=Release -D CMAKE_INSTALL_PREFIX="%LIBRARY_PREFIX%" -D GRUNK_TESTS=OFF -D GRUNK_PYTHON=OFF
+            - if errorlevel 1 exit 1
+            - cmake --build build-conda --parallel
+            - if errorlevel 1 exit 1
+            - cmake --install build-conda
+            - if errorlevel 1 exit 1
+          else:
+            - cmake -G Ninja -S . -B build-conda $CMAKE_ARGS -D CMAKE_BUILD_TYPE=Release -D CMAKE_INSTALL_PREFIX="$PREFIX" -D CMAKE_INSTALL_LIBDIR=lib -D LUA_INCLUDE_DIR="$PREFIX/include" -D GRUNK_TESTS=OFF -D GRUNK_PYTHON=OFF
+            - cmake --build build-conda --parallel
+            - cmake --install build-conda
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+      host:
+        - libparametric
+        - lua
+        - sol2
+        - taskflow 3.10.*
+        - yaml-cpp
+      run:
+        # Header-only dependencies included by grunk's own headers, so plugins compile
+        # against them as well. They are part of the plugin ABI (grunk records the
+        # parametric major.minor and the exact sol2 version in it), hence the pins.
+        - ${{ pin_compatible('libparametric', upper_bound='x.x') }}
+        - ${{ pin_compatible('sol2', exact=True) }}
+        - ${{ pin_compatible('taskflow', upper_bound='x.x') }}
+        - lua
+      run_exports:
+        - ${{ pin_subpackage('libgrunk', upper_bound='x.x') }}
+    tests:
+      - package_contents:
+          include:
+            - grunk/grunk.hpp
+            - grunk/plugin/registry.hpp
+            - grunk/version.hpp
+          lib:
+            - grunk
+            - grunk_plugin
+            - grunk_recipe
+          files:
+            - if: win
+              then:
+                - Library/lib/cmake/grunk/grunkConfig.cmake
+                - Library/lib/cmake/grunk/grunkPluginManifest.cmake
+              else:
+                - lib/cmake/grunk/grunkConfig.cmake
+                - lib/cmake/grunk/grunkPluginManifest.cmake
+      # A plugin built against the package with find_package(grunk), installed into
+      # the environment, is found and loaded by name with no configuration.
+      - files:
+          recipe:
+            - tests/consumer/
+        requirements:
+          run:
+            - ${{ compiler('cxx') }}
+            - cmake
+            - ninja
+        script:
+          - if: win
+            then:
+              - cmake -G Ninja -S tests/consumer -B consumer-build -D CMAKE_BUILD_TYPE=Release -D CMAKE_PREFIX_PATH="%LIBRARY_PREFIX%" -D CMAKE_INSTALL_PREFIX="%LIBRARY_PREFIX%"
+              - if errorlevel 1 exit 1
+              - cmake --build consumer-build
+              - if errorlevel 1 exit 1
+              - cmake --install consumer-build
+              - if errorlevel 1 exit 1
+              - consumer-build\load_probe.exe
+            else:
+              - cmake -G Ninja -S tests/consumer -B consumer-build -D CMAKE_BUILD_TYPE=Release -D CMAKE_PREFIX_PATH="$PREFIX" -D CMAKE_INSTALL_PREFIX="$PREFIX" -D CMAKE_INSTALL_LIBDIR=lib
+              - cmake --build consumer-build
+              - cmake --install consumer-build
+              - ./consumer-build/load_probe
+
+  # The Python bindings and the `grunk` command, linked against libgrunk's libraries
+  # instead of bundling a copy of them (GRUNK_PYTHON_USE_INSTALLED), so a process loading
+  # the bindings and native plugins has exactly one grunk. `grunk codegen` (the optional
+  # `codegen` extra: libclang 18, PyYAML) is a plugin developer's tool and left out.
+  - package:
+      name: grunk
+    build:
+      script:
+        - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation -Ccmake.define.GRUNK_PYTHON_USE_INSTALLED=ON
+      python:
+        entry_points:
+          - grunk = grunk.cli:main
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+        - if: build_platform != target_platform
+          then:
+            - python
+            - cross-python_${{ target_platform }}
+            - nanobind
+      host:
+        - python
+        - pip
+        - scikit-build-core >=0.10
+        - nanobind
+        - ${{ pin_subpackage('libgrunk', exact=True) }}
+      run:
+        - python
+        - ${{ pin_subpackage('libgrunk', exact=True) }}
+    tests:
+      - python:
+          imports:
+            - grunk
+            - grunk.cli_plugin
+          pip_check: true
+      - files:
+          recipe:
+            - tests/check_python_package.py
+        requirements:
+          run:
+            - python
+        script:
+          - grunk --version
+          - grunk plugin list
+          - python tests/check_python_package.py
+
+about:
+  homepage: https://github.com/grunk-dev/grunk
+  repository: https://github.com/grunk-dev/grunk
+  summary: A parametric modeling backend for Python, C++ and Lua.
+  description: |
+    grunk builds dependency graphs of features and actions that recompute only when an
+    input changes, from C++, Lua or Python. Types and functions are provided by native or
+    Lua plugins, loaded at runtime by name; models are exchanged as YAML recipes.
+    libgrunk contains the C++ libraries for building plugins and applications, grunk the
+    Python bindings and the `grunk` command.
+  license: MPL-2.0
+  license_file: LICENSES/MPL-2.0.txt
+
+extra:
+  feedstock-name: grunk
+  recipe-maintainers:
+    - joergbrech
