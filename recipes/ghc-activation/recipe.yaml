@@ -1,0 +1,113 @@
+schema_version: 1
+
+context:
+  name: ghc
+  version: "9.12.5"
+  # m2- prefix for msys2 tool packages on non-unix, plain conda-forge names on unix
+  m2: ${{ "" if unix else "m2-" }}
+  # Cross compilers: no published ghc ships them yet (ghc-feedstock ghc_cross_compilers
+  # defaults to false). While false, the cross pairs are skipped by build.skip.
+  enable_cross: false
+  # The package is for the compiler that runs on target_platform and emits code for
+  # cross_target_platform
+  is_native: ${{ cross_target_platform == target_platform }}
+  # Same C compiler major version ghc is built and shipped with (ghc-feedstock variants.yaml)
+  clang_version: ${{ "19" if linux else "17" }}
+  # Target triple ghc-feedstock ships (bin/<triple>-ghc), derived from cross_target_platform
+  # (rattler-build ignores zip_keys once a .ci_support variant config is loaded)
+  ghc_triple: ${{ "x86_64-conda-linux-gnu" if cross_target_platform == "linux-64" else ("aarch64-conda-linux-gnu" if cross_target_platform == "linux-aarch64" else ("powerpc64le-conda-linux-gnu" if cross_target_platform == "linux-ppc64le" else ("x86_64-apple-darwin13.4.0" if cross_target_platform == "osx-64" else ("arm64-apple-darwin20.0.0" if cross_target_platform == "osx-arm64" else "x86_64-w64-mingw32")))) }}
+  # ghc-feedstock c_stdlib_version: glibc 2.17 on linux, macOS 11.0 on osx, none on non-unix
+  target_c_stdlib_version: ${{ "2.17" if cross_target_platform in ["linux-64", "linux-aarch64", "linux-ppc64le"] else ("11.0" if cross_target_platform in ["osx-64", "osx-arm64"] else "0") }}
+
+package:
+  name: ghc_${{ cross_target_platform }}
+  version: ${{ version }}
+
+# Carried only so the autotick bot tracks ghc versions; never built (go-activation pattern)
+source:
+  url: https://downloads.haskell.org/~ghc/${{ version }}/${{ name }}-${{ version }}-src.tar.xz
+  sha256: 22862dae9706c1383a4a91a5c1e2e2b00deadea61faaeb84cd199b43177ecc5b
+
+build:
+  number: 0
+  # Valid (target_platform -> cross_target_platform) pairs: every native pair, plus the
+  # only cross pairs that exist (linux-64 -> linux-aarch64/linux-ppc64le, osx-arm64 -> osx-64)
+  skip:
+    - not (is_native or (enable_cross and ((target_platform == "linux-64" and cross_target_platform in ["linux-aarch64", "linux-ppc64le"]) or (target_platform == "osx-arm64" and cross_target_platform == "osx-64"))))
+  script:
+    file: ${{ "build.sh" if unix else "build.bat" }}
+    interpreter: ${{ "bash" if unix else "cmd" }}
+    # env of the script only; the packaged JSON is written by build.sh / build.bat
+    env:
+      GHC_TRIPLE: ${{ ghc_triple }}
+
+# No bootstrap output: no compiler('ghc') cycle exists yet (ghc itself is built with
+# a plain ghc build dependency), so there is nothing to bootstrap.
+
+requirements:
+  run:
+    # TODO(ghc-feedstock): for cross pairs (enable_cross: true) this must become the ghc
+    # build/variant made with ghc_cross_compilers=true, which ships bin/<triple>-ghc*;
+    # no such build is published yet, so this is a placeholder
+    - ghc ==${{ version }}
+    # Target C toolchain: ghc's settings call the prefixed clang (unix) from PATH.
+    # clang_<t> is the activating metapackage, as in ghc-feedstock run deps.
+    - if: linux
+      then:
+        - clang_${{ cross_target_platform }} >=${{ clang_version }}
+        - sysroot_${{ cross_target_platform }} >=${{ target_c_stdlib_version }}
+    - if: osx
+      then:
+        - clang_${{ cross_target_platform }} >=${{ clang_version }}
+        - macosx_deployment_target_${{ cross_target_platform }} >=${{ target_c_stdlib_version }}
+    # non-unix: nothing extra; ghc already runs on gcc_win-64 (mingw toolchain), which it
+    # pulls in itself, and non-unix has no cross pair
+  run_exports:
+    strong:
+      - if: linux
+        then: __glibc >=${{ target_c_stdlib_version }}
+      - if: osx
+        then: __osx >=${{ target_c_stdlib_version }}
+
+tests:
+  - package_contents:
+      files:
+        - etc/conda/env_vars.d/ghc_${{ cross_target_platform }}.json
+  - requirements:
+      run:
+        - ghc ==${{ version }}
+        - ${{ m2 }}bash
+        - ${{ m2 }}coreutils
+        - ${{ m2 }}grep
+    files:
+      recipe:
+        - testing/test_activation.sh
+        - testing/hello.hs
+    script:
+      file: testing/test_activation.sh
+      interpreter: bash
+      env:
+        PKG_FULL_NAME: ghc_${{ cross_target_platform }}
+        GHC_TRIPLE: ${{ ghc_triple }}
+        IS_NATIVE: ${{ 1 if is_native else 0 }}
+        IS_UNIX: ${{ 1 if unix else 0 }}
+        # non-unix: ghc windres wrapper mangles manifest paths
+        GHC_EXE_OPTS: ${{ '-fno-embed-manifest' if not unix else '' }}
+
+about:
+  homepage: https://www.haskell.org/ghc/
+  repository: https://gitlab.haskell.org/ghc/ghc
+  license: BSD-3-Clause
+  license_file: LICENSE
+  summary: Activation package for the GHC compiler (compiler('ghc'))
+  description: |
+    Per-target activation package behind compiler('ghc'). It ships no compiler;
+    it pins ghc and the target C toolchain, and sets these variables through
+    etc/conda/env_vars.d: GHC, GHC_PKG and HSC2HS name the target-triple
+    prefixed ghc, ghc-pkg and hsc2hs, and CONDA_GHC_COMPILER=1 marks the
+    environment as using the conda ghc compiler package. HADDOCK is not set:
+    no conda-forge ghc ships a plain bin/haddock.
+
+extra:
+  recipe-maintainers:
+    - MementoRC
