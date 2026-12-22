@@ -1,0 +1,102 @@
+schema_version: 1
+
+context:
+  name: haskell-splitmix
+  version: "0.1.3.2"
+  hs_name: splitmix
+  ghc_version: "9.6.7"
+  # m2- prefix for msys2 tool packages on non-unix, plain conda-forge names on unix
+  m2: ${{ "m2-" if win else "" }}
+  # ghc abi dir name (only meaningful on unix)
+  hs_abi: ${{ ("aarch64" if aarch64 else "x86_64") ~ "-" ~ ("osx" if osx else "linux") ~ "-ghc-" ~ ghc_version }}
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://hackage.haskell.org/package/${{ hs_name }}-${{ version }}/${{ hs_name }}-${{ version }}.tar.gz
+  sha256: a61d4e8b30f5a16526d7d31171b674ae7924d2207f378060d13363bd8794de8c
+  # Lets splitmix >=0.1.2 build on the glibc 2.17 sysroot (no getentropy).
+  # The alternative is the `splitmix <0.1.2` cabal pin used by pandoc, cabal and hadolint.
+  patches:
+    - patches/0001-use-dev-urandom-without-getentropy-on-older-glibc.patch
+
+build:
+  number: 0
+  dynamic_linking:
+    overlinking_behavior: error
+    # libHS*.so live in ghc's own lib dir (ghc is a run dep) and in lib/haskell/<abi>
+    rpaths:
+      - lib/
+      - lib/ghc-${{ ghc_version }}/lib/${{ hs_abi }}/
+      - lib/haskell/${{ hs_abi }}/
+  script:
+    file: build.sh
+    interpreter: bash
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ghc ==${{ ghc_version }}
+    - ${{ m2 }}bash
+    - ${{ m2 }}coreutils
+    - ${{ m2 }}sed
+    - ${{ m2 }}grep
+    - if: win
+      then:
+        - m2-gawk
+  host:
+    # base and deepseq are ghc boot packages, no C library to link
+    - ghc ==${{ ghc_version }}
+  run:
+    # shared libHS*.so need ghc's runtime libs; swap for a runtime-only ghc output once it exists (exact ghc pin/run_exports pending board design)
+    - ghc ==${{ ghc_version }}
+
+tests:
+  - package_contents:
+      files:
+        - if: unix
+          then:
+            - lib/haskell/package.conf.d/splitmix-0.1.3.2.conf
+          else:
+            - Library/lib/haskell/package.conf.d/splitmix-0.1.3.2.conf
+  - requirements:
+      run:
+        - ghc ==${{ ghc_version }}
+        - if: win
+          then:
+            - ${{ m2 }}bash
+            - ${{ m2 }}coreutils
+            - ${{ m2 }}grep
+        - if: linux
+          then:
+            - binutils
+    files:
+      recipe:
+        - testing/Main.hs
+        - testing/test_splitmix.sh
+    script:
+      file: testing/test_splitmix.sh
+      interpreter: bash
+      env:
+        PREFIX_SUBDIR: ${{ '/Library' if win else '' }}
+        IS_UNIX: ${{ 1 if unix else 0 }}
+        IS_LINUX: ${{ 1 if linux else 0 }}
+        # non-unix: ghc windres wrapper mangles manifest paths
+        GHC_EXE_OPTS: ${{ '-fno-embed-manifest' if win else '' }}
+
+about:
+  homepage: https://hackage.haskell.org/package/splitmix
+  repository: https://github.com/haskellari/splitmix
+  license: BSD-3-Clause
+  license_file: LICENSE
+  summary: Fast splittable PRNG (Haskell)
+  description: |
+    Haskell library providing a fast splittable pseudorandom number
+    generator (SplitMix), as used by QuickCheck and random.
+
+extra:
+  recipe-maintainers:
+    - MementoRC

@@ -1,0 +1,54 @@
+From: conda-forge maintainers <noreply@conda-forge.org>
+Subject: [PATCH] use /dev/urandom when getentropy is unavailable (older glibc)
+
+getentropy was added in glibc 2.25. The conda-forge linux sysroot is glibc
+2.17, so cbits-unix/init.c fails with an implicit declaration error there.
+Read from /dev/urandom on glibc < 2.25; keep getentropy everywhere else.
+
+--- a/cbits-unix/init.c
++++ b/cbits-unix/init.c
+@@ -1,8 +1,44 @@
+ #include <stdint.h>
+ #include <unistd.h>
+ 
++#if defined(__has_include)
++#if __has_include(<features.h>)
++#include <features.h>
++#endif
++#elif defined(__linux__)
++#include <features.h>
++#endif
++
++#if defined(__GLIBC__) && !__GLIBC_PREREQ(2,25)
++#define SPLITMIX_NO_GETENTROPY 1
++#include <errno.h>
++#include <fcntl.h>
++#endif
++
+ uint64_t splitmix_init() {
+ 	uint64_t result;
++#ifdef SPLITMIX_NO_GETENTROPY
++	/* getentropy is missing before glibc 2.25 */
++	unsigned char *p = (unsigned char *) &result;
++	size_t left = sizeof(uint64_t);
++	int fd = open("/dev/urandom", O_RDONLY);
++	int r = fd < 0 ? -1 : 0;
++	while (r == 0 && left > 0) {
++		ssize_t n = read(fd, p, left);
++		if (n > 0) {
++			p += n;
++			left -= n;
++		} else if (n < 0 && errno == EINTR) {
++			continue;
++		} else {
++			r = -1;
++		}
++	}
++	if (fd >= 0) {
++		close(fd);
++	}
++#else
+ 	int r = getentropy(&result, sizeof(uint64_t));
++#endif
+ 	return r == 0 ? result : 0xfeed1000;
+ }
