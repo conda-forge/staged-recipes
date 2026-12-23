@@ -3,7 +3,7 @@
 cmake_minimum_required(VERSION 3.17)
 project(yams_api_consumer LANGUAGES CXX)
 
-find_package(yams 0.2 CONFIG REQUIRED)
+find_package(yams 0.2.2 CONFIG REQUIRED)
 
 add_executable(consumer consumer.cpp)
 target_link_libraries(consumer PRIVATE yams::api)
