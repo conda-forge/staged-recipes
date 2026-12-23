@@ -1,0 +1,77 @@
+context:
+  version: "0.10.3"
+
+package:
+  name: handy
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/cjpais/Handy/archive/refs/tags/v${{ version }}.tar.gz
+    sha256: 03f3f0f432e1c15ce7a95316223923180d117635bdde0c2c0c117914f6b434a2
+    patches:
+      - disable-update-checks.patch
+  # The source tarball includes the Silero VAD model but not its license.
+  - url: https://raw.githubusercontent.com/snakers4/silero-vad/v6.2/LICENSE
+    sha256: 2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b
+    file_name: LICENSE-silero-vad
+  # src/assets/fonts/cjk-subset.woff2 is generated from Noto Sans CJK.
+  - url: https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/LICENSE
+    sha256: 6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2
+    file_name: LICENSE-noto-cjk
+
+build:
+  number: 0
+  skip: not osx
+  script: build.sh
+  # Rewriting the executable after signing would invalidate the bundle.
+  dynamic_linking:
+    binary_relocation: false
+  prefix_detection:
+    ignore_binary_files: true
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ compiler('rust') }}
+    - ${{ stdlib('c') }}
+    - cargo-bundle-licenses
+    - cmake
+    - make
+    - git
+    - bun
+    - nodejs
+
+tests:
+  - package_contents:
+      strict: true
+      files:
+        exists:
+          - Applications/Handy.app/**
+          - bin/handy
+          - Menu/handy.json
+          - Menu/handy.icns
+  - script:
+      - handy --help
+      - test -s "$PREFIX/Applications/Handy.app/Contents/Resources/resources/models/silero-vad-v6.2-F32.gguf"
+      - plutil -lint "$PREFIX/Applications/Handy.app/Contents/Info.plist"
+      - /usr/bin/codesign --verify --deep --strict "$PREFIX/Applications/Handy.app"
+      - /usr/bin/codesign -d --entitlements - "$PREFIX/Applications/Handy.app" | grep -q com.apple.security.device.audio-input
+
+about:
+  homepage: https://handy.computer
+  repository: https://github.com/cjpais/Handy
+  documentation: https://github.com/cjpais/Handy#readme
+  summary: Desktop dictation app that transcribes speech locally and pastes text into the active application
+  license: MIT AND OFL-1.1
+  license_file:
+    - LICENSE
+    - LICENSE-silero-vad
+    - LICENSE-noto-cjk
+    - THIRDPARTY.yml
+    - transcribe-licenses.md
+    - frontend-licenses.txt
+
+extra:
+  recipe-maintainers:
+    - tdejager
