@@ -9,16 +9,26 @@ source:
   sha256: b7dbebc64f37f96e60fcc15cf4ee600f51c9ff7701bfcf17c3ec4a8b5bd77073
 
 build:
+  number: 0
   entry_points:
     - pydevd = pydevd:main
-  script: {{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
-  number: 0
+  script:
+    - rm -f pydevd_attach_to_process/*.dll pydevd_attach_to_process/*.dylib pydevd_attach_to_process/*.so  # [unix]
+    - {{ CXX }} {{ CXXFLAGS }} {{ LDFLAGS }} -shared -fPIC -nostartfiles pydevd_attach_to_process/linux_and_mac/attach.cpp -o pydevd_attach_to_process/attach_linux_amd64.so -ldl  # [linux and x86_64]
+    - {{ CXX }} {{ CXXFLAGS }} {{ LDFLAGS }} -shared -fPIC -nostartfiles pydevd_attach_to_process/linux_and_mac/attach.cpp -o pydevd_attach_to_process/attach_linux_aarch64.so -ldl  # [linux and aarch64]
+    - {{ CXX }} {{ CXXFLAGS }} {{ LDFLAGS }} -dynamiclib -fPIC -nostartfiles pydevd_attach_to_process/linux_and_mac/attach.cpp -o pydevd_attach_to_process/attach_x86_64.dylib -lc  # [osx and x86_64]
+    - {{ CXX }} {{ CXXFLAGS }} {{ LDFLAGS }} -dynamiclib -fPIC -nostartfiles pydevd_attach_to_process/linux_and_mac/attach.cpp -o pydevd_attach_to_process/attach_arm64.dylib -lc  # [osx and arm64]
+    - {{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  ignore_run_exports:
+    - python  # [unix]
 
 requirements:
   build:
     - {{ compiler('c') }}
     - {{ compiler('cxx') }}
     - {{ stdlib("c") }}
+    - cython                                 # [build_platform != target_platform]
+    - cross-python_{{ target_platform }}     # [build_platform != target_platform]
   host:
     - python
     - cython
@@ -29,6 +39,7 @@ requirements:
 
 test:
   imports:
+    - pydevd
     - pydev_ipython
     - pydevd_attach_to_process
     - pydevd_plugins
