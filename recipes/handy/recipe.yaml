@@ -21,8 +21,10 @@ source:
 
 build:
   number: 0
-  skip: not osx
-  script: build.sh
+  skip: not (osx or target_platform == "win-64")
+  script:
+    interpreter: brush
+    file: build.sh
   # Rewriting the executable after signing would invalidate the bundle.
   dynamic_linking:
     binary_relocation: false
@@ -37,26 +39,57 @@ requirements:
     - ${{ stdlib('c') }}
     - cargo-bundle-licenses
     - cmake
-    - make
+    - brush
+    - if: osx
+      then: make
+      else:
+        - libvulkan-headers >=1.4.309
+        - libvulkan-loader
+        - shaderc
+        - spirv-headers
     - git
     - bun
-    - nodejs
+    - nodejs >=24
+  run:
+    - if: win
+      then:
+        - libvulkan-loader
+        - vcomp14
 
 tests:
-  - package_contents:
-      strict: true
-      files:
-        exists:
-          - Applications/Handy.app/**
-          - bin/handy
-          - Menu/handy.json
-          - Menu/handy.icns
-  - script:
-      - handy --help
-      - test -s "$PREFIX/Applications/Handy.app/Contents/Resources/resources/models/silero-vad-v6.2-F32.gguf"
-      - plutil -lint "$PREFIX/Applications/Handy.app/Contents/Info.plist"
-      - /usr/bin/codesign --verify --deep --strict "$PREFIX/Applications/Handy.app"
-      - /usr/bin/codesign -d --entitlements - "$PREFIX/Applications/Handy.app" | grep -q com.apple.security.device.audio-input
+  - if: win
+    then:
+      - package_contents:
+          strict: true
+          files:
+            exists:
+              - Applications/Handy/handy.exe
+              - Applications/Handy/*transcribe*.dll
+              - Applications/Handy/*ggml*.dll
+              - Applications/Handy/resources/**
+              - Library/bin/handy.cmd
+              - Menu/handy.json
+              - Menu/handy.ico
+      - script:
+          - if not exist "%PREFIX%\Applications\Handy\resources\models\silero-vad-v6.2-F32.gguf" exit 1
+          - if not exist "%PREFIX%\Applications\Handy\*ggml-vulkan*.dll" exit 1
+          - if not exist "%PREFIX%\Applications\Handy\*ggml-cpu*.dll" exit 1
+          - call handy --help
+    else:
+      - package_contents:
+          strict: true
+          files:
+            exists:
+              - Applications/Handy.app/**
+              - bin/handy
+              - Menu/handy.json
+              - Menu/handy.icns
+      - script:
+          - handy --help
+          - test -s "$PREFIX/Applications/Handy.app/Contents/Resources/resources/models/silero-vad-v6.2-F32.gguf"
+          - plutil -lint "$PREFIX/Applications/Handy.app/Contents/Info.plist"
+          - /usr/bin/codesign --verify --deep --strict "$PREFIX/Applications/Handy.app"
+          - /usr/bin/codesign -d --entitlements - "$PREFIX/Applications/Handy.app" | grep -q com.apple.security.device.audio-input
 
 about:
   homepage: https://handy.computer
