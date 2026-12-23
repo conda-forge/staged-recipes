@@ -1,0 +1,109 @@
+context:
+  version: "3.4.1"
+
+package:
+  name: pydevd
+  version: ${{ version }}
+
+source:
+  # The PyPI sdist lacks the sys.monitoring extension source needed on Python 3.12+
+  url: https://github.com/fabioz/PyDev.Debugger/archive/refs/tags/pydev_debugger_${{ version | replace('.', '_') }}.tar.gz
+  sha256: 5b88bd7a33e87f5f1d17126145731d8e3f2afa89e73750eabc1bf4ad62df27c1
+
+build:
+  number: 0
+  python:
+    entry_points:
+      - pydevd = pydevd:main
+  script:
+    # Drop the prebuilt binaries shipped upstream; everything is rebuilt below.
+    - if: unix
+      then:
+        - rm -f pydevd_attach_to_process/*.exe pydevd_attach_to_process/*.dll pydevd_attach_to_process/*.dylib pydevd_attach_to_process/*.so
+    - if: linux and x86_64
+      then:
+        - $CXX $CXXFLAGS $LDFLAGS -std=c++11 -shared -fPIC -nostartfiles pydevd_attach_to_process/linux_and_mac/attach.cpp -o pydevd_attach_to_process/attach_linux_amd64.so -ldl
+    - if: linux and aarch64
+      then:
+        - $CXX $CXXFLAGS $LDFLAGS -std=c++11 -shared -fPIC -nostartfiles pydevd_attach_to_process/linux_and_mac/attach.cpp -o pydevd_attach_to_process/attach_linux_aarch64.so -ldl
+    # The loader expects the name attach.dylib on both macOS architectures.
+    - if: osx
+      then:
+        - $CXX $CXXFLAGS $LDFLAGS -std=c++11 -D_REENTRANT -dynamiclib -fPIC -nostartfiles -undefined dynamic_lookup pydevd_attach_to_process/linux_and_mac/attach.cpp -o pydevd_attach_to_process/attach.dylib -lc
+    - if: unix
+      then:
+        - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+    - if: win
+      then:
+        - del /q pydevd_attach_to_process\*.dll
+        - del /q pydevd_attach_to_process\*.so
+        - del /q pydevd_attach_to_process\*.dylib
+        - if exist pydevd_attach_to_process\*.exe del /q pydevd_attach_to_process\*.exe
+        - cd pydevd_attach_to_process\windows
+        - cl -DUNICODE -D_UNICODE /EHsc /O1 /LD /MD attach.cpp /link /GUARD:CF /out:..\attach_amd64.dll
+        - if errorlevel 1 exit 1
+        - cl -DUNICODE -D_UNICODE /EHsc /O1 /LD /MD /D BITS_64 run_code_on_dllmain.cpp /link /GUARD:CF /out:..\run_code_on_dllmain_amd64.dll
+        - if errorlevel 1 exit 1
+        - cl /EHsc /O1 /MD inject_dll.cpp /link /GUARD:CF /out:..\inject_dll_amd64.exe
+        - if errorlevel 1 exit 1
+        - cd ..\..
+        - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+        - if errorlevel 1 exit 1
+        # setup.py does not install .exe files, so copy the injector by hand.
+        - copy pydevd_attach_to_process\inject_dll_amd64.exe %SP_DIR%\pydevd_attach_to_process\
+        - if errorlevel 1 exit 1
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+  host:
+    - python
+    - pip
+    - setuptools
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - pydevd
+        - pydev_ipython
+        - pydevd_attach_to_process
+        - pydevd_plugins
+        # setup.py silently falls back to pure Python if compiling fails
+        - _pydevd_bundle.pydevd_cython
+        - if: match(python, ">=3.12")
+          then:
+            - _pydevd_sys_monitoring._pydevd_sys_monitoring_cython
+      pip_check: true
+  - script:
+      - pydevd --help
+      # The attach library must exist under the name the loader looks for
+      - python -c "from pydevd_attach_to_process.add_code_to_python_process import get_target_filename as f; assert f()"
+      - if: win
+        then:
+          - python -c "from pydevd_attach_to_process.add_code_to_python_process import get_target_filename as f; assert f(None, 'inject_dll_', '.exe'); assert f(None, 'run_code_on_dllmain_', '.dll')"
+
+about:
+  homepage: https://github.com/fabioz/PyDev.Debugger
+  repository: https://github.com/fabioz/PyDev.Debugger
+  summary: PyDev.Debugger (used in PyDev, PyCharm and VSCode Python)
+  license: EPL-1.0 AND BSD-3-Clause AND MIT AND Apache-2.0
+  license_file:
+    - LICENSE-EPL
+    - LICENSE-APACHE
+    - LICENSE-BYTECODE
+    - LICENSE-IPYTHON
+    - LICENSE-PTVSD
+    - LICENSE-SPYDER
+    - LICENSE-WINAPPDBG
+
+extra:
+  recipe-maintainers:
+    - cml37
