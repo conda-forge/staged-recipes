@@ -1,0 +1,92 @@
+schema_version: 1
+
+context:
+  name: blood
+  version: "0.0.19"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+# Blood's compiler is written in Blood, so building it needs an earlier Blood compiler.
+# This recipe repackages the upstream release archives, which hold the compiler and its
+# precompiled standard library (std-store); the two must stay in the same directory.
+source:
+  - if: linux and x86_64
+    then:
+      url: https://github.com/anomalyco/blood/releases/download/v${{ version }}/blood-${{ version }}-linux-x86_64.tar.gz
+      sha256: 1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
+  - if: linux and aarch64
+    then:
+      url: https://github.com/anomalyco/blood/releases/download/v${{ version }}/blood-${{ version }}-linux-arm64.tar.gz
+      sha256: 248d179c4d42c238a05ab8508b5de2c9ee32782290532274e8056393e46d1e90
+  - if: osx and arm64
+    then:
+      url: https://github.com/anomalyco/blood/releases/download/v${{ version }}/blood-${{ version }}-macos-arm64.tar.gz
+      sha256: 7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128
+
+build:
+  number: 0
+  # Upstream publishes no Windows or Intel macOS archives.
+  skip:
+    - win
+    - osx and x86_64
+  dynamic_linking:
+    # Prebuilt upstream binaries; keep them byte-identical.
+    binary_relocation: false
+  prefix_detection:
+    ignore: true
+  script:
+    - mkdir -p $PREFIX/libexec/blood $PREFIX/bin
+    - cp -R blood blood-dev std-store share $PREFIX/libexec/blood/
+    - if: osx
+      then:
+        - ln -s ../libexec/blood/blood $PREFIX/bin/blood
+        - ln -s ../libexec/blood/blood-dev $PREFIX/bin/blood-dev
+      else:
+        - install -m 755 $RECIPE_DIR/blood-cc.sh $PREFIX/libexec/blood/cc
+        - install -m 755 $RECIPE_DIR/blood.sh $PREFIX/bin/blood
+        - install -m 755 $RECIPE_DIR/blood.sh $PREFIX/bin/blood-dev
+
+requirements:
+  run:
+    # Blood compiles through Clang 16+ and links with lld.
+    - clang >=16
+    - lld >=16
+  run_constraints:
+    - if: linux
+      then: __glibc >=2.27
+    - if: osx
+      then: __osx >=15
+
+tests:
+  - script:
+      - blood --version
+      - blood --version | grep -F "blood ${{ version }}"
+      - test -s $PREFIX/libexec/blood/std-store/sysroot.k2
+  - script:
+      # The upstream toolchain check: a new project must check, test, build and run.
+      - export HOME=$PWD/home
+      - mkdir -p $HOME
+      - blood new hello
+      - cd hello && blood check && blood test && blood build && blood run
+
+about:
+  homepage: https://blood-lang.org
+  repository: https://github.com/anomalyco/blood
+  documentation: https://github.com/anomalyco/blood/tree/HEAD/docs/guide
+  license: MIT
+  license_file:
+    - LICENSE
+    - THIRD-PARTY-NOTICES.md
+    - UNICODE-LICENSE.txt
+  summary: A memory-safe systems programming language that compiles to native code and WebAssembly
+  description: |
+    Blood is a systems programming language with ownership checked at compile time, no garbage
+    collector, structured concurrency and service-based testing. It is early pre-alpha with no
+    backward compatibility before 1.0; its cryptography and TLS libraries are unaudited.
+    On macOS, Blood also needs the Xcode Command Line Tools.
+
+extra:
+  recipe-maintainers:
+    - edmundmiller
