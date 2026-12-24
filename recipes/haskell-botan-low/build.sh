@@ -36,6 +36,12 @@ ghc --make -O0 ${SETUP_OPTS} -outputdir setup-build Setup.hs -o Setup
 DB="${PREFIX_ROOT}/lib/haskell/package.conf.d"
 ghc-pkg recache --package-db="${DB}"
 
+# osx: hsc2hs helpers link libbotan-3 via @rpath without an rpath to PREFIX/lib
+HSC_OPTS=()
+if [[ "${target_platform}" == osx-* ]]; then
+  HSC_OPTS=("--hsc2hs-options=--lflag=-Wl,-rpath,${PREFIX}/lib")
+fi
+
 # shellcheck disable=SC2086
 # strip shared libs (cabal default leaves them unstripped)
 # botan-bindings must come from the host db as an installed package, never a private build
@@ -48,6 +54,7 @@ ghc-pkg recache --package-db="${DB}"
   --extra-lib-dirs="${PREFIX_ROOT}/lib" \
   --ghc-option=-optl-L"${PREFIX_ROOT}/lib" \
   --enable-library-stripping \
+  ${HSC_OPTS[@]+"${HSC_OPTS[@]}"} \
   ${LINK_OPTS}
 
 ./Setup build -v1

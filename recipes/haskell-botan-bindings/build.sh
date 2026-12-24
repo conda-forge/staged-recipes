@@ -32,7 +32,18 @@ ghc --make -O0 ${SETUP_OPTS} -outputdir setup-build Setup.hs -o Setup
 # no --with-gcc: ghc settings pass clang-style --target= flags that gcc rejects; use ghc's own C compiler
 
 # pkgconf finds botan-3.pc in the host prefix
-export PKG_CONFIG_PATH="${PREFIX_ROOT}/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+# pkg-config path separator: ';' on non-unix, ':' elsewhere
+PKG_SEP=':'
+if [[ "${target_platform}" == win-* ]]; then
+  PKG_SEP=';'
+fi
+export PKG_CONFIG_PATH="${PREFIX_ROOT}/lib/pkgconfig${PKG_CONFIG_PATH:+${PKG_SEP}${PKG_CONFIG_PATH}}"
+
+# osx: hsc2hs helpers link libbotan-3 via @rpath without an rpath to PREFIX/lib
+HSC_OPTS=()
+if [[ "${target_platform}" == osx-* ]]; then
+  HSC_OPTS=("--hsc2hs-options=--lflag=-Wl,-rpath,${PREFIX}/lib")
+fi
 
 # shellcheck disable=SC2086
 # strip shared libs (cabal default leaves them unstripped)
@@ -47,6 +58,7 @@ export PKG_CONFIG_PATH="${PREFIX_ROOT}/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CO
   --extra-lib-dirs="${PREFIX_ROOT}/lib" \
   --ghc-option=-optl-L"${PREFIX_ROOT}/lib" \
   --enable-library-stripping \
+  ${HSC_OPTS[@]+"${HSC_OPTS[@]}"} \
   ${LINK_OPTS}
 
 ./Setup build -v1
