@@ -1,0 +1,97 @@
+schema_version: 1
+
+context:
+  name: haskell-botan-bindings
+  version: "0.3.0.0"
+  hs_name: botan-bindings
+  ghc_version: "9.6.7"
+  # m2- prefix for msys2 tool packages on non-unix, plain conda-forge names on unix
+  m2: ${{ "m2-" if win else "" }}
+  # ghc abi dir name (only meaningful on unix)
+  hs_abi: ${{ ("aarch64" if aarch64 else "x86_64") ~ "-" ~ ("osx" if osx else "linux") ~ "-ghc-" ~ ghc_version }}
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://hackage.haskell.org/package/${{ hs_name }}-${{ version }}/${{ hs_name }}-${{ version }}.tar.gz
+  sha256: b6c6ab21cdcb71428f812599fb17063d618ed9ff4e17a4961c1ea7997fef258c
+
+build:
+  number: 0
+  dynamic_linking:
+    overlinking_behavior: error
+    # libHS*.so live in ghc's own lib dir (ghc is a run dep) and in lib/haskell/<abi>
+    rpaths:
+      - lib/
+      - lib/ghc-${{ ghc_version }}/lib/${{ hs_abi }}/
+      - lib/haskell/${{ hs_abi }}/
+  script:
+    file: build.sh
+    interpreter: bash
+    env:
+      HS_NAME: ${{ hs_name }}
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ghc ==${{ ghc_version }}
+    - pkgconf
+    - ${{ m2 }}bash
+    - ${{ m2 }}coreutils
+    - ${{ m2 }}sed
+    - ${{ m2 }}grep
+    - if: win
+      then:
+        - m2-gawk
+  host:
+    - libbotan >=3.14.1
+    - ghc ==${{ ghc_version }}
+  run:
+    # shared libHS*.so need ghc's runtime libs; swap for a runtime-only ghc output once it exists (exact ghc pin/run_exports pending board design)
+    - libbotan
+    - ghc ==${{ ghc_version }}
+
+tests:
+  - package_contents:
+      files:
+        - if: unix
+          then:
+            - lib/haskell/package.conf.d/botan-bindings-0.3.0.0.conf
+          else:
+            - Library/lib/haskell/package.conf.d/botan-bindings-0.3.0.0.conf
+  - requirements:
+      run:
+        - ghc ==${{ ghc_version }}
+        - if: win
+          then:
+            - ${{ m2 }}bash
+            - ${{ m2 }}coreutils
+            - ${{ m2 }}grep
+    files:
+      recipe:
+        - testing/Main.hs
+        - testing/test_botan_bindings.sh
+    script:
+      file: testing/test_botan_bindings.sh
+      interpreter: bash
+      env:
+        PREFIX_SUBDIR: ${{ '/Library' if win else '' }}
+        IS_UNIX: ${{ 1 if unix else 0 }}
+        # non-unix: ghc windres wrapper mangles manifest paths
+        GHC_EXE_OPTS: ${{ '-fno-embed-manifest' if win else '' }}
+
+about:
+  homepage: https://hackage.haskell.org/package/botan-bindings
+  repository: https://github.com/haskell-cryptography/botan
+  license: BSD-3-Clause
+  license_file: LICENSE
+  summary: Raw Botan bindings (Haskell)
+  description: |
+    Haskell raw FFI bindings to the Botan 3 cryptography library C interface.
+
+extra:
+  recipe-maintainers:
+    - MementoRC
