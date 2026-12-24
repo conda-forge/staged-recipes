@@ -1,0 +1,115 @@
+schema_version: 1
+
+context:
+  version: "1.20.0"
+  cmake_args: ${{ "%CMAKE_ARGS%" if win else "${CMAKE_ARGS}" }}
+
+recipe:
+  name: nghttp3
+  version: ${{ version }}
+
+source:
+  url: https://github.com/ngtcp2/nghttp3/releases/download/v${{ version }}/nghttp3-${{ version }}.tar.xz
+  sha256: f1a1e398cf4351e9f9949165cb8e5051888762e1c69dc0b0d47deb348d1d7864
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: libnghttp3
+    build:
+      script:
+        - cmake -G Ninja -S . -B build-shared ${{ cmake_args }} -DENABLE_LIB_ONLY=ON -DENABLE_STATIC_LIB=OFF
+        - cmake --build build-shared
+        - cmake --install build-shared
+      files:
+        exclude:
+          - "**/share/doc/**"
+      dynamic_linking:
+        overlinking_behavior: error
+        overdepending_behavior: error
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        # The regular cmake depends on libcurl, which is meant to use this package.
+        - cmake-no-system
+        - ninja
+      run_exports:
+        - ${{ pin_subpackage('libnghttp3') }}
+    tests:
+      - package_contents:
+          strict: true
+          files:
+            - etc/conda/test-files/**
+            - if: win
+              then:
+                - Library/bin/nghttp3.dll
+                - Library/include/nghttp3/*.h
+                - Library/lib/nghttp3.lib
+                - Library/lib/cmake/nghttp3/*.cmake
+                - Library/lib/pkgconfig/libnghttp3.pc
+              else:
+                - include/nghttp3/*.h
+                - lib/libnghttp3.*
+                - lib/cmake/nghttp3/*.cmake
+                - lib/pkgconfig/libnghttp3.pc
+      - script:
+          - cmake -G Ninja -S test -B build ${{ cmake_args }}
+          - cmake --build build
+          - ctest --test-dir build --output-on-failure
+        files:
+          recipe:
+            - test/
+        requirements:
+          run:
+            - ${{ compiler('c') }}
+            - ${{ stdlib('c') }}
+            - cmake-no-system
+            - ninja
+
+  - package:
+      name: libnghttp3-static
+    build:
+      skip: win
+      script:
+        - cmake -G Ninja -S . -B build-static ${{ cmake_args }} -DENABLE_LIB_ONLY=ON -DENABLE_SHARED_LIB=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+        - cmake --build build-static
+        - if: build_platform == target_platform
+          then:
+            - cmake --build build-static --target check
+        - cmake --install build-static
+      files:
+        - lib/libnghttp3.a
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - cmake-no-system
+        - ninja
+      run:
+        - ${{ pin_subpackage('libnghttp3', exact=True) }}
+    tests:
+      - package_contents:
+          strict: true
+          files:
+            - lib/libnghttp3.a
+
+about:
+  homepage: https://nghttp2.org/nghttp3/
+  license: MIT
+  license_file:
+    - COPYING
+    - lib/sfparse/COPYING
+  summary: HTTP/3 library written in C
+  description: |
+    nghttp3 is an implementation of the HTTP/3 mapping over QUIC (RFC 9114) and
+    of QPACK header compression (RFC 9204) in C. It does not depend on any
+    particular QUIC transport implementation.
+  documentation: https://nghttp2.org/nghttp3/
+  repository: https://github.com/ngtcp2/nghttp3
+
+extra:
+  recipe-maintainers:
+    - chrisburr
