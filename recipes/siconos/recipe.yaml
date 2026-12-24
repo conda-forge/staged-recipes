@@ -1,0 +1,130 @@
+context:
+  name: siconos
+  version: "2026.12.1"
+  # Release tags use '-' (2026-12), conda versions '.' (2026.12).
+  tag: ${{ version | replace(".", "-") }}
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://github.com/siconos/siconos/archive/refs/tags/${{ tag }}.tar.gz
+  sha256: 52bdc36683f562824dd4ae6b92f845e8933423ac32b95b4da1674a8db6515a28
+
+build:
+  number: 0
+  skip:
+    - win
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ compiler('fortran') }}  # LSODAR, Hem5 (EventDriven integrators)
+    - ${{ stdlib('c') }}
+    - cmake >=3.24
+    - ninja
+    - make  # siconos' install step runs ${CMAKE_MAKE_PROGRAM} python-install
+  host:
+    - python
+    - pip
+    - setuptools
+    - wheel
+    - numpy
+    - pybind11 >=3.0.2
+    - libboost-devel >=1.75  # BoostConfig.cmake (siconos uses the headers only)
+    - eigen
+    - suitesparse
+    - libblas
+    - libcblas
+    - liblapack
+    - liblapacke
+    - gmp
+    - hdf5
+    - bullet-cpp
+    - lp_solve
+    - nlohmann_json  # included by the public header kernel/src/algebra/io.hpp
+  run:
+    - python
+    - lp_solve  # no run_exports in conda-forge
+    - numpy
+    - scipy
+    - h5py
+    - lxml
+    - packaging
+    - matplotlib-base
+    # C++ users compile against the installed headers (siconos command, find_package(siconos))
+    - libboost-devel >=1.75
+    - eigen
+    - nlohmann_json
+  ignore_run_exports:
+    from_package:
+      - libboost-devel
+      - eigen
+
+tests:
+  - python:
+      imports:
+        - siconos
+        - siconos.numerics
+        - siconos.modeling
+        - siconos.simulation
+        - siconos.integrators
+        - siconos.nonsmooth_formulations
+        - siconos.geometry
+        - siconos.mechanics.collision.bullet
+        - siconos.io.mechanics_hdf5
+        - siconos.io.mechanics_run
+      pip_check: false
+  - script:
+      - python test_fc3d.py
+      - test -f $PREFIX/include/siconos/SiconosConfig.h
+      - test -f $PREFIX/lib/cmake/siconos-${{ version }}/siconos-config.cmake
+    files:
+      recipe:
+        - test_fc3d.py
+  # C++ users: find_package(siconos) (headers, CMake config, nlohmann_json, Eigen, Boost
+  # found in the environment) and the siconos command on a C++ driver.
+  - script:
+      - cmake -S cxx_test -B build -G Ninja ${CMAKE_ARGS} -DCMAKE_BUILD_TYPE=Release
+      - cmake --build build
+      - ./build/consumer
+      # Ninja: no make in the test environment.
+      - cd cxx_test && siconos --generator Ninja main.cpp
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ compiler('c') }}
+      run:
+        - cmake
+        - ninja
+    files:
+      recipe:
+        - cxx_test/
+
+about:
+  homepage: https://nonsmooth.gricad-pages.univ-grenoble-alpes.fr/siconos/
+  repository: https://github.com/siconos/siconos
+  documentation: https://nonsmooth.gricad-pages.univ-grenoble-alpes.fr/siconos/
+  # Siconos is Apache-2.0; the bundled externals compiled in the package (Hairer, netlib, SOL
+  # lumod, sort, Boost headers) are BSD-3-Clause, MIT and BSL-1.0 (REUSE.toml). The sources
+  # of externals/optim_misc, not open source, are not compiled (WITH_NONFREE_EXTERNALS=OFF).
+  license: Apache-2.0 AND BSD-3-Clause AND MIT AND BSL-1.0
+  license_file:
+    - COPYING
+    - LICENSES/Apache-2.0.txt
+    - LICENSES/BSD-3-Clause.txt
+    - LICENSES/MIT.txt
+    - LICENSES/BSL-1.0.txt
+  summary: Modeling and simulation of nonsmooth dynamical systems.
+  description: |
+    Siconos is an open-source scientific software for modeling and simulating
+    nonsmooth dynamical systems: mechanical systems with contact and friction
+    (rigid and deformable bodies), switched electrical circuits, sliding mode
+    control... It provides C (numerics: LCP, MLCP, friction-contact solvers),
+    C++ (kernel, mechanics, control) libraries and Python bindings.
+
+extra:
+  recipe-maintainers:
+    - vacary
