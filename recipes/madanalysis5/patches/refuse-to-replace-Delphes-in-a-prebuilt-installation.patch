@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Matthew Feickert <matthew.feickert@cern.ch>
+Date: Tue, 15 Dec 2026 22:54:15 -0700
+Subject: [PATCH] Refuse to replace Delphes in a prebuilt installation
+
+"install delphesMA5tune" and "install PADForMA5tune" first deactivate
+Delphes, which renames tools/delphes to tools/DEACT_delphes. In a prebuilt
+installation that directory belongs to the package manager, so MadAnalysis 5
+then reports Delphes as deactivated until the package is reinstalled, even if
+the download of DelphesMA5tune fails. "install delphes" would replace it.
+
+In prebuilt mode, refuse to install Delphes, DelphesMA5tune or the
+PADForMA5tune, and to deactivate Delphes, with an error that says why.
+---
+ madanalysis/install/install_manager.py | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/madanalysis/install/install_manager.py b/madanalysis/install/install_manager.py
+index b7fac6a..c765e2b 100644
+--- a/madanalysis/install/install_manager.py
++++ b/madanalysis/install/install_manager.py
+@@ -36,10 +36,30 @@ class InstallManager():
+         self.logger = logging.getLogger('MA5')
+         self.chrono = Chronometer()
+ 
++    def RefusedInPrebuilt(self, package):
++        # In a pre-built installation Delphes belongs to the installation.
++        # Installing Delphes would replace it, and installing DelphesMA5tune
++        # (also done for PADForMA5tune) deactivates it by renaming its
++        # directory.
++        if not self.main.session_info.prebuilt:
++            return False
++        if package=='delphes':
++            self.logger.error('Delphes is part of this pre-built installation of '
++                'MadAnalysis 5 and cannot be installed, deactivated or replaced.')
++        elif package in ['delphesma5tune', 'padforma5tune']:
++            self.logger.error('DelphesMA5tune and the PADForMA5tune are not '
++                'available in this pre-built installation of MadAnalysis 5, as '
++                'installing them would deactivate its Delphes.')
++        else:
++            return False
++        return True
++
+     def Execute(self, rawpackage):
+ 
+         # Selection of the package
+         package=rawpackage.lower()
++        if self.RefusedInPrebuilt(package):
++            return False
+         if package=='zlib':
+             from madanalysis.install.install_zlib import InstallZlib
+             installer=InstallZlib(self.main)
+@@ -235,6 +255,9 @@ class InstallManager():
+ 
+     def Deactivate(self, rawpackage):
+         package=rawpackage.lower()
++        # Deactivating Delphes is the first step of installing DelphesMA5tune
++        if package=='delphes' and self.RefusedInPrebuilt('delphesma5tune'):
++            return False
+         if package in ['delphes', 'delphesma5tune']:
+             from madanalysis.install.install_delphes import InstallDelphes
+             installer=InstallDelphes(self.main,package)
