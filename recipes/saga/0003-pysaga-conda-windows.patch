@@ -1,0 +1,29 @@
+--- a/saga-gis/src/accessories/python/__init__.py
++++ b/saga-gis/src/accessories/python/__init__.py
+@@ -49,6 +49,12 @@
+ if os.name == 'nt': # Windows
+ 	SAGA_Path = os.getenv('SAGA_PATH')
+ 	if not SAGA_Path:
++		# conda: saga_api.dll, the tools and conda's DLLs are in <prefix>\Library\bin
++		import sys
++		_conda = os.path.join(sys.prefix, 'Library', 'bin')
++		if os.path.isfile(os.path.join(_conda, 'saga_api.dll')):
++			SAGA_Path = _conda
++	if not SAGA_Path:
+ 		SAGA_Path = os.path.split(os.path.dirname(__file__))[0]
+ 
+ 	if 'add_dll_directory' in dir(os):
+--- a/saga-gis/src/saga_core/saga_api/saga_api_python/CMakeLists.txt
++++ b/saga-gis/src/saga_core/saga_api/saga_api_python/CMakeLists.txt
+@@ -67,7 +67,10 @@
+ 		target_link_libraries(saga_api_python saga_api)
+ 		target_link_libraries(saga_api_python ${Python_LIBRARIES})
+ 
+-		if(MSVC)
++		# the MSVC branch copies from Release\, which only multi-config generators
++		# (Visual Studio) produce; single-config ones (Ninja) take the regular branch
++		get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
++		if(MSVC AND _multi_config)
+ 			set_property(TARGET saga_api_python PROPERTY OUTPUT_NAME saga_api_python)
+ 
+ 			string(REPLACE "/" "\\" PySAGA_TARGET "\"${CMAKE_BINARY_DIR}/saga_x64/PySAGA\"")
