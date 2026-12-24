@@ -1,0 +1,90 @@
+schema_version: 1
+
+context:
+  name: pygeofetch
+  version: "2.7.4.4"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/p/pygeofetch/pygeofetch-${{ version }}.tar.gz
+  sha256: b6be63da3981f7cbe07e4f5feaff58e127f808e921967b8b8d4cda56d46ed443
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    entry_points:
+      - pygeofetch = pygeofetch.cli.main:cli
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - setuptools >=68
+    - wheel
+    - pip
+  run:
+    # the core dependencies of pyproject.toml; keep the two lists the same
+    - python >=${{ python_min }}
+    - httpx >=0.27
+    - pydantic >=2.5
+    - pydantic-settings >=2.1
+    - rich
+    - click >=8.1
+    - pyyaml >=6.0
+    - cryptography >=42.0
+    - keyring >=24.3
+    - tenacity >=8.2
+    - python-dateutil >=2.9
+    - requests >=2.31
+    - anyio >=4.2
+    - numpy >=1.26
+    - tqdm >=4.66
+
+tests:
+  - python:
+      imports:
+        - pygeofetch
+        - pygeofetch.cli.main
+        - pygeofetch.providers
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - requirements:
+      run:
+        - python ${{ python_min }}.*
+    script:
+      - pygeofetch --help
+      - pygeofetch --version
+      # the package's own version and its metadata must agree
+      - python -c "import importlib.metadata as m, pygeofetch as p; assert p.__version__ == m.version('pygeofetch'), (p.__version__, m.version('pygeofetch'))"
+      # a fresh install without the optional extras must import and build a client
+      - python -c "from pygeofetch import PyGeoFetch; PyGeoFetch()"
+  - requirements:
+      run:
+        - python ${{ python_min }}.*
+        - rasterio >=1.3
+        - shapely >=2.0
+        - pyproj >=3.6
+        - scipy >=1.12
+        - xarray >=2024.1
+        - h5py
+    script:
+      # the InSAR modules with the conda packages that replace pip's [geo,insar] extras
+      - python -c "import pygeofetch.insar as i; from pygeofetch.insar import MapGrid, plan_pairs, read_gunw_wrapped, read_geocoded_pair, alos2"
+
+about:
+  homepage: https://github.com/EOCoreINT/pygeofetch
+  repository: https://github.com/EOCoreINT/pygeofetch
+  documentation: https://pygeofetch.readthedocs.io
+  summary: Search, check, download and process satellite data from many providers, with a Python InSAR chain
+  license: MIT
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - appiahkubis14
