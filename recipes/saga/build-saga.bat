@@ -48,3 +48,17 @@ xcopy /s /i /q /y saga-gis\src\accessories\toolchains\*.xml "%LIBRARY_BIN%\tools
 if errorlevel 1 exit 1
 xcopy /s /i /q /y saga-gis\src\accessories\resources "%LIBRARY_BIN%\resources\"
 if errorlevel 1 exit 1
+
+:: SAGA reads these from the program's folder on Windows: the projection
+:: database (saga_cmd uses it too), the tip of the day, the translations. The
+:: install rules put the first three in share\saga; with Visual Studio a post-build
+:: step copies them next to the programs, which Ninja builds skip (patch 0004).
+move /y "%LIBRARY_PREFIX%\share\saga\saga.srs" "%LIBRARY_BIN%\"
+if errorlevel 1 exit 1
+move /y "%LIBRARY_PREFIX%\share\saga\saga_preferences.srs" "%LIBRARY_BIN%\"
+if errorlevel 1 exit 1
+move /y "%LIBRARY_PREFIX%\share\saga\saga_tip.txt" "%LIBRARY_BIN%\saga_gui.tip"
+if errorlevel 1 exit 1
+copy /y saga-gis\src\saga_core\saga_gui\res\saga.*.txt "%LIBRARY_BIN%\"
+if errorlevel 1 exit 1
+rmdir "%LIBRARY_PREFIX%\share\saga"
