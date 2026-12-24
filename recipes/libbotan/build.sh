@@ -24,7 +24,7 @@ if [[ "${BOTAN_OS}" == linux ]]; then
 fi
 
 python configure.py \
-    "${BOTAN_OS_FEATURES[@]}" \
+    ${BOTAN_OS_FEATURES[@]+"${BOTAN_OS_FEATURES[@]}"} \
     --prefix="${PREFIX}" \
     --os="${BOTAN_OS}" \
     --cpu="${BOTAN_CPU}" \
