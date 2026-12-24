@@ -56,7 +56,7 @@ includedir=\${prefix}/include
 
 Name: Botan
 Description: Crypto and TLS for Modern C++
-Version: ${PKG_VERSION}
+Version: ${BOTAN_VERSION}
 
 Libs: -L\${libdir} -lbotan-3
 Cflags: -I\${includedir}/botan-3
