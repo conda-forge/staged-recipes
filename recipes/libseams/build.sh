@@ -31,9 +31,8 @@ export SEAMS_STRIP_SCRIPT_DIR="${SRC_DIR}/scripts"
 # shellcheck source=/dev/null
 . "${SEAMS_STRIP_SCRIPT_DIR}/strip_compiler_opt_flags.sh"
 
-# Eigen, Highway and linkcell are conda-forge packages. Backends with
-# no conda-forge build, or whose newest upstream release is still the
-# broken one, stay off. nodownload makes a missing subproject an error
+# Eigen, Highway and linkcell are conda-forge packages, and the optional
+# backends stay off. nodownload makes a missing subproject an error
 # instead of a fetch.
 # shellcheck disable=SC2086
 meson setup build ${MESON_ARGS} \
