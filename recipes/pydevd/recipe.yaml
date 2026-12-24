@@ -1,5 +1,5 @@
 context:
-  version: "3.4.1"
+  version: "4.0.0"
 
 package:
   name: pydevd
@@ -8,13 +8,10 @@ package:
 source:
   # The PyPI sdist lacks the sys.monitoring extension source needed on Python 3.12+
   url: https://github.com/fabioz/PyDev.Debugger/archive/refs/tags/pydev_debugger_${{ version | replace('.', '_') }}.tar.gz
-  sha256: 5b88bd7a33e87f5f1d17126145731d8e3f2afa89e73750eabc1bf4ad62df27c1
+  sha256: 3e75c2306a7340ca3a396300ab4084b8edca0d735917a4892cba562cc726383d
 
 build:
   number: 0
-  python:
-    entry_points:
-      - pydevd = pydevd:main
   script:
     # Drop the prebuilt binaries shipped upstream; everything is rebuilt below.
     - if: unix
@@ -33,6 +30,8 @@ build:
     - if: unix
       then:
         - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+        # setup.py also installs a copy in $PREFIX; keep only the site-packages one.
+        - rm -rf "$PREFIX/pydevd_attach_to_process"
     - if: win
       then:
         - del /q pydevd_attach_to_process\*.dll
@@ -40,20 +39,20 @@ build:
         - del /q pydevd_attach_to_process\*.dylib
         - if exist pydevd_attach_to_process\*.exe del /q pydevd_attach_to_process\*.exe
         - cd pydevd_attach_to_process\windows
-        - cl -DUNICODE -D_UNICODE /EHsc /O1 /LD /MD attach.cpp /link /GUARD:CF /out:..\attach_amd64.dll
+        - cl -DUNICODE -D_UNICODE /EHsc /O1 /LD /MD /guard:cf attach.cpp /link /GUARD:CF /out:..\attach_amd64.dll
         - if errorlevel 1 exit 1
-        - cl -DUNICODE -D_UNICODE /EHsc /O1 /LD /MD /D BITS_64 run_code_on_dllmain.cpp /link /GUARD:CF /out:..\run_code_on_dllmain_amd64.dll
+        - cl -DUNICODE -D_UNICODE /EHsc /O1 /LD /MD /guard:cf run_code_on_dllmain.cpp /link /GUARD:CF /out:..\run_code_on_dllmain_amd64.dll
         - if errorlevel 1 exit 1
-        - cl /EHsc /O1 /MD inject_dll.cpp /link /GUARD:CF /out:..\inject_dll_amd64.exe
+        - cl /EHsc /O1 /MD /guard:cf inject_dll.cpp /link /GUARD:CF /out:..\inject_dll_amd64.exe
         - if errorlevel 1 exit 1
         - cd ..\..
         - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
         - if errorlevel 1 exit 1
-        # setup.py installs two copies of this folder and skips .exe files.
-        # Windows imports the one in %PREFIX%, so copy the injector to both.
+        # setup.py skips .exe files, so copy the injector by hand.
         - copy pydevd_attach_to_process\inject_dll_amd64.exe %SP_DIR%\pydevd_attach_to_process\
         - if errorlevel 1 exit 1
-        - copy pydevd_attach_to_process\inject_dll_amd64.exe %PREFIX%\pydevd_attach_to_process\
+        # setup.py also installs a copy in %PREFIX%; keep only the site-packages one.
+        - rmdir /s /q %PREFIX%\pydevd_attach_to_process
         - if errorlevel 1 exit 1
 
 requirements:
@@ -100,6 +99,11 @@ about:
   license: EPL-1.0 AND BSD-3-Clause AND MIT AND Apache-2.0
   license_file:
     - LICENSE-EPL
+    - LICENSE-APACHE
+    - LICENSE-winappdbg
+    - LICENSE-IPython
+    - LICENSE-MIT-notices
+    - _pydevd_frame_eval/vendored/bytecode-0.13.0.dev0.dist-info/COPYING
 
 extra:
   recipe-maintainers:
