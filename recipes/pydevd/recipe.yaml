@@ -12,6 +12,7 @@ source:
 
 build:
   number: 0
+  skip: match(python, "<3.11")
   python:
     # Needed for Windows: the .exe that pip writes fails with exit code 1 and no output.
     entry_points:
@@ -21,13 +22,19 @@ build:
     - if: unix
       then:
         - rm -f pydevd_attach_to_process/*.exe pydevd_attach_to_process/*.dll pydevd_attach_to_process/*.dylib pydevd_attach_to_process/*.so
-    - if: linux and x86_64
+    - if: linux
       then:
-        - $CXX $CXXFLAGS $LDFLAGS -std=c++11 -shared -fPIC -nostartfiles pydevd_attach_to_process/linux_and_mac/attach.cpp -o pydevd_attach_to_process/attach_linux_amd64.so -ldl
-    - if: linux and aarch64
-      then:
-        - $CXX $CXXFLAGS $LDFLAGS -std=c++11 -shared -fPIC -nostartfiles pydevd_attach_to_process/linux_and_mac/attach.cpp -o pydevd_attach_to_process/attach_linux_aarch64.so -ldl
-    # The loader expects the name attach.dylib on both macOS architectures.
+        - |
+          case "${target_platform}" in
+            linux-64)      ARCH_SUFFIX="amd64" ;;
+            linux-aarch64) ARCH_SUFFIX="aarch64" ;;
+            linux-ppc64le) ARCH_SUFFIX="ppc64le" ;;
+            *) echo "Unsupported Linux target_platform: ${target_platform}" >&2; exit 1 ;;
+          esac
+          $CXX $CXXFLAGS $LDFLAGS -std=c++11 -shared -fPIC -nostartfiles \
+            pydevd_attach_to_process/linux_and_mac/attach.cpp \
+            -o "pydevd_attach_to_process/attach_linux_${ARCH_SUFFIX}.so" -ldl
+    # The loader expects the name attach.dylib on all macOS architectures.
     - if: osx
       then:
         - $CXX $CXXFLAGS $LDFLAGS -std=c++11 -D_REENTRANT -dynamiclib -fPIC -nostartfiles -undefined dynamic_lookup pydevd_attach_to_process/linux_and_mac/attach.cpp -o pydevd_attach_to_process/attach.dylib -lc
@@ -36,7 +43,7 @@ build:
         - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
         # setup.py also installs a copy in $PREFIX; keep only the site-packages one.
         - rm -rf "$PREFIX/pydevd_attach_to_process"
-    - if: win
+    - if: win and x86_64
       then:
         - del /q pydevd_attach_to_process\*.dll
         - del /q pydevd_attach_to_process\*.so
@@ -58,6 +65,9 @@ build:
         # setup.py also installs a copy in %PREFIX%; keep only the site-packages one.
         - rmdir /s /q %PREFIX%\pydevd_attach_to_process
         - if errorlevel 1 exit 1
+    - if: win and not x86_64
+      then:
+        - echo "Unsupported Windows target_platform: %target_platform%" && exit 1
 
 requirements:
   build:
@@ -70,10 +80,11 @@ requirements:
         - cross-python_${{ target_platform }}
   host:
     - python
+    - cython
     - pip
     - setuptools
   run:
-    - python
+    - python >=3.11
 
 tests:
   - python:
@@ -90,6 +101,7 @@ tests:
       pip_check: true
   - script:
       - pydevd --help
+      - pydevd --version
       # The attach library must exist under the name the loader looks for
       - python -c "from pydevd_attach_to_process.add_code_to_python_process import get_target_filename as f; assert f(True)"
       - if: win
