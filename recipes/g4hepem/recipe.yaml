@@ -1,0 +1,75 @@
+schema_version: 1
+
+context:
+  version: "20261211"
+
+package:
+  name: g4hepem
+  version: ${{ version }}
+
+source:
+  url: https://github.com/Geant4/g4hepem/archive/refs/tags/${{ version }}.tar.gz
+  sha256: 3409a5f9a4817d97c90358cbb10ff2833a9c1a20aae49234be3fc3322cc5f129
+
+build:
+  number: 0
+  skip:
+    - win
+    # G4HepEmTrackingManager needs G4VTrackingManager (Geant4 >=11.0); against
+    # older Geant4 the build silently leaves it out
+    - match(geant4, "<11")
+  script:
+    # The G4VTrackingManager compile check links Geant4's targets, which fails to
+    # configure with HDF5 >=2 (it defines hdf5::hdf5 as an ALIAS, which try_compile
+    # cannot import). The answer is known, since Geant4 <11 is skipped above.
+    - cmake -S . -B build -GNinja ${CMAKE_ARGS} -DCMAKE_BUILD_TYPE=Release -DG4HepEm_GEANT4_BUILD=ON -DBUILD_TESTING=OFF -DG4HepEm_HAS_G4VTRACKINGMANAGER=ON
+    - cmake --build build
+    - cmake --install build
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+  host:
+    - geant4
+    - clhep
+    - xerces-c
+    # Geant4Config.cmake looks for the headers of these
+    - expat
+    - zlib
+    - freetype
+  ignore_run_exports:
+    # Only needed for Geant4Config.cmake; G4HepEm does not link them
+    by_name:
+      - xerces-c
+      - libexpat
+      - libfreetype6
+  run_exports:
+    # Releases are dates, with no ABI promise between them
+    - ${{ pin_subpackage('g4hepem', upper_bound='x') }}
+
+tests:
+  - package_contents:
+      lib:
+        - g4HepEm
+      include:
+        - G4HepEm/G4HepEmTrackingManager.hh
+      files:
+        - lib/cmake/G4HepEm/G4HepEmConfig.cmake
+
+about:
+  homepage: https://github.com/Geant4/g4hepem
+  repository: https://github.com/Geant4/g4hepem
+  license: Apache-2.0
+  license_file: LICENSE
+  summary: Compact Geant4 EM physics for HEP detector simulation (electron, positron and gamma)
+  description: |
+    G4HepEm is a compact, GPU-friendly implementation of the electromagnetic physics of
+    electrons, positrons and gammas needed for HEP detector simulation, usable from
+    Geant4 through a tracking manager.
+
+extra:
+  recipe-maintainers:
+    - chrisburr
