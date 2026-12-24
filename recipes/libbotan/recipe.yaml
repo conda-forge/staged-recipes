@@ -2,9 +2,11 @@ schema_version: 1
 
 context:
   version: "3.14.1"
+  library: ${{ "" if unix else "Library/" }}
+  exe: ${{ "" if unix else ".exe" }}
 
 recipe:
-  name: libbotan-split
+  name: botan-split
   version: ${{ version }}
 
 source:
@@ -14,8 +16,6 @@ source:
 build:
   number: 0
 
-# Configure, build, run the upstream test suite (native builds only) and install
-# once; the outputs below pick files out of the staged install.
 outputs:
   - staging:
       name: libbotan-split-build
@@ -29,7 +29,7 @@ outputs:
       - ${{ stdlib('c') }}
       - python
       - ninja
-      - if: win
+      - if: not unix
         then:
         - m2-bash
         - m2-coreutils
@@ -44,20 +44,15 @@ outputs:
     inherit: libbotan-split-build
     build:
       files:
+        - ${{ library }}include/botan-3/**
+        - ${{ library }}lib/pkgconfig/botan-3.pc
+        - ${{ library }}lib/cmake/Botan-3*/**
         - if: unix
           then:
-            - lib/libbotan-3.so*
-            - lib/libbotan-3*.dylib
-            - include/botan-3/**
-            - lib/pkgconfig/botan-3.pc
-            - lib/cmake/Botan-3*/**
-        - if: win
-          then:
-            - Library/bin/botan-3.dll
-            - Library/lib/botan-3.lib
-            - Library/include/botan-3/**
-            - Library/lib/pkgconfig/botan-3.pc
-            - Library/lib/cmake/Botan-3*/**
+            - ${{ library }}lib/libbotan-3{.so*,*.dylib}
+          else:
+            - ${{ library }}lib/botan-3.lib
+            - ${{ library }}bin/botan-3.dll
     requirements:
       host:
         - zlib
@@ -69,28 +64,17 @@ outputs:
     tests:
       - package_contents:
           lib:
-            - if: linux
-              then: botan-3
-            - if: osx
-              then: botan-3
-            - if: win
-              then: botan-3
+            - botan-3
           include:
             - botan-3/botan/version.h
           files:
-            - if: unix
-              then: lib/pkgconfig/botan-3.pc
-            - if: win
-              then: Library/lib/pkgconfig/botan-3.pc
-            - if: unix
-              then: lib/cmake/Botan-3.14.1/botan-config.cmake
-            - if: win
-              then: Library/lib/cmake/Botan-3.14.1/botan-config.cmake
+            - ${{ library }}lib/pkgconfig/botan-3.pc
+            - ${{ library }}lib/cmake/Botan-3.14.1/botan-config.cmake
       - if: unix
         then:
           requirements:
             run:
-              - pkg-config
+              - pkgconf
           script:
             - pkg-config --modversion botan-3 | grep -F "${{ version }}"
             - pkg-config --cflags --libs botan-3
@@ -118,10 +102,7 @@ outputs:
     inherit: libbotan-split-build
     build:
       files:
-        - if: unix
-          then: bin/botan
-        - if: win
-          then: Library/bin/botan.exe
+        - ${{ library }}bin/botan${{ exe }}
     requirements:
       host:
         - ${{ pin_subpackage("libbotan", exact=True) }}
@@ -132,15 +113,9 @@ outputs:
           bin:
             - botan
       - script:
-          - if: unix
-            then:
-              - botan version
-              - echo botan-test > test.txt
-              - botan hash --algo=SHA-256 test.txt
-            else:
-              - botan version
-              - echo botan-test> test.txt
-              - botan hash --algo=SHA-256 test.txt
+          - botan version
+          - echo botan-test > test.txt
+          - botan hash --algo=SHA-256 test.txt
 
 about:
   homepage: https://botan.randombit.net
@@ -156,3 +131,4 @@ about:
 extra:
   recipe-maintainers:
     - mementorc
+  feedstock-name: botan
