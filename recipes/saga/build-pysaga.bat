@@ -19,24 +19,24 @@ cmake -S saga-gis -B build-py -G Ninja %CMAKE_ARGS% ^
     -DWITH_MRMR=OFF ^
     -DPython_EXECUTABLE="%PYTHON%" ^
     -DPYTHON_INSTALL_DIR="%SP_DIR%"
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 
 cmake --build build-py --parallel %CPU_COUNT% --target saga_api_python
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 
 set "SRC=saga-gis\src\accessories\python"
 set "GEN=build-py\src\saga_core\saga_api\saga_api_python"
 set "DST=%SP_DIR%\PySAGA"
 mkdir "%DST%"
 copy /y "%GEN%\_saga_api*.pyd" "%DST%\"
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 copy /y "%GEN%\saga_api.py" "%DST%\"
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 for %%f in (__init__.py convert.py helper.py plot.py saga_api.pyi) do (
     copy /y "%SRC%\%%f" "%DST%\"
-    if errorlevel 1 exit 1
+    if !ERRORLEVEL! neq 0 exit 1
 )
 xcopy /s /i /q /y "%SRC%\data\*.py" "%DST%\data\"
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 xcopy /s /i /q /y "%SRC%\tools\*.py" "%DST%\tools\"
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1

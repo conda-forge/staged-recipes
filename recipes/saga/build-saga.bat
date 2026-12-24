@@ -20,13 +20,13 @@ cmake -S saga-gis -B build -G Ninja %CMAKE_ARGS% ^
     -DWITH_TOOL_DB_MYSQL=OFF ^
     -DWITH_TOOLS_RIEGL=OFF ^
     -DWITH_CLOUD_STORAGE=OFF
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 
 cmake --build build --parallel %CPU_COUNT%
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 
 cmake --install build
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 
 :: SAGA on Windows keeps everything in one folder: saga_api.dll next to the
 :: programs, the tool libraries in .\tools (toolchains included), its data in
@@ -34,31 +34,31 @@ if errorlevel 1 exit 1
 :: (SetDefaultDllDirectories), so that folder has to be the one with conda's
 :: DLLs: Library\bin. The install rules put the DLLs in lib instead.
 move /y "%LIBRARY_LIB%\saga_api.dll" "%LIBRARY_BIN%\"
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 move /y "%LIBRARY_LIB%\saga_gdi.dll" "%LIBRARY_BIN%\"
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 mkdir "%LIBRARY_BIN%\tools"
 move /y "%LIBRARY_LIB%\saga\*.dll" "%LIBRARY_BIN%\tools\"
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 :: what stays in lib\saga are the tools' import libraries: nothing links a tool
 rmdir /s /q "%LIBRARY_LIB%\saga"
 
 :: with MSVC the build installs neither the toolchains nor the resources
 xcopy /s /i /q /y saga-gis\src\accessories\toolchains\*.xml "%LIBRARY_BIN%\tools\toolchains\"
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 xcopy /s /i /q /y saga-gis\src\accessories\resources "%LIBRARY_BIN%\resources\"
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 
 :: SAGA reads these from the program's folder on Windows: the projection
 :: database (saga_cmd uses it too), the tip of the day, the translations. The
 :: install rules put the first three in share\saga; with Visual Studio a post-build
 :: step copies them next to the programs, which Ninja builds skip (patch 0004).
 move /y "%LIBRARY_PREFIX%\share\saga\saga.srs" "%LIBRARY_BIN%\"
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 move /y "%LIBRARY_PREFIX%\share\saga\saga_preferences.srs" "%LIBRARY_BIN%\"
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 move /y "%LIBRARY_PREFIX%\share\saga\saga_tip.txt" "%LIBRARY_BIN%\saga_gui.tip"
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 copy /y saga-gis\src\saga_core\saga_gui\res\saga.*.txt "%LIBRARY_BIN%\"
-if errorlevel 1 exit 1
+if %ERRORLEVEL% neq 0 exit 1
 rmdir "%LIBRARY_PREFIX%\share\saga"
