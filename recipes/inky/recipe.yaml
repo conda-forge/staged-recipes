@@ -12,6 +12,8 @@ package:
 source:
   url: https://pypi.org/packages/source/i/inky/inky-${{ version }}.tar.gz
   sha256: dc80a72ae0396d8c64c9a68000a43cd828382674b794cd52e4929c094b3f9020
+  patches:
+    - patches/0001-do-not-install-requirements-examples.patch
 
 build:
   number: 0
@@ -20,10 +22,7 @@ build:
     env:
       # The version comes from git tags, which the sdist does not have.
       UV_DYNAMIC_VERSIONING_BYPASS: ${{ version }}
-    content:
-      # Upstream installs this file at the top of site-packages.
-      - sed -i.bak '/^ *"requirements-examples.txt"$/d' pyproject.toml
-      - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+    content: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
 
 requirements:
   host:
@@ -43,14 +42,17 @@ requirements:
     - spidev
 
 tests:
-  - python:
-      python_version:
-        - ${{ python_min }}.*
-        - "*"
-      imports:
-        - inky
-        - inky.auto
-      pip_check: true
+  # staged-recipes builds noarch on every platform, but this installs on Linux only.
+  - if: linux
+    then:
+      - python:
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+          imports:
+            - inky
+            - inky.auto
+          pip_check: true
 
 about:
   summary: Python library for Pimoroni's Inky e-paper displays
