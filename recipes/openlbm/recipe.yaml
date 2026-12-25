@@ -1,0 +1,61 @@
+schema_version: 1
+context:
+  version: "0.2.0"
+package:
+  name: openlbm
+  version: ${{ version }}
+source:
+  url: https://files.pythonhosted.org/packages/35/60/45cdaef5754433b56d6281a02e553cf46091f7ce96b9b814c212d4274e78/openlbm-0.2.0.tar.gz
+  sha256: 04db09b876a30c3fd96345ec038da58e418591d84e439d7bbfec0022e6c45026
+build:
+  number: 0
+  skip:
+    - not (linux and x86_64)
+  script:
+    - export CMAKE_GENERATOR=Ninja
+    - export CMAKE_BUILD_PARALLEL_LEVEL="${CPU_COUNT:-2}"
+    - python -m pip install . --no-index --no-deps --no-build-isolation --no-cache-dir -vv -Ccmake.define.OPENLBM_NATIVE_ARCH=OFF
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake >=3.18
+    - ninja
+  host:
+    - python
+    - pip
+    - scikit-build-core >=0.10
+    - libgomp
+  run:
+    - python
+    - numpy >=1.24
+    - netcdf4 >=1.6
+    - xarray >=2023.1
+    - python-eccodes >=2.43.0
+    - libgomp
+tests:
+  - python:
+      imports:
+        - openlbm
+        - numpy
+        - netCDF4
+        - xarray
+        - eccodes
+      pip_check: true
+  - script:
+      - openlbm --help
+      - openlbm info -T 7 -L 5
+      - python -m eccodes selfcheck
+      - python installed_smoke.py --expected-version ${{ version }} --conda-prefix "$PREFIX"
+    files:
+      recipe:
+        - installed_smoke.py
+about:
+  homepage: https://github.com/zsy1207/OpenLBM
+  repository: https://github.com/zsy1207/OpenLBM
+  summary: Dry Linear Baroclinic Model with a C++20/OpenMP core and Python API
+  license: MIT
+  license_file: LICENSE
+extra:
+  recipe-maintainers:
+    - zsy1207
