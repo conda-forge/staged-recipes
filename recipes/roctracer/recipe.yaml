@@ -1,0 +1,114 @@
+schema_version: 1
+
+context:
+  version: "7.2.4"
+
+recipe:
+  name: roctracer-split
+  version: ${{ version }}
+
+source:
+  url: https://github.com/ROCm/rocm-systems/releases/download/rocm-${{ version }}/roctracer.tar.gz
+  sha256: 81149a68ad3424d9db0b177ba40c9e03903ad4d297477f76b860ba5b7ec66847
+  patches:
+    - disable_tests.patch
+    - skip_anon_struct_codegen.patch
+
+build:
+  number: 0
+  skip: not linux
+
+outputs:
+  - staging:
+      name: roctracer-build
+    build:
+      script: build.sh
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - ${{ compiler('cxx') }}
+        - cmake
+        - pkgconf
+        - ninja
+        - python ${{ python_min }}.*
+        - cppheaderparser
+      host:
+        # rocm-core is a host dependency by convention, see
+        # https://github.com/conda-forge/rocm-core-feedstock/issues/21
+        - rocm-core ${{ version }}.*
+        - rocr-runtime ${{ version }}.*
+        - hip-devel ${{ version }}.*
+
+  - package:
+      name: libroctracer
+    inherit: roctracer-build
+    build:
+      files:
+        include:
+          - "**/*"
+        exclude:
+          - include/**
+          - lib/*.a
+          - lib/cmake/**
+          - lib/pkgconfig/**
+          - share/pkgconfig/**
+          - share/doc/**
+    tests:
+      - package_contents:
+          lib:
+            - roctracer64
+            - roctx64
+          files:
+            not_exists:
+              - include/**
+              - lib/*.a
+
+  - package:
+      name: libroctracer-devel
+    inherit:
+      from: roctracer-build
+      run_exports: false
+    build:
+      files:
+        - include/**
+        - lib/*.a
+        - lib/cmake/**
+        - lib/pkgconfig/**
+        - share/pkgconfig/**
+        - share/doc/**
+    requirements:
+      run:
+        - hip-devel
+        - rocr-runtime
+        - ${{ pin_subpackage('libroctracer', exact=True) }}
+      run_exports:
+        - ${{ pin_subpackage('libroctracer', upper_bound='x.x') }}
+    tests:
+      - package_contents:
+          include:
+            - roctracer/roctracer.h
+            - roctracer/roctx.h
+          files:
+            not_exists:
+              - lib/libroctracer64.so*
+              - lib/libroctx64.so*
+              - lib/*.a
+
+about:
+  homepage: https://rocm.docs.amd.com/projects/roctracer/en/latest/
+  repository: https://github.com/ROCm/rocm-systems
+  license: MIT
+  license_family: MIT
+  license_file: LICENSE.md
+  summary: "ROCm tracer library for HIP and HSA runtime API tracing"
+  description: |
+    rocTracer provides an API for tracing asynchronous GPU activity and
+    runtime callbacks for HIP and HSA on AMD ROCm platforms, along with
+    the ROCTx application code annotation library.
+
+extra:
+  feedstock-name: roctracer
+  recipe-maintainers:
+    - flferretti
+    - conda-forge/rocm-core
