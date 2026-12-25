@@ -1,0 +1,138 @@
+From 74b015c2173a36d5a82b8dd339923507b81d2765 Mon Sep 17 00:00:00 2001
+From: Matthew Feickert <matthew.feickert@cern.ch>
+Date: Thu, 17 Dec 2026 21:43:13 -0700
+Subject: [PATCH] Use conda-forge packages instead of the vendored thirdparty
+ submodules
+
+conda-forge requires all dependencies to come from conda packages, so the
+git submodules under thirdparty/ are not used.
+
+* Remove .gitmodules and the git submodule update block.
+* Find xtl, xsimd, xtensor and xtensor-python with find_package and link
+  their imported targets instead of using the thirdparty include paths.
+* Require Boost so that the build fails instead of downloading Boost
+  from GitHub with ExternalProject.
+* Build with C++20, which the xtensor >=0.26 CMake targets require.
+* Check CONDA_BUILD before CI, as conda-forge CI sets CI, which would
+  otherwise add -march=westmere and override the conda-forge flags.
+* Remove the CONDA_PREFIX include and link directories, which point at
+  the wrong environment in conda-build and are not needed with
+  imported targets.
+---
+ .gitmodules    | 18 ------------------
+ CMakeLists.txt | 40 ++++++++++++----------------------------
+ 2 files changed, 12 insertions(+), 46 deletions(-)
+ delete mode 100644 .gitmodules
+
+diff --git a/.gitmodules b/.gitmodules
+deleted file mode 100644
+index eb24fef..0000000
+--- a/.gitmodules
++++ /dev/null
+@@ -1,18 +0,0 @@
+-[submodule "thirdparty/xtensor"]
+-	path = thirdparty/xtensor
+-	url = https://github.com/xtensor-stack/xtensor.git
+-[submodule "thirdparty/xtensor-python"]
+-	path = thirdparty/xtensor-python
+-	url = https://github.com/xtensor-stack/xtensor-python.git
+-[submodule "thirdparty/xsimd"]
+-	path = thirdparty/xsimd
+-	url = https://github.com/xtensor-stack/xsimd.git
+-[submodule "thirdparty/eigen"]
+-	path = thirdparty/eigen
+-	url = https://gitlab.com/libeigen/eigen.git
+-[submodule "thirdparty/xtl"]
+-	path = thirdparty/xtl
+-	url = https://github.com/xtensor-stack/xtl.git
+-[submodule "thirdparty/boost"]
+-	path = thirdparty/boost
+-	url = https://github.com/boostorg/boost.git
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 2b9a115..8c3dc47 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -34,21 +34,6 @@ execute_process(COMMAND python -m pybind11 --cmakedir
+ message("Result of python -m pybind11 --cmakedir: ${pybind11_DIR}")
+ find_package(pybind11 REQUIRED PATHS pybind11_DIR)
+ 
+-find_package(Git QUIET)
+-if(GIT_FOUND AND EXISTS "${PROJECT_SOURCE_DIR}/.git")
+-    # Update submodules as needed
+-    option(GIT_SUBMODULE "Check submodules during build" ON)
+-    if(GIT_SUBMODULE)
+-        message(STATUS "Submodule update")
+-        execute_process(COMMAND ${GIT_EXECUTABLE} submodule update --init --recursive
+-                        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+-                        RESULT_VARIABLE GIT_SUBMOD_RESULT)
+-        if(NOT GIT_SUBMOD_RESULT EQUAL "0")
+-            message(FATAL_ERROR "git submodule update --init failed with ${GIT_SUBMOD_RESULT}, please checkout submodules")
+-        endif()
+-    endif()
+-endif()
+-
+ # For XSIMD usage
+ if(DEFINED ENV{NO_XSIMD})
+     set(NO_XSIMD ON)
+@@ -58,16 +43,15 @@ configure_file(config.h.in config.h)
+ include_directories(${CMAKE_CURRENT_BINARY_DIR})
+ 
+ include(CheckCXXCompilerFlag)
+-IF(DEFINED ENV{CI})
++IF(DEFINED ENV{CONDA_BUILD})
++    message(STATUS "conda build environment detected. Let conda set compilation flags accordingly.")
++elseif(DEFINED ENV{CI})
+     if (APPLE)
+         set(CMAKE_CXX_FLAGS "-O3")
+     else()
+         message(STATUS "CI environment detected. Set compilation flags targetting Westmere microarch.")
+         set(CMAKE_CXX_FLAGS "-O3 -march=westmere")
+     endif()
+-elseif(DEFINED ENV{CONDA_BUILD})
+-    message(STATUS "conda build environment detected. Let conda set compilation flags accordingly.")
+-    # set(CMAKE_CXX_FLAGS "-O3 -march=ivybridge -mfma -ffp-contract=fast")
+ else()
+     # Temporary fix till clang 15 is default on macs with Apple silicon
+     message(STATUS "Local build detected. Set compilation flags accordingly (march=native).")
+@@ -85,14 +69,8 @@ endif()
+ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DEIGEN_MPL2_ONLY")
+ message(STATUS "CMAKE_CXX_FLAGS are ${CMAKE_CXX_FLAGS}")
+ 
+-if(DEFINED ENV{CONDA_PREFIX})
+-    include_directories($ENV{CONDA_PREFIX}/include)
+-    link_directories("$ENV{CONDA_PREFIX}/lib")
+-    message(STATUS "Conda prefix is $ENV{CONDA_PREFIX}")
+-endif()
+-
+ find_package(OpenMP)
+-find_package(Boost 1.76.0)
++find_package(Boost 1.76.0 REQUIRED)
+ if(Boost_FOUND)
+     message(STATUS "Boost version is ${Boost_VERSION_STRING}")
+     message(STATUS "Boost include dirs are ${Boost_INCLUDE_DIRS}")
+@@ -142,6 +120,11 @@ else()
+     set(GSL_TARGETS)
+ endif()
+ 
++find_package(xtl REQUIRED)
++find_package(xsimd REQUIRED)
++find_package(xtensor REQUIRED)
++find_package(xtensor-python REQUIRED)
++
+ set(XTENSOR_USE_OPENMP 0)
+ set(XTENSOR_USE_TBB 0)
+ 
+@@ -158,10 +141,11 @@ pybind11_add_module(${PROJECT_NAME}
+ 
+ set_target_properties(${PROJECT_NAME}
+     PROPERTIES
+-    CXX_STANDARD 17
++    CXX_STANDARD 20
+     CXX_STANDARD_REQUIRED ON)
+ 
+-target_include_directories(${PROJECT_NAME} PRIVATE "thirdparty/xtensor/include" "thirdparty/xtensor-python/include" "thirdparty/xsimd/include" "thirdparty/xtl/include" ${Python_NumPy_INCLUDE_DIRS} "src/firm3dpp/")
++target_include_directories(${PROJECT_NAME} PRIVATE ${Python_NumPy_INCLUDE_DIRS} "src/firm3dpp/")
++target_link_libraries(${PROJECT_NAME} PRIVATE xtensor xtensor-python xsimd xtl)
+ 
+ if(NOT Boost_FOUND)
+     add_dependencies(${PROJECT_NAME} ${boost_target})
