@@ -1,0 +1,40 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 4ef23e8..1111111 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -41,9 +41,21 @@ target_include_directories(OptiX::OptiX INTERFACE ${optix_headers_SOURCE_DIR}/in
+ 
+ message(STATUS "Using OptiX headers from: ${optix_headers_SOURCE_DIR}/include")
+ 
+-# Find CUDA Toolkit (required for CUDA runtime)
+-if(NOT TARGET CUDA::cuda_driver)
+-  find_package(CUDAToolkit 10.0 REQUIRED)
++# Find CUDA runtime header and library directly (no nvcc or CUDA driver link needed)
++if(NOT TARGET CUDA::cudart)
++  find_path(CUDART_INCLUDE_DIR cuda_runtime.h
++    HINTS "${CUDAToolkit_ROOT}/include" "$ENV{PREFIX}/include" "$ENV{LIBRARY_INC}"
++    REQUIRED
++  )
++  find_library(CUDART_LIBRARY
++    NAMES cudart
++    HINTS "${CUDAToolkit_ROOT}/lib" "$ENV{PREFIX}/lib" "$ENV{LIBRARY_LIB}"
++    REQUIRED
++  )
++  add_library(CUDA::cudart UNKNOWN IMPORTED)
++  set_target_properties(CUDA::cudart PROPERTIES
++    IMPORTED_LOCATION "${CUDART_LIBRARY}"
++    INTERFACE_INCLUDE_DIRECTORIES "${CUDART_INCLUDE_DIR}"
++  )
+ endif()
+ 
+ #------------------------------------------------------------------------------
+@@ -57,8 +69,8 @@ nanobind_add_module(_optix STABLE_ABI NB_STATIC src/main.cpp)
+ 
+ target_link_libraries(_optix PRIVATE
+     OptiX::OptiX
+-    CUDA::cuda_driver
+     CUDA::cudart
++    ${CMAKE_DL_LIBS}
+ )
+ 
+ target_compile_features(_optix PRIVATE cxx_std_17)
