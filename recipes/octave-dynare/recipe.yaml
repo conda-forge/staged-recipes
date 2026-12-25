@@ -1,0 +1,83 @@
+context:
+  version: "7.2"
+
+package:
+  name: octave-dynare
+  version: ${{ version }}
+
+source:
+  url: https://www.dynare.org/release/source/dynare-${{ version }}.tar.xz
+  sha256: 88204354739547117b315e8fa3f8780a7570c576efd12f6a292f2a2468bb7a3c
+
+build:
+  number: 0
+  skip:
+    # win: octave is not packaged for win-64.
+    # osx: Dynare's OpenMP C++ code captures structured bindings, which clang
+    # rejects (GCC required per upstream meson.build); conda-forge's osx
+    # toolchain is clang. slicot also has no osx-arm64 build.
+    # Revisit osx if upstream fixes clang support.
+    - if: win or osx
+      then: true
+  script: |
+    export BOOST_ROOT=$PREFIX   # meson finds boost headers via BOOST_ROOT (no cmake/pkg-config file in libboost-headers)
+    meson setup build -Dbuild_for=octave -Dpardiso=disabled --prefix=$PREFIX --libdir=lib
+    meson compile -C build
+    meson install -C build
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ compiler('fortran') }}   # mex sources are Fortran 2008
+    - ${{ stdlib('c') }}
+    - meson >=1.3
+    - ninja
+    - pkg-config
+    - bison >=3.2                  # preprocessor parser
+    - flex >=2.5.4                 # preprocessor lexer
+    - bash
+  host:
+    - octave >=8.4                 # mkoctfile + its BLAS/LAPACK/UMFPACK
+    - libboost-headers >=1.36      # preprocessor (headers only)
+    - libboost                     # meson's boost detection requires >=1 compiled lib present (gate only; nothing is linked, no modules requested)
+    - slicot                       # provides libslicot (meson find_library('slicot'))
+  run:
+    - octave >=8.4,<12             # manual: Octave 8.4.0-11.3.0
+    - octave-statistics
+    - octave-datatypes
+    - octave-io
+    - octave-struct
+    - octave-optim
+    - octave-control
+    - slicot
+    - libgomp                      # openmp runtime (linux-only build; gcc toolchain)
+  ignore_run_exports:
+    from_package:
+      - libboost                   # nothing links boost libs (header-only use)
+      - libboost-headers
+
+tests:
+  - script: |
+      octave -W -H --eval "\
+        addpath('$PREFIX/lib/dynare/matlab'); \
+        dynare('collard_2001_simulated_moments.mod'); \
+        disp('dynare ran') \
+      "
+    files:
+      recipe:
+        - collard_2001_simulated_moments.mod
+
+about:
+  homepage: https://www.dynare.org
+  license: GPL-3.0-or-later
+  license_file:
+    - COPYING
+    - license.txt
+    - preprocessor/COPYING
+  summary: DSGE/OLG modeling and estimation platform for GNU Octave
+  repository: https://git.dynare.org/Dynare/dynare
+
+extra:
+  recipe-maintainers:
+    - SylvainCorlay
