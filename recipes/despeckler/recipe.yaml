@@ -1,0 +1,80 @@
+schema_version: 1
+
+context:
+  version: "0.0.1"
+
+package:
+  name: despeckler
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/d/despeckler/despeckler-${{ version }}.tar.gz
+  sha256: 9bf1351d1db6e1224b485a74d38707e93f7af135109b5014d58cae6b8d09b811
+
+build:
+  number: 0
+  skip:
+    - match(python, "<3.11")
+    - is_freethreading
+  python:
+    entry_points:
+      - despeckler = despeckler.cli:cli
+  script:
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation --disable-pip-version-check
+    - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin >=1.15,<2
+    - ${{ compiler("c") }}
+    - ${{ compiler("rust") }}
+    - ${{ stdlib("c") }}
+    - cargo-bundle-licenses
+  host:
+    - python
+    - pip
+    - maturin >=1.15,<2
+  run:
+    - python
+    - numpy >=2
+    - click >=8
+    - rasterio >=1.4
+
+tests:
+  - python:
+      imports:
+        - despeckler
+        - despeckler.cli
+        - despeckler.rio_tools
+      pip_check: true
+  - script:
+      - despeckler --help
+  - files:
+      source:
+        - tests/
+        - pyproject.toml
+    requirements:
+      run:
+        - pytest
+        - scikit-image
+        - scipy
+    script:
+      - pytest tests -m "not notebook" -q
+
+about:
+  homepage: https://github.com/opera-adt/despeckler
+  repository: https://github.com/opera-adt/despeckler
+  summary: Despeckling of large SAR rasters (total variation, MIDAL, BM3D) with a Rust core
+  license: Apache-2.0
+  license_file:
+    - LICENSE.txt
+    - THIRDPARTY.yml
+    - LICENSE-bm3d_core
+
+extra:
+  recipe-maintainers:
+    - cmarshak
