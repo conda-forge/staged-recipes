@@ -1,0 +1,69 @@
+# python_min comes from conda-forge's global pinning, so the recipe sets none of its own
+# (https://conda-forge.org/docs/how-to/basics/noarch/).
+context:
+  name: agent-airlock
+  version: "0.18.1"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/agent_airlock-${{ version }}.tar.gz
+  sha256: f59d1c897e1ded0019aad54be30cee1b7117fd380d1327329c938e65b477b4c6
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    # [project.scripts] in pyproject.toml; noarch packages recreate them at install time.
+    entry_points:
+      - airlock = agent_airlock.cli.__main__:main
+      - airlock-explain = agent_airlock.cli.explain:main
+      - airlock-conformance = agent_airlock.cli.conformance:main
+      - airlock-scan-tools = agent_airlock.cli.scan_tools:main
+      - airlock-hook = airlock_hook_client:main
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - hatchling
+    - pip
+  run:
+    - python >=${{ python_min }}
+    - pydantic >=2.0,<3.0
+
+tests:
+  - python:
+      imports:
+        - agent_airlock
+        - airlock_hook_client
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - requirements:
+      run:
+        - python ${{ python_min }}.*
+    script:
+      - airlock --help
+      - airlock policy check --schema
+      - airlock-scan-tools --help
+      - airlock-hook --help
+
+about:
+  homepage: https://github.com/sattyamjjain/agent-airlock
+  summary: A type-checker and contract layer for AI agent tool calls, in-process and Pydantic-only.
+  description: |
+    agent-airlock checks the arguments of AI agent tool calls at the call boundary: strict
+    Pydantic validation, ghost-argument stripping and self-healing retries, for MCP servers
+    and agent frameworks.
+  license: Apache-2.0
+  license_file: LICENSE
+  repository: https://github.com/sattyamjjain/agent-airlock
+  documentation: https://sattyamjjain.github.io/agent-airlock/
+
+extra:
+  recipe-maintainers:
+    - sattyamjjain
