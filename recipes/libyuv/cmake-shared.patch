@@ -1,0 +1,93 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -4,6 +4,8 @@
+ 
+ cmake_minimum_required( VERSION 3.16 )
+ project ( YUV C CXX )	# "C" is required even for C++ projects
++option(BUILD_SHARED_LIBS "Build shared library" ON)
++option(BUILD_TOOLS "Build command-line tools" OFF)
+ option( UNIT_TEST "Built unit tests" OFF )
+ 
+ include(CheckCSourceCompiles)
+@@ -13,8 +15,6 @@
+ set ( ly_inc_dir	${ly_base_dir}/include )
+ set ( ly_tst_dir	${ly_base_dir}/unit_test )
+ set ( ly_lib_name	yuv )
+-set ( ly_lib_static	${ly_lib_name} )
+-set ( ly_lib_shared	${ly_lib_name}_shared )
+ 
+ # We cannot use GLOB here since we want to be able to separate out files that
+ # need particular flags to enable architecture extensions like AArch64's SVE.
+@@ -74,6 +74,10 @@
+   add_definitions ( -D_CRT_SECURE_NO_WARNINGS )
+ endif()
+ 
++if(BUILD_SHARED_LIBS)
++  add_definitions(-DLIBYUV_BUILDING_SHARED_LIBRARY)
++endif()
++
+ # Need to set PIC to allow creating shared libraries from object file libraries.
+ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+ 
+@@ -173,33 +177,31 @@
+   endif()
+ endif()
+ 
+-# this creates the static library (.a)
+-add_library( ${ly_lib_static} STATIC ${ly_lib_parts})
+-
+-# this creates the shared library (.so)
+-add_library( ${ly_lib_shared} SHARED ${ly_lib_parts})
+-set_target_properties( ${ly_lib_shared} PROPERTIES OUTPUT_NAME "${ly_lib_name}" )
+-set_target_properties( ${ly_lib_shared} PROPERTIES PREFIX "lib" )
+-if(WIN32)
+-  set_target_properties( ${ly_lib_shared} PROPERTIES IMPORT_PREFIX "lib" )
++add_library(yuv ${ly_lib_parts})
++target_include_directories(yuv PUBLIC $<INSTALL_INTERFACE:include>)
++if(BUILD_SHARED_LIBS)
++  target_compile_definitions(yuv INTERFACE LIBYUV_USING_SHARED_LIBRARY)
+ endif()
+ 
++if(BUILD_TOOLS)
+ # this creates the cpuid tool
+ add_executable      ( cpuid ${ly_base_dir}/util/cpuid.c )
+-target_link_libraries  ( cpuid ${ly_lib_static} )
++target_link_libraries  ( cpuid yuv )
+ 
+ # this creates the conversion tool
+ add_executable			( yuvconvert ${ly_base_dir}/util/yuvconvert.cc )
+-target_link_libraries	( yuvconvert ${ly_lib_static} )
++target_link_libraries	( yuvconvert yuv )
+ 
+ # this creates the yuvconstants tool
+ add_executable      ( yuvconstants ${ly_base_dir}/util/yuvconstants.c )
+-target_link_libraries  ( yuvconstants ${ly_lib_static} )
++target_link_libraries  ( yuvconstants yuv )
+ 
+-find_package ( JPEG )
++endif()
++
++find_package(JPEG)
+ if (JPEG_FOUND)
+   include_directories( ${JPEG_INCLUDE_DIR} )
+-  target_link_libraries( ${ly_lib_shared} ${JPEG_LIBRARY} )
++  target_link_libraries(yuv PRIVATE JPEG::JPEG)
+   add_definitions( -DHAVE_JPEG )
+ endif()
+ 
+@@ -245,10 +247,11 @@
+ endif()
+ 
+ 
+-# install the conversion tool, .so, .a, and all the header files
+-install ( TARGETS yuvconvert DESTINATION bin )
+-install ( TARGETS ${ly_lib_static}						DESTINATION lib )
+-install ( TARGETS ${ly_lib_shared} LIBRARY DESTINATION lib RUNTIME DESTINATION bin ARCHIVE DESTINATION lib )
++if(BUILD_TOOLS)
++  install(TARGETS yuvconvert yuvconstants)
++endif()
++install(TARGETS yuv EXPORT libyuv-targets)
++install(EXPORT libyuv-targets FILE libyuv-config.cmake DESTINATION lib/cmake/libyuv)
+ install ( DIRECTORY ${PROJECT_SOURCE_DIR}/include/		DESTINATION include )
+ 
+ # create the .deb and .rpm packages using cpack

@@ -1,0 +1,85 @@
+schema_version: 1
+
+context:
+  version: "1916"
+  commit: d98915a654d3564e4802a0004add46221c4e4348
+
+package:
+  name: libyuv
+  version: ${{ version }}
+
+source:
+  # Gitiles archives are not reproducible. This mirror contains the
+  # identical commit from https://chromium.googlesource.com/libyuv/libyuv.
+  url: https://github.com/lemenkov/libyuv/archive/${{ commit }}.tar.gz
+  sha256: 7c14bda4ae0283b1e12e678f1d81a4dac0d7799ec8b2101de3e8619431b80095
+  patches:
+    - cmake-shared.patch
+
+build:
+  number: 0
+  script:
+    interpreter: brush
+    content:
+      - cmake ${CMAKE_ARGS} -S . -B build -G Ninja -DBUILD_SHARED_LIBS=ON -DBUILD_TOOLS=OFF -DUNIT_TEST=OFF
+      - cmake --build build
+      - cmake --install build
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - brush
+    - cmake
+    - ninja
+  host:
+    - libjpeg-turbo
+  run_exports:
+    - ${{ pin_subpackage('libyuv', upper_bound='x') }}
+
+tests:
+  - package_contents:
+      include:
+        - libyuv.h
+        - libyuv/convert_argb.h
+      lib:
+        - yuv
+      files:
+        - ${{ "Library/" if win }}lib/cmake/libyuv/libyuv-config.cmake
+        - ${{ "Library/" if win }}lib/cmake/libyuv/libyuv-config-release.cmake
+  - files:
+      recipe:
+        - test_libyuv.cpp
+    script:
+      interpreter: brush
+      content:
+        - if: win
+          then:
+            - 'cl.exe /nologo /EHsc /DLIBYUV_USING_SHARED_LIBRARY /I"${LIBRARY_PREFIX}/include" test_libyuv.cpp /link /LIBPATH:"${LIBRARY_PREFIX}/lib" yuv.lib /OUT:test_libyuv.exe'
+            - ./test_libyuv.exe
+          else:
+            - ${CXX} ${CXXFLAGS} -I"${PREFIX}/include" test_libyuv.cpp -L"${PREFIX}/lib" -lyuv ${LDFLAGS} -o test_libyuv
+            - ./test_libyuv
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - brush
+
+about:
+  homepage: https://chromium.googlesource.com/libyuv/libyuv
+  repository: https://chromium.googlesource.com/libyuv/libyuv
+  documentation: https://chromium.googlesource.com/libyuv/libyuv/+/main/docs/
+  summary: YUV scaling and conversion library
+  description: |
+    libyuv is an open source project providing optimized YUV scaling,
+    conversion and rotation functions for processing images and video.
+  license: BSD-3-Clause
+  license_file:
+    - LICENSE
+    - PATENTS
+
+extra:
+  recipe-maintainers:
+    - eunos-1128
