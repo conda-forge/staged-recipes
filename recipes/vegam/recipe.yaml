@@ -31,8 +31,7 @@ outputs:
         - cmake
         - ninja
       host:
-        # The public headers use Eigen types.
-        - eigen
+        # The public headers use Eigen types (eigen-abi-devel pulls in eigen).
         - eigen-abi-devel
       run:
         # Required by find_package(vegam).
@@ -71,30 +70,40 @@ outputs:
   - package:
       name: pyvegam
     build:
-      script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation -Ccmake.define.VEGAM_FETCH_DEPENDENCIES=OFF
+      script:
+        # Override conda's default CMAKE_GENERATOR="Unix Makefiles" on Unix;
+        # leave Visual Studio (with CMAKE_GENERATOR_PLATFORM) on Windows.
+        - if: unix
+          then: export CMAKE_GENERATOR=Ninja
+        - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation -Ccmake.define.VEGAM_FETCH_DEPENDENCIES=OFF
     requirements:
       build:
         - if: build_platform != target_platform
           then:
             - python
             - cross-python_${{ target_platform }}
-            - nanobind
-            - numpy
+            - nanobind >=2.12,<4
         - ${{ compiler('cxx') }}
         - ${{ stdlib('c') }}
         - cmake
-        - ninja
+        - if: unix
+          then: ninja
       host:
         - python
         - pip
         - scikit-build-core >=0.11.6,<1
         - nanobind >=2.12,<4
+        # Used at build time only to generate type stubs (VEGAM_PYTHON_STUBS).
         - numpy
         # Header-only, used at build time only.
         - eigen
       run:
         - python
         - numpy >=1.23
+      ignore_run_exports:
+        # The extension uses nanobind::ndarray rather than NumPy's C API.
+        from_package:
+          - numpy
     tests:
       - python:
           imports:
@@ -111,6 +120,8 @@ outputs:
             - tests/python/test_api.py
             - tests/python/test_planner.py
             - tests/python/test_toppra3.py
+            - if: build_platform == target_platform
+              then: tests/python/test_stubs.py
         requirements:
           run:
             - pytest
