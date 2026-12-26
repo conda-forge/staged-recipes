@@ -23,6 +23,10 @@ IFS=. read -r version_major version_minor version_patch <<<"${EOS_VERSION}"
 # PATH_SUFFIXES ${CMAKE_INSTALL_LIBDIR}, so CMAKE_PREFIX_PATH never reaches them
 # and they miss the prefix wherever GNUInstallDirs picks lib64. Hence both
 # CMAKE_INSTALL_LIBDIR and the per-package *_ROOT flags.
+#
+# FindZMQ hints at the vendored common/cppzmq before the prefix, so point it at
+# the cppzmq from host. Python is only for the eosscitoken module, which a
+# CLIENT build does not install, so do not let CMake find one.
 # shellcheck disable=SC2086  # CMAKE_ARGS must word-split into separate flags
 cmake -S "${SRC_DIR}" -B build \
   -DCMAKE_BUILD_TYPE=Release \
@@ -35,6 +39,8 @@ cmake -S "${SRC_DIR}" -B build \
   -DGRPC_ROOT="${PREFIX}" \
   -DPROTOBUF_ROOT="${PREFIX}" \
   -DABSL_ROOT="${PREFIX}" \
+  -DZMQ_CPP_INCLUDE_DIR="${PREFIX}/include" \
+  -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON \
   -DCLIENT=1 \
   -DUSE_SYSTEM_JWT_CPP=ON \
   -DUSE_SYSTEM_CLI11=ON \

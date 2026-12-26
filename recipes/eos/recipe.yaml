@@ -13,20 +13,24 @@ source:
   # (qclient, eos-protobuf-spec, grpc-proto, backward-cpp, ...) are needed even
   # for a client-only build. This is the tarball the SRPMs are built from and it
   # has them vendored in.
-  url: https://storage-ci.web.cern.ch/storage-ci/eos/diopside/tarball/eos-${{ version }}-${{ release }}.tar.gz
-  sha256: 1cf02938ba038b52ca5037a1cbb6ee7748eb5f7c80d75e63d1d91d531ed0fc05
-  patches:
-    # Being sent to cern-eos/eos; the subjects match the upstream commits so
-    # they can be dropped by version once merged.
-    - patches/0001-COMMON-Only-enable-backward-cpp-s-libbfd-support-whe.patch
-    - patches/0002-FST-Fix-the-NFS-IO-backend-build-on-macOS.patch
-    - patches/0003-TEST-Fix-the-eos-io-tool-build-on-macOS.patch
-    - patches/0004-BUILD-Do-not-build-the-gRPC-client-tools-off-Linux.patch
-    - patches/0005-COMMON-Allow-building-against-a-system-jwt-cpp.patch
-    - patches/0006-COMMON-Allow-building-against-a-system-CLI11.patch
-    - patches/0007-COMMON-Allow-building-against-a-system-backward-cpp.patch
-    - patches/0008-FST-Do-not-set-VERSION-and-SOVERSION-on-the-XrdCl-RA.patch
-    - patches/0009-MISC-Install-the-shell-completions-on-macOS-too.patch
+  - url: https://storage-ci.web.cern.ch/storage-ci/eos/diopside/tarball/eos-${{ version }}-${{ release }}.tar.gz
+    sha256: 1cf02938ba038b52ca5037a1cbb6ee7748eb5f7c80d75e63d1d91d531ed0fc05
+    patches:
+      # Being sent to cern-eos/eos; the subjects match the upstream commits so
+      # they can be dropped by version once merged.
+      - patches/0001-COMMON-Only-enable-backward-cpp-s-libbfd-support-whe.patch
+      - patches/0002-FST-Fix-the-NFS-IO-backend-build-on-macOS.patch
+      - patches/0003-TEST-Fix-the-eos-io-tool-build-on-macOS.patch
+      - patches/0004-BUILD-Do-not-build-the-gRPC-client-tools-off-Linux.patch
+      - patches/0005-COMMON-Allow-building-against-a-system-jwt-cpp.patch
+      - patches/0006-COMMON-Allow-building-against-a-system-CLI11.patch
+      - patches/0007-COMMON-Allow-building-against-a-system-backward-cpp.patch
+      - patches/0008-FST-Do-not-set-VERSION-and-SOVERSION-on-the-XrdCl-RA.patch
+      - patches/0009-MISC-Install-the-shell-completions-on-macOS-too.patch
+  # The vendored BLAKE3 sources in common/blake3 come without their licence.
+  - url: https://raw.githubusercontent.com/BLAKE3-team/BLAKE3/0.3.7/LICENSE
+    sha256: 6a94bedb8b707ed97f6e310d0d015ab14e0683ffa0a612b02958581b9cc9fc0e
+    target_directory: common/blake3
 
 build:
   number: 0
@@ -49,9 +53,6 @@ outputs:
         - cmake
         - make
         - pkgconf
-        # Only used to locate an interpreter at configure time; nothing in a
-        # CLIENT build links against or installs into Python.
-        - python
       host:
         - libxrootd-devel
         # Unvendored from EOS's submodules by patches 0005-0007
@@ -99,9 +100,6 @@ outputs:
     build:
       files:
         - lib/libEos*
-    requirements:
-      run_exports:
-        - ${{ pin_subpackage('libeos', upper_bound='x') }}
     tests:
       - package_contents:
           strict: true
@@ -132,7 +130,7 @@ outputs:
         - share/zsh/site-functions/_eos
     requirements:
       run:
-        - ${{ pin_subpackage('libeos', upper_bound='x') }}
+        - ${{ pin_subpackage('libeos', exact=True) }}
     tests:
       - script:
           # `eos version` contacts the MGM, `eos --version` does not.
@@ -170,7 +168,7 @@ outputs:
         - bin/eosfusebind
     requirements:
       run:
-        - ${{ pin_subpackage('libeos', upper_bound='x') }}
+        - ${{ pin_subpackage('libeos', exact=True) }}
         # `eosxd3 get`/`set` shell out to getfattr/setfattr rather than calling
         # the xattr syscalls, so this is a runtime dependency despite not
         # appearing in the linkage.
@@ -206,13 +204,16 @@ about:
   homepage: https://eos.web.cern.ch/
   repository: https://github.com/cern-eos/eos
   documentation: https://eos-docs.web.cern.ch/
-  # Jerasure and GF-Complete are still vendored, compiled into libEosFstIo,
-  # eos and eoscp. Everything else EOS vendors is taken from conda-forge.
-  license: GPL-3.0-or-later AND BSD-3-Clause
+  # Still vendored and compiled in: Jerasure and GF-Complete (BSD-3-Clause),
+  # BLAKE3 (CC0-1.0 OR Apache-2.0) and the grpc-proto definitions
+  # (Apache-2.0). Everything else EOS vendors is taken from conda-forge.
+  license: GPL-3.0-or-later AND BSD-3-Clause AND Apache-2.0 AND (CC0-1.0 OR Apache-2.0)
   license_file:
     - License
     - fst/layout/gf-complete/License.txt
     - fst/layout/jerasure/License.txt
+    - common/blake3/LICENSE
+    - common/grpc-proto/LICENSE
   summary: Client for EOS, the CERN disk storage system
   description: |
     EOS is the disk storage system developed at CERN for the LHC experiments,
