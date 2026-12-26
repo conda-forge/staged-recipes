@@ -139,15 +139,22 @@ def _lint_recipes(gh, pr):
 
         # 4. Check for existing feedstocks in conda-forge or bioconda
         if recipe_name:
+            # Names ending in `-packagers` are reserved for maintenance teams,
+            # whose placeholder feedstocks are created via conda-forge/admin-requests.
+            if recipe_name.lower().endswith("-packagers"):
+                lints[fname].append(
+                    f"The name `{recipe_name}` is reserved: names ending in `-packagers` "
+                    "are used for maintenance teams, and feedstocks with these names "
+                    "are not created from staged-recipes. Please choose another name."
+                )
+
             cf = gh.get_user("conda-forge")
 
-            for name in set(
-                [
-                    recipe_name,
-                    recipe_name.replace("-", "_"),
-                    recipe_name.replace("_", "-"),
-                ]
-            ):
+            for name in {
+                recipe_name,
+                recipe_name.replace("-", "_"),
+                recipe_name.replace("_", "-"),
+            }:
                 try:
                     if cf.get_repo(f"{name}-feedstock"):
                         existing_recipe_name = name
