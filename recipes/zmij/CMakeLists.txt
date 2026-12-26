@@ -1,8 +1,0 @@
-cmake_minimum_required(VERSION 3.16)
-project(test_zmij LANGUAGES CXX)
-find_package(zmij CONFIG REQUIRED)
-add_executable(test_zmij test_zmij.cpp)
-target_link_libraries(test_zmij PRIVATE zmij::zmij)
-target_compile_features(test_zmij PRIVATE cxx_std_14)
-enable_testing()
-add_test(NAME zmij COMMAND test_zmij)
