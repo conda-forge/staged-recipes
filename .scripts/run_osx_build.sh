@@ -8,45 +8,52 @@ source .scripts/logging_utils.sh
 
 MINIFORGE_HOME=${MINIFORGE_HOME:-${HOME}/miniforge3}
 MINIFORGE_HOME=${MINIFORGE_HOME%/} # remove trailing slash
-export CONDA_BLD_PATH=${CONDA_BLD_PATH:-${MINIFORGE_HOME}/conda-bld}
+export CONDA_BLD_PATH="${CONDA_BLD_PATH:-${MINIFORGE_HOME}/conda-bld}"
 
-if [[ -f "${MINIFORGE_HOME}/conda-meta/history" ]]; then
-  echo "Build tools already installed at ${MINIFORGE_HOME}."
-else
-  if command -v micromamba >/dev/null 2>&1; then
-    micromamba_exe="micromamba"
-    echo "Found micromamba in PATH"
-  else
-    MICROMAMBA_VERSION="1.5.10-0"
-    if [[ "$(uname -m)" == "arm64" ]]; then
-      osx_arch="osx-arm64"
-    else
-      osx_arch="osx-64"
-    fi
-    MICROMAMBA_URL="https://github.com/mamba-org/micromamba-releases/releases/download/${MICROMAMBA_VERSION}/micromamba-${osx_arch}"
-    echo "Downloading micromamba ${MICROMAMBA_VERSION}"
-    micromamba_exe="$(mktemp -d)/micromamba"
-    curl --fail --retry 5 --retry-delay 5 -L -o "${micromamba_exe}" "${MICROMAMBA_URL}"
-    chmod +x "${micromamba_exe}"
-  fi
-  echo "Creating environment"
-  "${micromamba_exe}" create --yes --root-prefix ~/.conda --prefix "${MINIFORGE_HOME}" \
-    --channel conda-forge \
-    --file environment.yaml
+arch=$(uname -m)
+if [[ "${arch}" == "x86_64" ]]; then
+  arch="64"
 fi
+
+if command -v pixi >/dev/null 2>&1; then
+  pixi_exe="pixi"
+  echo "Found pixi in PATH"
+else
+  # Keep the version and checksums in sync with run_win_build.bat
+  PIXI_VERSION="0.86.0-0"
+  if [[ "${arch}" == "arm64" ]]; then
+    PIXI_SHA256="2aaded20a18add4b9eb567fb1416a280cff548ae423d3127e7a073c1ac544442"
+  else
+    PIXI_SHA256="eab062cdb2de4c77b0d68c494b6734bee06126097fdc5797f6f65cea0a8ba587"
+  fi
+  PIXI_URL="https://github.com/conda-forge/micromamba-pixi-releases/releases/download/pixi-${PIXI_VERSION}/pixi-osx-${arch}"
+  echo "Downloading pixi ${PIXI_VERSION}"
+  pixi_exe="$(mktemp -d)/pixi"
+  curl --fail --retry 5 --retry-delay 5 -L -o "${pixi_exe}" "${PIXI_URL}"
+  echo "${PIXI_SHA256} *${pixi_exe}" | shasum -a 256 -c
+  chmod +x "${pixi_exe}"
+fi
+
+# Install from a copy of the workspace restricted to the target platform,
+# so that only the `build` env for this platform gets solved.
+mkdir -p "${MINIFORGE_HOME}"
+cp pixi.toml LICENSE.txt "${MINIFORGE_HOME}/"
+sed -i.bak -E "s/^platforms = .*/platforms = [\"osx-${arch}\"]/" "${MINIFORGE_HOME}/pixi.toml"
+pushd "${MINIFORGE_HOME}"
+
+echo "Creating environment"
+"${pixi_exe}" install --environment build
+"${pixi_exe}" list --environment build
+echo "Activating environment"
+eval "$("${pixi_exe}" shell-hook --environment build)"
+popd # ${MINIFORGE_HOME}
 
 ( endgroup "Provisioning build tools" ) 2> /dev/null
 
 ( startgroup "Configuring conda" ) 2> /dev/null
 
-cat >~/.condarc <<CONDARC
-always_yes: true
-show_channel_urls: true
-solver: libmamba
-CONDARC
-
-source "${MINIFORGE_HOME}/etc/profile.d/conda.sh"
-conda activate base
+export CONDA_ALWAYS_YES=1
+export CONDA_SHOW_CHANNEL_URLS=1
 
 echo -e "\n\nSetting up the condarc and mangling the compiler."
 setup_conda_rc ./ ./recipes ./.ci_support/${CONFIG}.yaml
