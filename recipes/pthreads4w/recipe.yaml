@@ -1,0 +1,45 @@
+context:
+  version: "3.0.0"
+
+package:
+  name: pthreads4w-static
+  version: ${{ version }}
+
+source:
+  url: https://downloads.sourceforge.net/project/pthreads4w/pthreads4w-code-v${{ version }}.zip
+  sha256: b81136effb7185c77601fe2e0e6ac19bd996912e4814cebdd3010b0fac9e259b
+
+build:
+  number: 0
+  skip: target_platform != "win-64"
+  script:
+    - if not exist "%LIBRARY_LIB%" mkdir "%LIBRARY_LIB%"
+    - cl /c /MD /I. /DHAVE_CONFIG_H /D_TIMESPEC_DEFINED /D__PTW32_STATIC_LIB /D__PTW32_BUILD_INLINED /D__PTW32_CLEANUP_C pthread.c || exit /b 1
+    - lib /OUT:"%LIBRARY_LIB%\pthreadVC3.lib" pthread.obj || exit /b 1
+    # Keep these headers separate from the MinGW winpthreads headers.
+    - mkdir "%LIBRARY_INC%\pthreads4w" || exit /b 1
+    - for %%f in (_ptw32.h pthread.h sched.h semaphore.h) do copy %%f "%LIBRARY_INC%\pthreads4w\" || exit /b 1
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+
+tests:
+  - package_contents:
+      files:
+        - Library/lib/pthreadVC3.lib
+        - Library/include/pthreads4w/_ptw32.h
+        - Library/include/pthreads4w/pthread.h
+        - Library/include/pthreads4w/sched.h
+        - Library/include/pthreads4w/semaphore.h
+
+about:
+  homepage: https://sourceforge.net/projects/pthreads4w/
+  license: Apache-2.0
+  license_file: LICENSE
+  summary: POSIX threads for Windows, built with the MSVC dynamic runtime
+
+extra:
+  recipe-maintainers:
+    - baszalmstra
