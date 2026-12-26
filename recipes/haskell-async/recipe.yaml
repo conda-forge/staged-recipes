@@ -1,0 +1,106 @@
+schema_version: 1
+
+context:
+  name: haskell-async
+  version: "2.2.6"
+  hs_name: async
+  ghc_version: "9.6.7"
+  unordered_containers_version: "0.2.21.1"
+  hashable_version: "1.5.1.0"
+  os_string_version: "2.0.11"
+  # m2- prefix for msys2 tool packages on non-unix, plain conda-forge names on unix
+  m2: ${{ "m2-" if win else "" }}
+  # ghc abi dir name (only meaningful on unix)
+  hs_abi: ${{ ("aarch64" if aarch64 else "x86_64") ~ "-" ~ ("osx" if osx else "linux") ~ "-ghc-" ~ ghc_version }}
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://hackage.haskell.org/package/${{ hs_name }}-${{ version }}/${{ hs_name }}-${{ version }}.tar.gz
+  sha256: 148571bc188003101241da6c49131d07324e63a88ed283a84def2e9694599619
+
+build:
+  number: 0
+  dynamic_linking:
+    overlinking_behavior: error
+    # libHS*.so live in ghc's own lib dir (ghc is a run dep) and in lib/haskell/<abi>
+    rpaths:
+      - lib/
+      - lib/ghc-${{ ghc_version }}/lib/${{ hs_abi }}/
+      - lib/haskell/${{ hs_abi }}/
+  script:
+    file: build.sh
+    interpreter: bash
+    env:
+      HS_VERSION: ${{ version }}
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ghc ==${{ ghc_version }}
+    - ${{ m2 }}bash
+    - ${{ m2 }}coreutils
+    - ${{ m2 }}sed
+    - ${{ m2 }}grep
+    - if: win
+      then:
+        - m2-gawk
+  host:
+    # base and stm are ghc boot packages, no C library to link
+    # os-string is hashable's dep: its conf must be in the db for ghc-pkg to accept hashable
+    - haskell-unordered-containers ==${{ unordered_containers_version }}
+    - haskell-hashable ==${{ hashable_version }}
+    - haskell-os-string ==${{ os_string_version }}
+    - ghc ==${{ ghc_version }}
+  run:
+    # shared libHS*.so need ghc's runtime libs; swap for a runtime-only ghc output once it exists (exact ghc pin/run_exports pending board design)
+    # haskell-hashable pulls haskell-os-string via its own run pin
+    - haskell-unordered-containers ==${{ unordered_containers_version }}
+    - haskell-hashable ==${{ hashable_version }}
+    - ghc ==${{ ghc_version }}
+
+tests:
+  - package_contents:
+      files:
+        - if: unix
+          then:
+            - lib/haskell/package.conf.d/async-2.2.6.conf
+          else:
+            - Library/lib/haskell/package.conf.d/async-2.2.6.conf
+  - requirements:
+      run:
+        - ghc ==${{ ghc_version }}
+        - if: win
+          then:
+            - ${{ m2 }}bash
+            - ${{ m2 }}coreutils
+            - ${{ m2 }}grep
+    files:
+      recipe:
+        - testing/Main.hs
+        - testing/test_async.sh
+    script:
+      file: testing/test_async.sh
+      interpreter: bash
+      env:
+        PREFIX_SUBDIR: ${{ '/Library' if win else '' }}
+        IS_UNIX: ${{ 1 if unix else 0 }}
+        # non-unix: ghc windres wrapper mangles manifest paths
+        GHC_EXE_OPTS: ${{ '-fno-embed-manifest' if win else '' }}
+
+about:
+  homepage: https://github.com/simonmar/async
+  repository: https://github.com/simonmar/async
+  license: BSD-3-Clause
+  license_file: LICENSE
+  summary: Run IO operations asynchronously and wait for their results (Haskell)
+  description: |
+    Haskell library providing higher-level concurrency abstractions
+    over threads and STM: async, concurrently, race, waitBoth and more.
+
+extra:
+  recipe-maintainers:
+    - MementoRC
