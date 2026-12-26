@@ -10,20 +10,15 @@ package:
 source:
   url: https://github.com/google/cctz/archive/refs/tags/v${{ version }}.tar.gz
   sha256: 47d2d68e7cb5af3296dc7e69b0f4a765589f1b2f4af4b9c42e772414c428b421
+  patches:
+    - 35ad52d-corefoundation-private.patch
 
 build:
   number: 0
   script:
-    # Link by framework name so the exported CMake target works with the consumer's SDK.
-    - if: osx
-      then: export CMAKE_ARGS="$CMAKE_ARGS -DCoreFoundation:STRING=-Wl,-framework,CoreFoundation"
     - if: win
-      then: >-
-        cmake -S . -B cmake-build -G Ninja %CMAKE_ARGS% -DCMAKE_INSTALL_PREFIX="%LIBRARY_PREFIX%"
-        -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF || exit /b 1
-      else: >-
-        cmake -S . -B cmake-build -G Ninja ${CMAKE_ARGS} -DCMAKE_INSTALL_PREFIX="$PREFIX"
-        -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF
+      then: cmake -S . -B cmake-build -G Ninja %CMAKE_ARGS% -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF
+      else: cmake -S . -B cmake-build -G Ninja ${CMAKE_ARGS} -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF
     - cmake --build cmake-build --target install --parallel
 
 requirements:
@@ -57,9 +52,15 @@ tests:
         - ${{ compiler('c') }}
         - ${{ compiler('cxx') }}
   - script:
+      # Check New York time in winter and summer.
       - if: win
-        then: set "TZDIR=%PREFIX%\share\zoneinfo"
-      - time_tool --tz=America/New_York @0
+        then:
+          - set "TZDIR=%PREFIX%\share\zoneinfo"
+          - 'time_tool --tz=America/New_York @0 | findstr /C:"in-tz: 1969-12-31 19:00:00 -05:00:00 (EST)"'
+          - 'time_tool --tz=America/New_York @1593561600 | findstr /C:"in-tz: 2020-06-30 20:00:00 -04:00:00 (EDT)"'
+        else:
+          - 'time_tool --tz=America/New_York @0 | grep -F "in-tz: 1969-12-31 19:00:00 -05:00:00 (EST)"'
+          - 'time_tool --tz=America/New_York @1593561600 | grep -F "in-tz: 2020-06-30 20:00:00 -04:00:00 (EDT)"'
 
 about:
   homepage: https://github.com/google/cctz
