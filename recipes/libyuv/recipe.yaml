@@ -48,22 +48,27 @@ tests:
         - libyuv/convert_argb.h
       lib:
         - yuv
+      files:
+        - ${{ "Library/" if win }}lib/cmake/libyuv/libyuv-config.cmake
+        - ${{ "Library/" if win }}lib/cmake/libyuv/libyuv-config-release.cmake
   - files:
       recipe:
-        - test
+        - test_libyuv.cpp
     script:
       interpreter: brush
       content:
-        - cmake ${CMAKE_ARGS} -S test -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-        - cmake --build build
-        - ctest --test-dir build --output-on-failure
+        - if: win
+          then:
+            - 'cl.exe /nologo /EHsc /DLIBYUV_USING_SHARED_LIBRARY /I"${LIBRARY_PREFIX//\\//}/include" test_libyuv.cpp /link /LIBPATH:"${LIBRARY_PREFIX//\\//}/lib" yuv.lib /OUT:test_libyuv.exe'
+            - ./test_libyuv.exe
+          else:
+            - ${CXX} ${CXXFLAGS} -I"${PREFIX}/include" test_libyuv.cpp -L"${PREFIX}/lib" -lyuv ${LDFLAGS} -o test_libyuv
+            - ./test_libyuv
     requirements:
       build:
         - ${{ compiler('cxx') }}
         - ${{ stdlib('c') }}
         - brush
-        - cmake
-        - ninja
 
 about:
   homepage: https://chromium.googlesource.com/libyuv/libyuv
