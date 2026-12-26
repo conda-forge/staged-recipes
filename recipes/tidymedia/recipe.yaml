@@ -1,0 +1,72 @@
+schema_version: 1
+
+context:
+  version: "0.1.0"
+  # tidymedia needs Python >= 3.15, higher than conda-forge's global
+  # python_min, so override it here and reference ${{ python_min }} below.
+  python_min: "3.15"
+
+package:
+  name: tidymedia
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/t/tidymedia/tidymedia-${{ version }}.tar.gz
+  sha256: 35341ef7f790ed70e71463ea0c133f2b70067de1d3624016aca3eae89d54c2e9
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    entry_points:
+      - tidymedia = tidymedia.main:main
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - uv-build >=0.14.0,<1.0.0
+    # On Windows, pip 26.3 blocks an import that zipfile in Python 3.15 makes when
+    # pip writes tidymedia.exe: "Blocked import of 'encodings.cp437'".
+    - pip <26.3
+  run:
+    - python >=${{ python_min }}
+    - cyclopts >=5.10.0
+    - rich >=15.0.0
+    # tidymedia runs the `exiftool` program to read the tags and to compare images.
+    - exiftool
+
+tests:
+  - python:
+      imports:
+        - tidymedia
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - requirements:
+      run:
+        - python ${{ python_min }}.*
+    script:
+      - tidymedia --version
+      - tidymedia --help
+      - exiftool -ver
+
+about:
+  summary: Sort photos and videos into folders by date
+  description: |
+    tidymedia names each photo and video for the moment it was taken and files
+    it under YYYY/MM. The files that belong to a photo go with it: the video of
+    a Live Photo, the JPEG of a RAW, an edited copy, and sidecar files such as
+    .AAE, .XMP and .SRT. It splits an iPhone import into camera photos,
+    screenshots and pictures from other apps, and it removes a photo only when
+    the same image is already sorted.
+  license: MIT
+  license_file: LICENSE
+  homepage: https://github.com/jbsilva/tidymedia
+  repository: https://github.com/jbsilva/tidymedia
+  documentation: https://github.com/jbsilva/tidymedia/blob/main/README.md
+
+extra:
+  recipe-maintainers:
+    - jbsilva
