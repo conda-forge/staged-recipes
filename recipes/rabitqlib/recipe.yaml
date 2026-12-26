@@ -1,0 +1,98 @@
+schema_version: 1
+
+context:
+  version: "0.10.1"
+
+package:
+  name: rabitqlib
+  version: ${{ version }}
+
+source:
+  url: https://github.com/VectorDB-NTU/RaBitQ-Library/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 31bc44f9cb6e08e5a607f0f3e39dd4703f5bafd45ecb6afdb9aed1bd7d8316af
+
+build:
+  number: 0
+  skip:
+    # Upstream supports macOS on arm64 only.
+    - osx and x86_64
+  script:
+    - if: unix
+      then: export CMAKE_GENERATOR=Ninja
+    # Native optimization defaults to ON and would tie the package to the build machine's CPU.
+    # wheel.exclude drops the C++ development files (static libraries, headers, CMake config)
+    # and the notices for OpenMP runtimes that only the PyPI wheels bundle.
+    - >-
+      ${{ PYTHON }} -m pip install . -vv
+      -C build.verbose=true
+      -C cmake.define.RABITQ_ENABLE_NATIVE_OPTIMIZATION=OFF
+      -C "wheel.exclude=/include;/lib;/lib64;/share;/rabitqlib/licenses"
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake >=3.20
+    - if: unix
+      then: ninja
+  host:
+    - python
+    - pip
+    - scikit-build-core >=0.11.0
+    - pybind11 >=2.12
+    - numpy
+    - if: linux
+      then: libgomp
+    - if: osx
+      then: llvm-openmp
+    # MSVC's default /openmp needs vcomp140.dll. llvm-openmp does not ship the
+    # libomp140.x86_64.dll that /openmp:llvm would need.
+    - if: win
+      then: vcomp14
+  run:
+    - python
+    - numpy
+
+tests:
+  - python:
+      imports:
+        - rabitqlib
+        - rabitqlib.quant
+      pip_check: true
+  - script: python test_ivf.py
+    files:
+      recipe:
+        - test_ivf.py
+  - package_contents:
+      site_packages:
+        - rabitqlib
+      files:
+        not_exists:
+          - "**/site-packages/include/**"
+          - "**/site-packages/lib/**"
+          - "**/site-packages/lib64/**"
+          - "**/site-packages/share/**"
+
+about:
+  homepage: https://vectordb-ntu.github.io/RaBitQ-Library/
+  summary: Official RaBitQ library for vector quantization and approximate nearest-neighbor search
+  description: |
+    RaBitQ quantizes high-dimensional vectors to a few bits per dimension. This package provides
+    Python bindings for its quantizers, k-means clustering and IVF, HNSW and SymphonyQG indexes.
+    On x86-64, a CPU with AVX2 and FMA is required; AVX-512 is used when available.
+  license: Apache-2.0 AND MPL-2.0 AND MIT
+  license_file:
+    - LICENSE
+    - include/rabitqlib/third/hnswlib/LICENSE
+    - include/rabitqlib/third/Eigen/COPYING.README
+    - include/rabitqlib/third/Eigen/COPYING.MPL2
+    - include/rabitqlib/third/Eigen/COPYING.BSD
+    - include/rabitqlib/third/Eigen/COPYING.APACHE
+    # FastScan and QGEMeans are adapted from Faiss (MIT); the source archive lacks its license text.
+    - licenses/LICENSE-faiss
+  documentation: https://vectordb-ntu.github.io/RaBitQ-Library/
+  repository: https://github.com/VectorDB-NTU/RaBitQ-Library
+
+extra:
+  recipe-maintainers:
+    - gouyt13
