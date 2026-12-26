@@ -1,0 +1,26 @@
+Let superdex_recorder link an installed LZ4 instead of downloading lz4 1.9.4.
+Defaults OFF, so upstream's own build is unchanged.
+
+--- a/superdex_recorder/CMakeLists.txt
++++ b/superdex_recorder/CMakeLists.txt
+@@ -67,6 +67,12 @@
+ 
+ # The episode reader decompresses Rerun's LZ4 blocks with the reference decoder, lib/lz4.c, when
+ # nothing else in the binary provides LZ4.
++option(SUPERDEX_RECORDER_USE_SYSTEM_LZ4 "Link an installed LZ4 (find_package(lz4)) instead of downloading it" OFF)
++if (SUPERDEX_RECORDER_USE_SYSTEM_LZ4)
++    find_package(lz4 CONFIG REQUIRED)
++    add_library(superdex_recorder_lz4 INTERFACE)
++    target_link_libraries(superdex_recorder_lz4 INTERFACE LZ4::lz4)
++else ()
+ FetchContent_Declare(
+     lz4
+     URL https://github.com/lz4/lz4/archive/refs/tags/v1.9.4.tar.gz
+@@ -79,6 +85,7 @@
+ add_library(superdex_recorder_lz4 STATIC "${lz4_SOURCE_DIR}/lib/lz4.c")
+ target_include_directories(superdex_recorder_lz4 SYSTEM PUBLIC "${lz4_SOURCE_DIR}/lib")
+ set_target_properties(superdex_recorder_lz4 PROPERTIES POSITION_INDEPENDENT_CODE ON)
++endif ()
+ # Rerun's prebuilt C library bundles LZ4 too. Linking the decoder after it makes a binary that
+ # links both take every LZ4 symbol from Rerun's copy instead of failing on duplicates.
+ if(TARGET rerun_c)
