@@ -1,0 +1,21 @@
+--- a/saga-gis/src/saga_core/saga_api/saga_api_python/CMakeLists.txt
++++ b/saga-gis/src/saga_core/saga_api/saga_api_python/CMakeLists.txt
+@@ -65,7 +65,17 @@
+ 		swig_add_library(saga_api_python LANGUAGE Python SOURCES ../saga_api.i)
+ 
+ 		target_link_libraries(saga_api_python saga_api)
+-		target_link_libraries(saga_api_python ${Python_LIBRARIES})
++		# Python::Module links libpython only where extensions must (Windows); elsewhere
++		# the interpreter provides the Py* symbols at load time. A second libpython
++		# loaded next to a statically linked interpreter crashes on import (macOS).
++		target_link_libraries(saga_api_python Python::Module)
++		# so this module must allow undefined symbols, which the top-level link
++		# options forbid (--no-undefined, -undefined,error); later options win
++		if(APPLE)
++			target_link_options(saga_api_python PRIVATE "LINKER:-undefined,dynamic_lookup")
++		elseif(UNIX)
++			target_link_options(saga_api_python PRIVATE "LINKER:-z,undefs")
++		endif()
+ 
+ 		# the MSVC branch copies from Release\, which only multi-config generators
+ 		# (Visual Studio) produce; single-config ones (Ninja) take the regular branch

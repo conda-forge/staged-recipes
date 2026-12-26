@@ -1,0 +1,239 @@
+schema_version: 1
+
+context:
+  version: "9.15.0"
+
+recipe:
+  name: saga-split
+  version: ${{ version }}
+
+source:
+  url: https://downloads.sourceforge.net/project/saga-gis/SAGA%20-%20${{ version | split('.') | first }}/SAGA%20-%20${{ version }}/saga-${{ version }}.tar.gz
+  sha256: 8071bd7ef2e507cded5fc7f83c00c68cd2ed9f039b9f7cc0fa630623888544c7
+  patches:
+    # PySAGA: GUI mode (wxApp) only on request outside Windows, so it runs without a display
+    - 0001-pysaga-headless-init.patch
+    # imagery_opencv: drop the OpenCV C API (gone in OpenCV 5), port Morphology + SVD to cv::
+    - 0002-imagery-opencv-drop-c-api.patch
+    # PySAGA on conda Windows: Ninja-friendly install branch, finds SAGA in Library\bin
+    - 0003-pysaga-conda-windows.patch
+    # saga_api, saga_gdi, saga_gui: MSVC post-build steps use Visual Studio macros; only for VS
+    - 0004-msvc-post-build-visual-studio-only.patch
+    # PySAGA: link Python::Module, not libpython (a second libpython crashes the import on macOS)
+    - 0005-pysaga-link-python-module.patch
+
+build:
+  number: 0
+
+outputs:
+  - staging:
+      name: saga-split-build
+    build:
+      script: build-saga  # .sh, or .bat on Windows
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - ${{ compiler('cxx') }}
+        - cmake
+        - ninja
+        - pkgconf
+        - if: osx
+          then: llvm-openmp
+      host:
+        - wxwidgets
+        - libgdal-core
+        - proj
+        - libsvm
+        - libpdal-core
+        - libharu
+        - libopencv
+        - vigra
+        - libcurl
+        - qhull
+        - libpq
+        - exiv2
+        - expat
+        - if: unix
+          then: unixodbc
+        - if: osx
+          then: llvm-openmp
+        - if: linux
+          then: libgomp
+
+  - package:
+      name: saga
+    inherit: saga-split-build
+    build:
+      files:
+        # libsaga_gdi: saga_gui and three tool libraries (io_stac,
+        # statistics_kriging, vis_3d_viewer) link it
+        - bin/saga_cmd
+        - lib/libsaga_api*
+        - lib/libsaga_gdi*
+        - lib/saga/**
+        - share/saga/**
+        - include/saga/**
+        # Windows: SAGA's one-folder layout in Library\bin (see build-saga.bat)
+        - Library/bin/saga_cmd.exe
+        - Library/bin/saga_api.dll
+        - Library/bin/saga_gdi.dll
+        - Library/bin/tools/**
+        - Library/bin/resources/**
+        - Library/bin/saga.srs
+        - Library/bin/saga_preferences.srs
+        - Library/bin/saga_gui.tip
+        - Library/bin/saga.*.txt
+        - Library/lib/saga_api.lib
+        - Library/lib/saga_gdi.lib
+        - Library/include/saga/**
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - ${{ compiler('cxx') }}
+      host:
+        - wxwidgets
+        - libgdal-core
+        - proj
+        - libsvm
+        - libpdal-core
+        - libharu
+        - libopencv
+        - vigra
+        - libcurl
+        - qhull
+        - libpq
+        - exiv2
+        - expat
+        - if: unix
+          then: unixodbc
+        - if: osx
+          then: llvm-openmp
+        - if: linux
+          then: libgomp
+    tests:
+      - script:
+          - saga_cmd --version
+          # random 100x100 DEM, then slope: proves tool libraries load and run
+          - saga_cmd grid_calculus 6 -TARGET_OUT_GRID=dem.sg-grd-z -TARGET_USER_XMIN=0 -TARGET_USER_XMAX=99 -TARGET_USER_YMIN=0 -TARGET_USER_YMAX=99 -TARGET_USER_SIZE=1
+          - saga_cmd ta_morphometry 0 -ELEVATION=dem.sg-grd-z -SLOPE=slope.sg-grd-z
+          - saga_cmd io_gdal 2 -GRIDS=slope.sg-grd-z -FILE=slope.tif
+          - if: unix
+            then: test -f slope.tif
+    about:
+      homepage: https://saga-gis.sourceforge.io
+      repository: https://sourceforge.net/p/saga-gis/code/
+      documentation: https://saga-gis.sourceforge.io/saga_tool_doc/
+      summary: SAGA GIS - System for Automated Geoscientific Analyses (API, tools, saga_cmd)
+      description: |
+        SAGA GIS is a geographic information system for the editing and
+        analysis of spatial data, with a large library of geoscientific tools.
+        This package holds the SAGA API, the tool libraries and the command
+        line interface saga_cmd. It works without a display; the graphical
+        interface is in saga-gui, the Python API in pysaga.
+      # SAGA's own code is GPL-2.0-or-later (API: LGPL-2.1-or-later), with some files
+      # GPL-2.0-only, LGPL-2.1-only or GPL-3.0-or-later; bundled third-party code and
+      # its notices: THIRDPARTY-NOTICES.txt (fireLib: terms unknown, see the notice)
+      license: GPL-2.0-or-later AND GPL-2.0-only AND GPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.1-only AND LGPL-3.0-or-later AND BSD-2-Clause AND BSL-1.0 AND MIT AND Apache-2.0 AND ISC AND LicenseRef-maxent AND LicenseRef-e00compr AND LicenseRef-fireLib
+      license_file:
+        - saga-gis/src/gpl.txt
+        - saga-gis/src/lgpl.txt
+        - saga-gis/src/saga_core/saga_api/picojson/LICENSE
+        - LICENSE-clipper-BSL-1.0.txt
+        - THIRDPARTY-NOTICES.txt
+        - LICENSE-csf-Apache-2.0.txt
+        - LICENSE-GPL-3.0.txt
+        - LICENSE-LGPL-3.0.txt
+
+  - package:
+      name: saga-gui
+    inherit: saga-split-build
+    build:
+      files:
+        - bin/saga_gui
+        - Library/bin/saga_gui.exe
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - ${{ compiler('cxx') }}
+      host:
+        - wxwidgets
+        - ${{ pin_subpackage('saga', exact=True) }}
+      run:
+        - ${{ pin_subpackage('saga', exact=True) }}
+    tests:
+      - package_contents:
+          bin:
+            - saga_gui
+    about:
+      homepage: https://saga-gis.sourceforge.io
+      summary: SAGA GIS - graphical user interface (saga_gui)
+      license: GPL-2.0-or-later
+      license_file: saga-gis/src/gpl.txt
+
+  - package:
+      name: pysaga
+    build:
+      script: build-pysaga  # .sh, or .bat on Windows
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - ${{ compiler('cxx') }}
+        - cmake
+        - ninja
+        - swig
+        - if: build_platform != target_platform
+          then:
+            - python
+            - cross-python_${{ target_platform }}
+      host:
+        - python
+        - wxwidgets
+        - ${{ pin_subpackage('saga', exact=True) }}
+      run:
+        - python
+        - ${{ pin_subpackage('saga', exact=True) }}
+    tests:
+      - python:
+          imports:
+            - PySAGA
+            - PySAGA.saga_api
+      - script:
+          - if: unix
+            then: env -u DISPLAY -u WAYLAND_DISPLAY python test_pysaga.py
+            else: python test_pysaga.py
+        files:
+          recipe:
+            - test_pysaga.py
+        requirements:
+          run:
+            - python
+    about:
+      homepage: https://saga-gis.sourceforge.io
+      summary: PySAGA - Python interface to the SAGA GIS API
+      license: LGPL-2.1-or-later AND MIT
+      license_file:
+        - saga-gis/src/lgpl.txt
+        - THIRDPARTY-NOTICES.txt
+
+about:
+  homepage: https://saga-gis.sourceforge.io
+  license: GPL-2.0-or-later AND GPL-2.0-only AND GPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.1-only AND LGPL-3.0-or-later AND BSD-2-Clause AND BSL-1.0 AND MIT AND Apache-2.0 AND ISC AND LicenseRef-maxent AND LicenseRef-e00compr AND LicenseRef-fireLib
+  license_file:
+    - saga-gis/src/gpl.txt
+    - saga-gis/src/lgpl.txt
+    - saga-gis/src/saga_core/saga_api/picojson/LICENSE
+    - LICENSE-clipper-BSL-1.0.txt
+    - THIRDPARTY-NOTICES.txt
+    - LICENSE-csf-Apache-2.0.txt
+    - LICENSE-GPL-3.0.txt
+    - LICENSE-LGPL-3.0.txt
+  summary: SAGA GIS - System for Automated Geoscientific Analyses
+
+extra:
+  feedstock-name: saga
+  recipe-maintainers:
+    - ulmi
