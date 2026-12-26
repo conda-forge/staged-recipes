@@ -1,0 +1,120 @@
+schema_version: 1
+
+context:
+  version: "1.27.0"
+  cmake_args: ${{ "%CMAKE_ARGS%" if win else "${CMAKE_ARGS}" }}
+
+recipe:
+  name: ngtcp2
+  version: ${{ version }}
+
+source:
+  url: https://github.com/ngtcp2/ngtcp2/releases/download/v${{ version }}/ngtcp2-${{ version }}.tar.xz
+  sha256: 47a45831928b84f6829834326820b25ecc5728a4971dd1b0cbd7dd4aed99c4d7
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: libngtcp2
+    build:
+      script:
+        - cmake -G Ninja -S . -B build-shared ${{ cmake_args }} -DENABLE_LIB_ONLY=ON -DENABLE_STATIC_LIB=OFF
+        - cmake --build build-shared
+        - cmake --install build-shared
+      files:
+        exclude:
+          - "**/share/doc/**"
+      dynamic_linking:
+        overlinking_behavior: error
+        overdepending_behavior: error
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        # The regular cmake depends on libcurl, which is meant to use this package.
+        - cmake-no-system
+        - ninja
+      host:
+        - openssl
+      run_exports:
+        - ${{ pin_subpackage('libngtcp2') }}
+    tests:
+      - package_contents:
+          strict: true
+          files:
+            - etc/conda/test-files/**
+            - if: win
+              then:
+                - Library/bin/ngtcp2*.dll
+                - Library/include/ngtcp2/*.h
+                - Library/lib/ngtcp2*.lib
+                - Library/lib/cmake/ngtcp2/*.cmake
+                - Library/lib/pkgconfig/libngtcp2*.pc
+              else:
+                - include/ngtcp2/*.h
+                - lib/libngtcp2*
+                - lib/cmake/ngtcp2/*.cmake
+                - lib/pkgconfig/libngtcp2*.pc
+      - script:
+          - cmake -G Ninja -S test -B build ${{ cmake_args }}
+          - cmake --build build
+          - ctest --test-dir build --output-on-failure
+        files:
+          recipe:
+            - test/
+        requirements:
+          run:
+            - ${{ compiler('c') }}
+            - ${{ stdlib('c') }}
+            - cmake-no-system
+            - ninja
+
+  - package:
+      name: libngtcp2-static
+    build:
+      skip: win
+      script:
+        - cmake -G Ninja -S . -B build-static ${{ cmake_args }} -DENABLE_LIB_ONLY=ON -DENABLE_SHARED_LIB=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+        - cmake --build build-static
+        - if: build_platform == target_platform
+          then:
+            - cmake --build build-static --target check
+        - cmake --install build-static
+      files:
+        - lib/libngtcp2*.a
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - cmake-no-system
+        - ninja
+      host:
+        - openssl
+      run:
+        - ${{ pin_subpackage('libngtcp2', exact=True) }}
+      ignore_run_exports:
+        from_package:
+          - openssl
+    tests:
+      - package_contents:
+          strict: true
+          files:
+            - lib/libngtcp2*.a
+
+about:
+  homepage: https://nghttp2.org/ngtcp2/
+  license: MIT
+  license_file: COPYING
+  summary: Implementation of the QUIC protocol in C
+  description: |
+    ngtcp2 is an implementation of the QUIC transport protocol (RFC 9000) in C.
+    The TLS handshake is left to a crypto helper library; this package provides
+    the one for OpenSSL, libngtcp2_crypto_ossl.
+  documentation: https://nghttp2.org/ngtcp2/
+  repository: https://github.com/ngtcp2/ngtcp2
+
+extra:
+  recipe-maintainers:
+    - chrisburr
