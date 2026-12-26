@@ -1,0 +1,73 @@
+schema_version: 1
+
+context:
+  version: "1.2"
+
+package:
+  name: zmij
+  version: ${{ version }}
+
+source:
+  url: https://github.com/vitaut/zmij/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 13e11c9309fab358d5b6f656050e4f3efa1d20ecf15958ae9055382d07b0268f
+
+build:
+  number: 0
+  script:
+    interpreter: brush
+    content:
+      - if: win
+        then: 'prefix="${LIBRARY_PREFIX//\\//}"'
+        else: 'prefix="${PREFIX}"'
+      - cmake ${CMAKE_ARGS:-} -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="${prefix}" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=ON -DCMAKE_WINDOWS_EXPORT_ALL_SYMBOLS=ON -DZMIJ_TEST=OFF -DZMIJ_EXAMPLE=OFF
+      - cmake --build build --parallel "${CPU_COUNT}"
+      - cmake --install build
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - ninja
+    - brush
+  run_exports:
+    - ${{ pin_subpackage('zmij', upper_bound='x.x') }}
+
+tests:
+  - package_contents:
+      include:
+        - zmij.h
+        - zmij-to-chars.h
+      lib:
+        - zmij
+  - files:
+      recipe:
+        - CMakeLists.txt
+        - test_zmij.cpp
+    script:
+      interpreter: brush
+      content:
+        - if: win
+          then: 'prefix="${LIBRARY_PREFIX//\\//}"'
+          else: 'prefix="${PREFIX}"'
+        - cmake ${CMAKE_ARGS:-} -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="${prefix}"
+        - cmake --build build
+        - ctest --test-dir build --output-on-failure
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+        - brush
+
+about:
+  homepage: https://github.com/vitaut/zmij
+  summary: A fast floating-point-to-string conversion library for C and C++
+  license: MIT
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - eunos-1128
