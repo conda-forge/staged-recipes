@@ -1,0 +1,141 @@
+schema_version: 1
+
+context:
+  version: "0.0.6"
+
+recipe:
+  name: vegam
+  version: ${{ version }}
+
+source:
+  url: https://github.com/hashb/vegam/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 6a7e7917f185c4535bc7cfdb21ecb70c5c5186d56d81af3774a50211ae4e9c4e
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: libvegam
+    build:
+      script:
+        - if: unix
+          then: cmake -S . -B build -G Ninja ${CMAKE_ARGS} -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DVEGAM_FETCH_DEPENDENCIES=OFF -DVEGAM_BUILD_TESTS=OFF -DVEGAM_BUILD_EXAMPLES=OFF
+          else: cmake -S . -B build -G Ninja %CMAKE_ARGS% -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DVEGAM_FETCH_DEPENDENCIES=OFF -DVEGAM_BUILD_TESTS=OFF -DVEGAM_BUILD_EXAMPLES=OFF
+        - cmake --build build
+        - cmake --install build
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+      host:
+        # The public headers use Eigen types.
+        - eigen
+        - eigen-abi-devel
+      run:
+        # Required by find_package(vegam).
+        - eigen
+      run_exports:
+        # Every 0.0.x release may change the ABI. From 0.1 on: x.x
+        - ${{ pin_subpackage('libvegam', upper_bound='x.x.x') }}
+    tests:
+      - package_contents:
+          lib:
+            - vegam
+          include:
+            - vegam/all.hpp
+            - vegam/version.hpp
+      - files:
+          source:
+            - examples/cpp_project/
+        requirements:
+          run:
+            - ${{ compiler('cxx') }}
+            - ${{ stdlib('c') }}
+            - cmake
+            - ninja
+        script:
+          - if: unix
+            then: cmake -S examples/cpp_project -B build-example -G Ninja ${CMAKE_ARGS} -DCMAKE_BUILD_TYPE=Release
+            else: cmake -S examples/cpp_project -B build-example -G Ninja %CMAKE_ARGS% -DCMAKE_BUILD_TYPE=Release
+          - cmake --build build-example
+          - if: unix
+            then: ./build-example/plan_and_stream setpoints.csv
+            else: build-example\plan_and_stream.exe setpoints.csv
+    about:
+      summary: "Time-optimal path parameterization (TOPP) for robots: C++ library"
+
+  # Compiles the C++ core in: the bindings use internal headers that libvegam does not install.
+  - package:
+      name: pyvegam
+    build:
+      script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation -Ccmake.define.VEGAM_FETCH_DEPENDENCIES=OFF
+    requirements:
+      build:
+        - if: build_platform != target_platform
+          then:
+            - python
+            - cross-python_${{ target_platform }}
+            - nanobind
+            - numpy
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+      host:
+        - python
+        - pip
+        - scikit-build-core >=0.11.6,<1
+        - nanobind >=2.12,<4
+        - numpy
+        # Header-only, used at build time only.
+        - eigen
+      run:
+        - python
+        - numpy >=1.23
+    tests:
+      - python:
+          imports:
+            - vegam
+            - vegam.algorithm
+            - vegam.compat.toppra
+            - vegam.constraint
+            - vegam.parameterizer
+          pip_check: true
+      - files:
+          source:
+            - VERSION
+            - tests/python/conftest.py
+            - tests/python/test_api.py
+            - tests/python/test_planner.py
+            - tests/python/test_toppra3.py
+        requirements:
+          run:
+            - pytest
+            - scipy
+        script:
+          - pytest tests/python -v
+    about:
+      summary: "Time-optimal path parameterization (TOPP) for robots: Python bindings"
+
+about:
+  homepage: https://vegam.fyi
+  summary: Time-optimal path parameterization (TOPP) for robots
+  description: |
+    vegam computes rest-to-rest time parameterizations of geometric robot paths
+    subject to joint, Cartesian tool, and torque constraints up to third order
+    (jerk and torque rate), plus custom linear constraints.
+  license: MIT OR Apache-2.0
+  license_file:
+    - LICENSE-MIT
+    - LICENSE-APACHE
+    - NOTICE
+  documentation: https://docs.vegam.fyi/
+  repository: https://github.com/hashb/vegam
+
+extra:
+  feedstock-name: vegam
+  recipe-maintainers:
+    - hashb
