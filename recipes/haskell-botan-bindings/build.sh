@@ -139,7 +139,7 @@ mkdir -p "${DB}"
 if [[ -d botan-bindings.conf ]]; then
   cp botan-bindings.conf/*.conf "${DB}/"
 else
-  cp botan-bindings.conf "${DB}/botan-bindings-${PKG_VERSION}.conf"
+  cp botan-bindings.conf "${DB}/botan-bindings-${HS_VERSION}.conf"
 fi
 
 # no package.cache shipped: avoids clobbering between lib packages

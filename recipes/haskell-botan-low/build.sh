@@ -134,7 +134,7 @@ mkdir -p "${DB}"
 if [[ -d botan-low.conf ]]; then
   cp botan-low.conf/*.conf "${DB}/"
 else
-  cp botan-low.conf "${DB}/botan-low-${PKG_VERSION}.conf"
+  cp botan-low.conf "${DB}/botan-low-${HS_VERSION}.conf"
 fi
 
 # no package.cache shipped: avoids clobbering between lib packages
