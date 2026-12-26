@@ -127,7 +127,7 @@ mkdir -p "${DB}"
 if [[ -d random.conf ]]; then
   cp random.conf/*.conf "${DB}/"
 else
-  cp random.conf "${DB}/random-${PKG_VERSION}.conf"
+  cp random.conf "${DB}/random-${HS_VERSION}.conf"
 fi
 
 # no package.cache shipped: avoids clobbering between lib packages

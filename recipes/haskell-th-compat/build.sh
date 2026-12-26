@@ -118,7 +118,7 @@ mkdir -p "${DB}"
 if [[ -d th-compat.conf ]]; then
   cp th-compat.conf/*.conf "${DB}/"
 else
-  cp th-compat.conf "${DB}/th-compat-${PKG_VERSION}.conf"
+  cp th-compat.conf "${DB}/th-compat-${HS_VERSION}.conf"
 fi
 
 # no package.cache shipped: avoids clobbering between lib packages

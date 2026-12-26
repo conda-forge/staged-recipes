@@ -129,7 +129,7 @@ mkdir -p "${DB}"
 if [[ -d zlib.conf ]]; then
   cp zlib.conf/*.conf "${DB}/"
 else
-  cp zlib.conf "${DB}/zlib-${PKG_VERSION}.conf"
+  cp zlib.conf "${DB}/zlib-${HS_VERSION}.conf"
 fi
 
 # no package.cache shipped: avoids clobbering between lib packages

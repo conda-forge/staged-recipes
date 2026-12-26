@@ -118,7 +118,7 @@ mkdir -p "${DB}"
 if [[ -d splitmix.conf ]]; then
   cp splitmix.conf/*.conf "${DB}/"
 else
-  cp splitmix.conf "${DB}/splitmix-${PKG_VERSION}.conf"
+  cp splitmix.conf "${DB}/splitmix-${HS_VERSION}.conf"
 fi
 
 # no package.cache shipped: avoids clobbering between lib packages

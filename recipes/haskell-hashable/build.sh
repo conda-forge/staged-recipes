@@ -125,7 +125,7 @@ mkdir -p "${DB}"
 if [[ -d hashable.conf ]]; then
   cp hashable.conf/*.conf "${DB}/"
 else
-  cp hashable.conf "${DB}/hashable-${PKG_VERSION}.conf"
+  cp hashable.conf "${DB}/hashable-${HS_VERSION}.conf"
 fi
 
 # no package.cache shipped: avoids clobbering between lib packages

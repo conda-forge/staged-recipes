@@ -118,7 +118,7 @@ mkdir -p "${DB}"
 if [[ -d os-string.conf ]]; then
   cp os-string.conf/*.conf "${DB}/"
 else
-  cp os-string.conf "${DB}/os-string-${PKG_VERSION}.conf"
+  cp os-string.conf "${DB}/os-string-${HS_VERSION}.conf"
 fi
 
 # no package.cache shipped: avoids clobbering between lib packages

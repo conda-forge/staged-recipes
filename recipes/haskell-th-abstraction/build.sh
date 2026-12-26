@@ -118,7 +118,7 @@ mkdir -p "${DB}"
 if [[ -d th-abstraction.conf ]]; then
   cp th-abstraction.conf/*.conf "${DB}/"
 else
-  cp th-abstraction.conf "${DB}/th-abstraction-${PKG_VERSION}.conf"
+  cp th-abstraction.conf "${DB}/th-abstraction-${HS_VERSION}.conf"
 fi
 
 # no package.cache shipped: avoids clobbering between lib packages
