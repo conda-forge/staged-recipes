@@ -1,0 +1,78 @@
+schema_version: 1
+
+context:
+  version: "0.5.1"
+
+package:
+  name: astroframe
+  version: ${{ version }}
+
+source:
+  url: https://static.crates.io/crates/astroframe-cli/astroframe-cli-${{ version }}.crate
+  sha256: 83be094b0c7c6a789649d21ff65900c29909beb30ea991501c1894ce3ec4986d
+
+build:
+  number: 0
+  script:
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    content:
+      - if: win
+        then:
+          - set CARGO_HOME=C:\.cargo
+      - tar -xzf astroframe-cli-${{ version }}.crate --strip-components=1
+      - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+      - if: unix
+        then:
+          - cargo auditable install --locked --no-track --bins --root $PREFIX --path .
+          - cp "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/zstd-sys-*/zstd/LICENSE LICENSE-zstd
+          - mkdir -p $PREFIX/share/man/man1 $PREFIX/share/bash-completion/completions $PREFIX/share/zsh/site-functions $PREFIX/share/fish/vendor_completions.d
+          - cp man/*.1 $PREFIX/share/man/man1/
+          - cp completions/astroframe.bash $PREFIX/share/bash-completion/completions/astroframe
+          - cp completions/_astroframe $PREFIX/share/zsh/site-functions/
+          - cp completions/astroframe.fish $PREFIX/share/fish/vendor_completions.d/
+        else:
+          - cargo auditable install --locked --no-track --bins --root %LIBRARY_PREFIX% --path .
+          - for /d %%r in ("%CARGO_HOME%\registry\src\*") do for /d %%d in ("%%r\zstd-sys-*") do copy "%%d\zstd\LICENSE" LICENSE-zstd
+
+requirements:
+  build:
+    - ${{ compiler('rust') }}
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - cargo-auditable
+    - cargo-bundle-licenses
+
+tests:
+  - script:
+      - astroframe --version
+      - astroframe convert --help
+  - package_contents:
+      strict: true
+      bin:
+        - astroframe
+      files:
+        - if: unix
+          then:
+            - share/man/man1/astroframe.1
+            - share/man/man1/astroframe-convert.1
+            - share/man/man1/astroframe-info.1
+            - share/bash-completion/completions/astroframe
+            - share/zsh/site-functions/_astroframe
+            - share/fish/vendor_completions.d/astroframe.fish
+
+about:
+  homepage: https://github.com/macourteau/astroframe-rs
+  repository: https://github.com/macourteau/astroframe-rs
+  documentation: https://github.com/macourteau/astroframe-rs/tree/main/cli
+  summary: Convert FITS and XISF astronomical image frames, and show what they hold
+  license: (MIT OR Apache-2.0) AND BSD-3-Clause
+  license_file:
+    - LICENSE-MIT
+    - LICENSE-APACHE
+    - LICENSE-zstd
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - macourteau
