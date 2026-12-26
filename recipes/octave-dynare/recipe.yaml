@@ -20,7 +20,14 @@ build:
     - if: win or osx
       then: true
   script: |
-    # Dynare uses std::thread without declaring Meson's threads dependency.
+    # Workaround: Dynare's meson.build uses std::thread without declaring
+    # dependency('threads'), so no -pthread/-lpthread is added.
+    # Invisible on modern glibc (>= 2.34 merged libpthread into libc; Debian
+    # builds with no special flags), but conda-forge targets a glibc 2.17
+    # sysroot where pthread_* symbols live in libpthread, so linking the
+    # preprocessor and MEX files fails without this.
+    # Drop if upstream declares the threads dependency, or if the
+    # conda-forge glibc baseline moves past 2.34.
     export CXXFLAGS="${CXXFLAGS} -pthread"
     export LDFLAGS="${LDFLAGS} -pthread"
     export BOOST_ROOT=$PREFIX   # help meson find Boost in the host prefix
