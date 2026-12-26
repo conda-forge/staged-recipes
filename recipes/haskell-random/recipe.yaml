@@ -1,0 +1,107 @@
+schema_version: 1
+
+context:
+  name: haskell-random
+  version: "1.3.1"
+  hs_name: random
+  cabal_revision: 1
+  ghc_version: "9.6.7"
+  splitmix_version: "0.1.3.2"
+  # m2- prefix for msys2 tool packages on non-unix, plain conda-forge names on unix
+  m2: ${{ "m2-" if win else "" }}
+  # ghc abi dir name (only meaningful on unix)
+  hs_abi: ${{ ("aarch64" if aarch64 else "x86_64") ~ "-" ~ ("osx" if osx else "linux") ~ "-ghc-" ~ ghc_version }}
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  - url: https://hackage.haskell.org/package/${{ hs_name }}-${{ version }}/${{ hs_name }}-${{ version }}.tar.gz
+    sha256: d840ac83f265b0cfa2a678f8ec78627eb50cf9be2f067c52c8a4239c29b71a35
+  # Hackage metadata revision (latest bounds); Stackage uses it too
+  - url: https://hackage.haskell.org/package/${{ hs_name }}-${{ version }}/revision/${{ cabal_revision }}.cabal
+    sha256: f64d1dbe08731d1b34fa604d6581f82d3b950b96be407b94fb542b166200ab28
+    file_name: ${{ hs_name }}-revision-${{ cabal_revision }}.cabal
+    target_directory: hackage-revision
+
+build:
+  number: 0
+  dynamic_linking:
+    overlinking_behavior: error
+    # libHS*.so live in ghc's own lib dir (ghc is a run dep) and in lib/haskell/<abi>
+    rpaths:
+      - lib/
+      - lib/ghc-${{ ghc_version }}/lib/${{ hs_abi }}/
+      - lib/haskell/${{ hs_abi }}/
+  script:
+    file: build.sh
+    interpreter: bash
+    env:
+      HS_NAME: ${{ hs_name }}
+      CABAL_REVISION: ${{ cabal_revision }}
+      HS_VERSION: ${{ version }}
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ghc ==${{ ghc_version }}
+    - ${{ m2 }}bash
+    - ${{ m2 }}coreutils
+    - ${{ m2 }}sed
+    - ${{ m2 }}grep
+    - if: win
+      then:
+        - m2-gawk
+  host:
+    # base, bytestring, deepseq, mtl and transformers are ghc boot packages, no C library to link
+    - haskell-splitmix ==${{ splitmix_version }}
+    - ghc ==${{ ghc_version }}
+  run:
+    # shared libHS*.so need ghc's runtime libs; swap for a runtime-only ghc output once it exists (exact ghc pin/run_exports pending board design)
+    - haskell-splitmix ==${{ splitmix_version }}
+    - ghc ==${{ ghc_version }}
+
+tests:
+  - package_contents:
+      files:
+        - if: unix
+          then:
+            - lib/haskell/package.conf.d/random-1.3.1.conf
+          else:
+            - Library/lib/haskell/package.conf.d/random-1.3.1.conf
+  - requirements:
+      run:
+        - ghc ==${{ ghc_version }}
+        - if: win
+          then:
+            - ${{ m2 }}bash
+            - ${{ m2 }}coreutils
+            - ${{ m2 }}grep
+    files:
+      recipe:
+        - testing/Main.hs
+        - testing/test_random.sh
+    script:
+      file: testing/test_random.sh
+      interpreter: bash
+      env:
+        PREFIX_SUBDIR: ${{ '/Library' if win else '' }}
+        IS_UNIX: ${{ 1 if unix else 0 }}
+        # non-unix: ghc windres wrapper mangles manifest paths
+        GHC_EXE_OPTS: ${{ '-fno-embed-manifest' if win else '' }}
+
+about:
+  homepage: https://hackage.haskell.org/package/random
+  repository: https://github.com/haskell/random
+  license: BSD-3-Clause
+  license_file: LICENSE
+  summary: Pseudo-random number generation (Haskell)
+  description: |
+    Haskell library providing basic pseudo-random number generation,
+    including the ability to split random number generators.
+
+extra:
+  recipe-maintainers:
+    - MementoRC
