@@ -17,6 +17,8 @@ source:
     patches:
       - if: win
         then: windows.patch
+      - if: linux
+        then: vulkan.patch
   # Use the CMake port maintained by Ladybird, rather than downloading Chromium's build tooling.
   - url: https://github.com/LadybirdBrowser/ladybird/archive/refs/tags/${{ ladybird_version }}.tar.gz
     sha256: acc29fe79d86ec21d0ad8276922c2c4b9f31f68ed26ac54404d488653ac87be8
@@ -63,6 +65,8 @@ requirements:
     - brush
     - cmake
     - ninja
+    - if: linux
+      then: pkg-config
     - python
     - ply
     - if: win
@@ -70,11 +74,33 @@ requirements:
   host:
     - zlib
     - xxhash
+    - if: linux
+      then:
+        - libdrm
+        - libgl-devel
+        - libglx-devel
+        - xorg-libx11
+        - xorg-libxi
+        - xorg-libxext
+        - libgbm
+        - libxcb
+        - wayland
+        - libvulkan-headers
+        - vulkan-volk
+        - spirv-headers
+        - spirv-tools
+        - vulkan-memory-allocator >=3.5.0,<4
   run:
     - if: linux
-      then: libegl
+      then:
+        - libegl
+        - libgl
+        - libvulkan-loader
   run_exports:
     - ${{ pin_subpackage('angle', upper_bound='x') }}
+  ignore_run_exports:
+    from_package:
+      - libgbm  # only the GBM header is used by the Vulkan backend
 
 tests:
   - package_contents:
@@ -95,6 +121,10 @@ tests:
         - if: win
           then: ./build/test-angle.exe
           else: ./build/test-angle
+        - if: linux
+          then:
+            - export VK_DRIVER_FILES="$PREFIX/share/vulkan/icd.d/lvp_icd.x86_64.json"
+            - ./build/test-angle --vulkan
     requirements:
       build:
         - brush
@@ -103,6 +133,9 @@ tests:
         - ${{ compiler('c') }}
         - ${{ compiler('cxx') }}
         - ${{ stdlib('c') }}
+      run:
+        - if: linux
+          then: mesa-lavapipe
     files:
       recipe:
         - CMakeLists.txt
@@ -119,6 +152,12 @@ about:
     - LICENSE.chromium
     - include/KHR/khrplatform.h
     - src/libANGLE/overlay/LICENSE.txt
+    - if: win
+      then: src/third_party/khronos/GL/wglext.h
+    - if: linux
+      then:
+        - LICENSE.vma
+        - LICENSE.volk
     - ladybird/LICENSE
 
 extra:
