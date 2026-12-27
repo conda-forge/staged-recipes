@@ -1,0 +1,135 @@
+diff --git a/Meta/CMake/vcpkg/overlay-ports/angle/cmake-buildsystem/CMakeLists.txt b/Meta/CMake/vcpkg/overlay-ports/angle/cmake-buildsystem/CMakeLists.txt
+--- a/Meta/CMake/vcpkg/overlay-ports/angle/cmake-buildsystem/CMakeLists.txt
++++ b/Meta/CMake/vcpkg/overlay-ports/angle/cmake-buildsystem/CMakeLists.txt
+@@ -7,7 +7,8 @@
+ set(ANGLE_FRAMEWORK_HEADERS_DIR "${CMAKE_BINARY_DIR}/ANGLE/headers")
+ 
+ set(USE_ANGLE_EGL ON)
+-if (NOT WINDOWS_STORE AND NOT USE_METAL)
++# Ladybird uses Direct3D on Windows and Metal on macOS.
++if (NOT WIN32 AND NOT USE_METAL)
+     set(USE_OPENGL ON)
+ endif()
+ 
+@@ -70,6 +71,7 @@
+ endif()
+ 
+ find_package(ZLIB REQUIRED)
++find_library(XXHASH_LIBRARY NAMES xxhash REQUIRED)
+ 
+ ##################################################
+ 
+@@ -160,7 +162,6 @@
+     "${CMAKE_CURRENT_SOURCE_DIR}/src"
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/common/third_party/base"
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/common/base"
+-    "${CMAKE_CURRENT_SOURCE_DIR}/src/common/third_party/xxhash"
+     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/google"
+     "${CMAKE_CURRENT_BINARY_DIR}/include"
+ )
+@@ -246,7 +247,6 @@
+         ${libangle_headers}
+         ${libangle_image_util_sources}
+         ${libangle_image_util_headers}
+-        ${xxhash_sources}
+         ${zlib_wrapper_sources}
+         ${angle_gl_enum_utils}
+     )
+@@ -256,7 +256,7 @@
+         LIBANGLE_IMPLEMENTATION
+     )
+     target_compile_definitions(ANGLE PUBLIC ${ANGLE_DEFINITIONS})
+-    target_link_libraries(ANGLE PRIVATE ZLIB::ZLIB ${CMAKE_DL_LIBS})
++    target_link_libraries(ANGLE PRIVATE ZLIB::ZLIB ${XXHASH_LIBRARY} ${CMAKE_DL_LIBS})
+ 
+     find_package(Threads REQUIRED)
+     target_link_libraries(ANGLE PRIVATE Threads::Threads)
+@@ -278,11 +278,11 @@
+     if (WIN32)
+         # Output library name according to the .def
+         target_sources(GLESv2 PRIVATE src/libGLESv2/libGLESv2_autogen.def)
+-        set_target_properties(GLESv2 PROPERTIES OUTPUT_NAME libGLESv2)
++        set_target_properties(GLESv2 PROPERTIES OUTPUT_NAME libGLESv2_angle)
+     endif ()
+     # Rename libs to avoid conflict with system OpenGL
+-    if(NOT VCPKG_TARGET_IS_WINDOWS)
+-        set_target_properties(GLESv2 PROPERTIES OUTPUT_NAME libGLESv2_angle)
++    if(NOT WIN32)
++        set_target_properties(GLESv2 PROPERTIES OUTPUT_NAME GLESv2_angle)
+     endif()
+ 
+     add_library(GLESv2Framework INTERFACE)
+@@ -308,11 +308,11 @@
+         if (WIN32)
+             # Output library names according to the .def
+             target_sources(EGL PRIVATE src/libEGL/libEGL_autogen.def)
+-            set_target_properties(EGL PROPERTIES OUTPUT_NAME libEGL)
++            set_target_properties(EGL PROPERTIES OUTPUT_NAME libEGL_angle)
+         endif ()
+         # Rename libs to avoid conflict with system OpenGL
+-        if(NOT VCPKG_TARGET_IS_WINDOWS)
+-            set_target_properties(EGL PROPERTIES OUTPUT_NAME libEGL_angle)
++        if(NOT WIN32)
++            set_target_properties(EGL PROPERTIES OUTPUT_NAME EGL_angle)
+         endif()
+ 
+         add_library(EGLFramework INTERFACE)
+@@ -394,11 +394,11 @@
+ endif()
+ set_target_properties(ANGLE PROPERTIES EXPORT_NAME libANGLE)
+ 
+-set(_possibleTargets EGL GLESv2 ANGLE)
++set(_possibleTargets EGL GLESv2)
+ foreach(_target IN LISTS _possibleTargets)
+     if(TARGET ${_target})
+         list(APPEND _installableTargets "${_target}")
+-        target_include_directories(${_target} INTERFACE $<INSTALL_INTERFACE:include>)
++        target_include_directories(${_target} INTERFACE $<INSTALL_INTERFACE:include/angle>)
+     endif()
+ endforeach()
+ 
+@@ -411,32 +411,7 @@
+ install(EXPORT ANGLEExport FILE unofficial-angle-targets.cmake NAMESPACE unofficial::angle:: DESTINATION share/unofficial-angle)
+ install(FILES unofficial-angle-config.cmake DESTINATION share/unofficial-angle)
+ 
+-install(
+-    DIRECTORY "${ANGLE_FRAMEWORK_HEADERS_DIR}/"
+-    DESTINATION include
+-    FILES_MATCHING
+-    PATTERN "*.h"
+-    PATTERN "*.inc"
+-    PATTERN "CL" EXCLUDE
+-    PATTERN "GLSLANG" EXCLUDE
+-    PATTERN "EGL/egl.h" EXCLUDE
+-    PATTERN "EGL/eglext.h" EXCLUDE
+-    PATTERN "EGL/eglplatform.h" EXCLUDE
+-    PATTERN "KHR" EXCLUDE
+-    PATTERN "WGL" EXCLUDE
+-    PATTERN "export.h" EXCLUDE
+-    PATTERN "GLES/egl.h" EXCLUDE
+-    PATTERN "GLES/gl.h" EXCLUDE
+-    PATTERN "GLES/glext.h" EXCLUDE
+-    PATTERN "GLES/glplatform.h" EXCLUDE
+-    PATTERN "GLES2/gl2.h" EXCLUDE
+-    PATTERN "GLES2/gl2ext.h" EXCLUDE
+-    PATTERN "GLES2/gl2platform.h" EXCLUDE
+-    PATTERN "GLES3/gl3.h" EXCLUDE
+-    PATTERN "GLES3/gl31.h" EXCLUDE
+-    PATTERN "GLES3/gl32.h" EXCLUDE
+-    PATTERN "GLES3/gl3platform.h" EXCLUDE
+-)
++# Install ANGLE's own EGL/GLES headers separately to avoid collisions with other OpenGL implementations.
+ install(
+     DIRECTORY "${ANGLE_FRAMEWORK_HEADERS_DIR}/"
+     DESTINATION include/angle
+@@ -445,10 +420,6 @@
+     PATTERN "*.inc"
+     PATTERN "CL" EXCLUDE
+     PATTERN "GLSLANG" EXCLUDE
+-    PATTERN "EGL/egl.h" EXCLUDE
+-    PATTERN "EGL/eglext.h" EXCLUDE
+-    PATTERN "EGL/eglplatform.h" EXCLUDE
+-    PATTERN "KHR" EXCLUDE
+     PATTERN "WGL" EXCLUDE
+     PATTERN "export.h" EXCLUDE
+ )

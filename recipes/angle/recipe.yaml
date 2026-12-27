@@ -1,0 +1,126 @@
+schema_version: 1
+
+context:
+  version: "7258"
+  angle_commit: d9fc4a372074b1079c193c422fc4a180e79b6636
+  ladybird_version: "2026.52.0"
+  webkit_commit: 0742522b24152262b04913242cb0b3c48de92ba0
+  chromium_zlib_commit: 4028ebf8710ee39d2286cb0f847f9b95c59f84d8
+
+package:
+  name: angle
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/google/angle/archive/${{ angle_commit }}.tar.gz
+    sha256: f79fafb41e372942f167aa7fd5c2b121bb8dfd89fd2f64b70114b40745f1cd0e
+    patches:
+      - if: win
+        then: windows.patch
+  # Use the CMake port maintained by Ladybird, rather than downloading Chromium's build tooling.
+  - url: https://github.com/LadybirdBrowser/ladybird/archive/refs/tags/${{ ladybird_version }}.tar.gz
+    sha256: acc29fe79d86ec21d0ad8276922c2c4b9f31f68ed26ac54404d488653ac87be8
+    target_directory: ladybird
+    patches:
+      - conda-cmake.patch
+  - url: https://github.com/WebKit/WebKit/raw/${{ webkit_commit }}/Source/ThirdParty/ANGLE/gni-to-cmake.py
+    sha256: 687f7099f7ca29561895e0555e6f1c9eef5b3169a75355a68a4c837dfe6168bd
+    file_name: gni-to-cmake.py
+  - url: https://github.com/WebKit/WebKit/raw/${{ webkit_commit }}/Source/ThirdParty/ANGLE/include/CMakeLists.txt
+    sha256: c7855853548440805364e501c7d1522d60061fd8c650158e3e33c3b4cab54477
+    file_name: include-CMakeLists.txt
+  # Only Chromium's compression wrapper is needed; use conda-forge zlib itself.
+  - url: https://chromium.googlesource.com/chromium/src/third_party/zlib/+/${{ chromium_zlib_commit }}/google/compression_utils_portable.cc?format=TEXT
+    sha256: a5c162b225693563ea2f63bffef49f13a1093339622597a43006c5e0c0a0a690
+    file_name: compression_utils_portable.cc.base64
+  - url: https://chromium.googlesource.com/chromium/src/third_party/zlib/+/${{ chromium_zlib_commit }}/google/compression_utils_portable.h?format=TEXT
+    sha256: fb54bceacf43f063a6848a307e8776feb8536db1ec7e934dc6009c444dc7a6c4
+    file_name: compression_utils_portable.h.base64
+  - url: https://raw.githubusercontent.com/chromium/chromium/139.0.7258.0/LICENSE
+    sha256: 368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b
+    file_name: LICENSE.chromium
+
+build:
+  number: 0
+  skip: not (target_platform == "linux-64" or osx or target_platform == "win-64")
+  script:
+    interpreter: brush
+    file: build.sh
+    env:
+      ANGLE_COMMIT: ${{ angle_commit }}
+      ANGLE_PORT: ${{ "Win" if win else "Mac" if osx else "Linux" }}
+      ANGLE_USE_METAL: ${{ "ON" if osx else "OFF" }}
+      ANGLE_D3D11_COMPOSITOR: ${{ "ON" if win else "OFF" }}
+  variant:
+    ignore_keys:
+      - python
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - brush
+    - cmake
+    - ninja
+    - python
+    - ply
+    - if: win
+      then: uutils-coreutils
+  host:
+    - zlib
+    - xxhash
+  run:
+    - if: linux
+      then: libegl
+  run_exports:
+    - ${{ pin_subpackage('angle', upper_bound='x') }}
+
+tests:
+  - package_contents:
+      lib:
+        - ${{ "libEGL_angle" if win else "EGL_angle" }}
+        - ${{ "libGLESv2_angle" if win else "GLESv2_angle" }}
+      files:
+        - ${{ "Library/" if win }}include/angle/EGL/egl.h
+        - ${{ "Library/" if win }}include/angle/GLES2/gl2.h
+        - ${{ "Library/" if win }}share/unofficial-angle/unofficial-angle-config.cmake
+  - script:
+      interpreter: brush
+      content:
+        - if: win
+          then: cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$LIBRARY_PREFIX"
+          else: cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$PREFIX"
+        - cmake --build build
+        - if: win
+          then: ./build/test-angle.exe
+          else: ./build/test-angle
+    requirements:
+      build:
+        - brush
+        - cmake
+        - ninja
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+    files:
+      recipe:
+        - CMakeLists.txt
+        - test-angle.c
+
+about:
+  homepage: https://github.com/google/angle
+  repository: https://github.com/google/angle
+  documentation: https://github.com/google/angle/tree/main/doc
+  summary: OpenGL ES implementation over platform graphics APIs
+  license: BSD-3-Clause AND Apache-2.0 AND MIT
+  license_file:
+    - LICENSE
+    - LICENSE.chromium
+    - include/KHR/khrplatform.h
+    - LICENSE.Apache-2.0
+    - ladybird/LICENSE
+
+extra:
+  recipe-maintainers:
+    - eunos-1128
