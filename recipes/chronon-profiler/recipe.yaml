@@ -1,0 +1,95 @@
+schema_version: 1
+
+context:
+  version: "0.18.0"
+
+recipe:
+  name: chronon-profiler-split
+  version: ${{ version }}
+
+source:
+  url: https://github.com/hudson-trading/chronon/releases/download/v${{ version }}/source.tar.gz
+  sha256: 4253578f8de635e85bdd7f1a8bc8dfc234a671fa0e7001c95f42c70ecfb82baf
+  patches:
+    # patch pyproject.toml to not build the chronon cli when building the python module
+    - chronon-maturin-build.patch
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: chronon-profiler
+    build:
+      skip:
+        - win
+      script:
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: symbols
+          CARGO_PROFILE_RELEASE_LTO: fat
+        content:
+          - cargo auditable install --locked --no-track --bins --root ${{ PREFIX }} --path .
+          - cargo-bundle-licenses --format yaml --output ./THIRDPARTY.yml
+    requirements:
+      build:
+        - ${{ stdlib('c') }}
+        - ${{ compiler('c') }}
+        - ${{ compiler('rust') }}
+        - cargo-bundle-licenses
+        - cargo-auditable
+    tests:
+      - script:
+          - chronon --version
+          - chronon --help
+          - chronon-query --help
+
+  - package:
+      name: py-chronon-profiler
+    build:
+      skip:
+        - win
+        # CPython 3.12 is supported only when built with Chronon's debug-offset patch
+        - match(python, "<3.13")
+      script:
+        - export CARGO_PROFILE_RELEASE_STRIP=symbols
+        - export CARGO_PROFILE_RELEASE_LTO=fat
+        - ${{ PYTHON }} -m pip install . -vv
+        - cargo-bundle-licenses --format yaml --output ./THIRDPARTY.yml
+    requirements:
+      build:
+        - ${{ stdlib('c') }}
+        - ${{ compiler('c') }}
+        - ${{ compiler('rust') }}
+        - cargo-bundle-licenses
+      host:
+        - python
+        - maturin ==1.16.0
+        - pip
+      run:
+        - python
+        - ${{ pin_subpackage('chronon-profiler', exact=True) }}
+    tests:
+      - python:
+          imports:
+            - chronon
+          pip_check: true
+
+about:
+  summary: Out-of-process profiler for Python and native stacks
+  license: MIT
+  license_file:
+    - LICENSE
+    - THIRD_PARTY_NOTICES.txt
+    - THIRDPARTY.yml
+  description: |
+    Chronon can start a program or attach to a process by PID.
+    It reads Python and native stacks without changes to your code.
+    You can see Python, C, C++, and Rust frames in the same flamegraph.
+  homepage: https://github.com/hudson-trading/chronon
+  documentation: https://hudson-trading.github.io/chronon/
+  repository: https://github.com/hudson-trading/chronon
+
+extra:
+  feedstock-name: chronon-profiler
+  recipe-maintainers:
+    - beenje
