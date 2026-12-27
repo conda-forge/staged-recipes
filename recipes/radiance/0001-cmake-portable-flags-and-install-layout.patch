@@ -1,0 +1,51 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f767938..8589401 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -50,10 +50,15 @@ option(BUILD_HEADLESS "Build radiance without any GUI components?" OFF)
+ option(BUILD_PABOPTO_UTILS "Build PABOpto Utilities?" OFF)
+ option(BUILD_LIBTIFF "Build libtiff?" OFF)
+ option(BUILD_QT "Build Qt related stuff?" OFF)
++set(RAD_LIBDIR "lib" CACHE STRING "Install directory (relative to prefix) of the Radiance auxiliary library files")
++if(UNIX AND NOT RAD_LIBDIR STREQUAL "lib")
++  # make the installed auxiliary files the default RAYPATH
++  add_compile_definitions(DEFPATH=":${CMAKE_INSTALL_PREFIX}/${RAD_LIBDIR}")
++endif()
+ 
+ if(NOT WIN32)
+   set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY 1)
+-  install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/doc/man/" DESTINATION man)
++  install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/doc/man/" DESTINATION share/man)
+   if(BUILD_QT)
+     set(qt_plugin_term "PLUGIN")
+   endif()
+@@ -80,9 +85,6 @@ endif()
+ if(UNIX)
+   set(CPACK_PACKAGING_INSTALL_PREFIX "/usr/local/radiance")
+   add_definitions(-Dlinux -D_FILE_OFFSET_BITS=64 -DNOSTEREO)
+-  if(NOT APPLE)
+-    add_compile_options(-mavx2 -mfma)
+-  endif()
+ else()
+   set(CPACK_PACKAGING_INSTALL_PREFIX "/")
+ endif()
+@@ -93,7 +95,9 @@ if(APPLE)
+   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c11 -std=c++11 -stdlib=libc++")
+   add_compile_options(-O2 -DBSD -DNOSTEREO -Dfreebsd)
+   add_definitions(-DBSD -DNOSTEREO -Dfreebsd)
+-  set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13")
++  if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
++    set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13")
++  endif()
+ endif()
+ 
+ if(BUILD_LIBTIFF)
+@@ -205,7 +209,7 @@ set(test_dir "${CMAKE_CURRENT_SOURCE_DIR}/test/test data")
+ add_subdirectory(resources)
+ 
+ install(DIRECTORY "${CMAKE_BINARY_DIR}/lib/"
+-  DESTINATION "lib"
++  DESTINATION "${RAD_LIBDIR}"
+ )
+ 
+ # copy make tests to build

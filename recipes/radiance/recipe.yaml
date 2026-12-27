@@ -1,0 +1,100 @@
+context:
+  version: "6.0.4"
+  # upstream tags releases as rad<MAJOR>R<MINOR>P<PATCH>, e.g. rad6R0P4
+  tag: rad${{ (version | split("."))[0] }}R${{ (version | split("."))[1] }}P${{ (version | split("."))[2] }}
+
+package:
+  name: radiance
+  version: ${{ version }}
+
+source:
+  url: https://github.com/LBNL-ETA/Radiance/archive/refs/tags/${{ tag }}.tar.gz
+  sha256: 6cb26997ca3f699e183edb31cd4718f511a6341df52bd4dc3fac0e6a8c51028b
+  patches:
+    # drop the global -mavx2 -mfma (AVX2 kernels are already dispatched at runtime),
+    # install man pages to share/man, make the auxiliary library directory configurable
+    # and compile it in as the default RAYPATH, respect CMAKE_OSX_DEPLOYMENT_TARGET
+    - 0001-cmake-portable-flags-and-install-layout.patch
+    # build glrad only when OpenGL and GLU are available (not the case on macOS),
+    # link dctimestep (which uses threads) with the threads library (glibc < 2.34)
+    - 0002-util-glrad-only-with-opengl-link-threads.patch
+    # declare strlcpy/strlcat (provided by Radiance itself) for glibc < 2.38
+    - 0003-declare-strlcpy-for-old-glibc.patch
+    # tmapluv.c needs uv_encode/uv_decode, which the shared libtiff does not export:
+    # build a copy of them (from libtiff's tif_luv.c) into Radiance's own library
+    - 0004-own-copy-of-libtiff-uv-encode-decode.patch
+    # src/meta runs the freshly built cv at build time: allow a native cv when cross-compiling
+    - 0005-meta-allow-native-cv-when-cross-compiling.patch
+    # dctimestep references the AVX2 kernel even where it is not built (non-x86)
+    - 0006-no-avx2-kernel-reference-on-non-x86.patch
+
+build:
+  number: 0
+  skip:
+    # the Windows build needs the Perl PAR packer (pp) to turn the Perl scripts into executables
+    - win
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - make
+    # used by the upstream test suite run during the build
+    - perl
+  host:
+    - libtiff
+    - xorg-libx11
+    - if: linux
+      then:
+        - libgl-devel
+        - libglu
+  run:
+    # many Radiance tools are csh and Perl scripts
+    - tcsh
+    - perl
+
+tests:
+  - package_contents:
+      bin:
+        - oconv
+        - rpict
+        - rtrace
+        - rcontrib
+        - rvu
+        - ximage
+        - ra_tiff
+        - falsecolor
+        - pgblur
+        - genBSDF
+      files:
+        - share/radiance/rayinit.cal
+        - share/radiance/skybright.cal
+        - share/man/man1/rpict.1
+  - files:
+      recipe:
+        - run_test.sh
+    script:
+      - bash run_test.sh ${{ version }}
+
+about:
+  homepage: https://www.radiance-online.org/
+  summary: Radiance, a suite of tools for physically based lighting simulation and analysis
+  description: |
+    Radiance is a suite of programs for the analysis and visualization of lighting
+    in design. It computes spectral radiance values (luminance and illuminance) by
+    backward ray tracing, and is widely used by architects and engineers for
+    daylighting and electric lighting simulation, glare analysis and the
+    computation of daylight coefficients and BSDFs.
+  license: BSD-3-Clause-LBNL AND libtiff
+  license_file:
+    - License.txt
+    # for the LogLuv chroma code taken from libtiff (patch 0004)
+    - LICENSE-libtiff-luv.txt
+  repository: https://github.com/LBNL-ETA/Radiance
+  documentation: https://www.radiance-online.org/learning/documentation
+
+extra:
+  recipe-maintainers:
+    - ldallolio
