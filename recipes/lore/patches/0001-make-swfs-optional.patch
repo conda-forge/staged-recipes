@@ -1,0 +1,90 @@
+Subject: [PATCH] Restore the optional SWFS backend on Windows
+
+EpicGames/lore@d1aea7b60b removed the swfs feature and made the precompiled
+library mandatory on Windows x64. Gate the linker directive and the native
+bindings together so builds without the feature use Lore's existing fallback.
+
+diff --git a/lore-revision/Cargo.toml b/lore-revision/Cargo.toml
+--- a/lore-revision/Cargo.toml
++++ b/lore-revision/Cargo.toml
+@@ -104,5 +104,6 @@
+ [features]
+ default = []
++swfs = []
+ oodle = ["lore-storage/oodle"]
+ integration_tests = []
+ compile_fail_tests = []
+diff --git a/lore-revision/build.rs b/lore-revision/build.rs
+--- a/lore-revision/build.rs
++++ b/lore-revision/build.rs
+@@ -41,7 +41,7 @@
+             // Only the x86-64 library exists.
+             // The C runtime is not linked here: the binary's own `+crt-static` supplies it, and
+             // linking `msvcrt` would make the binary depend on the dynamic runtime DLLs.
+-            if arch == "x86_64" {
++            if arch == "x86_64" && cfg!(feature = "swfs") {
+                 // Cargo sets `PROFILE` to "debug" for the `dev` profile and every profile that
+                 // inherits from it, and to "release" for every other profile.
+                 let swfs_lib = match env::var("PROFILE").expect("No profile set").as_str() {
+diff --git a/lore-revision/src/fs/swfs/api_interface.rs b/lore-revision/src/fs/swfs/api_interface.rs
+--- a/lore-revision/src/fs/swfs/api_interface.rs
++++ b/lore-revision/src/fs/swfs/api_interface.rs
+@@ -5,5 +5,5 @@
+ //! The `swfs_api` module will always contain the C API's types even if the library isn't linked.
+ /// Answers to the reads SWFS asks for: compiled where SWFS is, and for the tests of it.
+-#[cfg(any(all(windows, target_arch = "x86_64"), feature = "test-util"))]
++#[cfg(any(all(windows, target_arch = "x86_64", feature = "swfs"), feature = "test-util"))]
+ mod reads;
+ pub mod swfs_api;
+@@ -64,7 +64,7 @@
+     operation_lock: OperationLock,
+     /// A thaw SWFS couldn't finish, with the files it describes, which leaves the mount frozen
+     /// until the next command to hold the operation finishes it.
+-    #[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(unused))]
++    #[cfg_attr(not(all(windows, target_arch = "x86_64", feature = "swfs")), allow(unused))]
+     failed_thaw: parking_lot::Mutex<Option<SwfsFileArray>>,
+     #[allow(unused)]
+     resources: MountResources,
+@@ -188,7 +188,7 @@
+ /// didn't see taken (`swfs.h`). A thaw SWFS has begun can't be withdrawn, and is waited for past
+ /// [`THAW_WAIT_MS`], to its end.
+ #[lore_macro::test_pub]
+-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
++#[cfg_attr(not(all(windows, target_arch = "x86_64", feature = "swfs")), allow(dead_code))]
+ fn thaw_or_keep(
+     frozen: bool,
+     files: SwfsFileArray,
+@@ -208,7 +208,7 @@
+ /// Ends a freeze no operation holds of a mount that is `frozen`, with [`thaw_or_keep`], applying
+ /// the files of the thaw kept in `kept`, if one is, or none.
+ #[lore_macro::test_pub]
+-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
++#[cfg_attr(not(all(windows, target_arch = "x86_64", feature = "swfs")), allow(dead_code))]
+ fn thaw_leftover(
+     frozen: bool,
+     swfs_thaw: impl FnOnce(&SwfsFileArray, c_int) -> bool,
+@@ -222,6 +222,6 @@
+ /// isn't available on, but have this in case of logic errors.
+-#[cfg(not(all(windows, target_arch = "x86_64")))]
++#[cfg(not(all(windows, target_arch = "x86_64", feature = "swfs")))]
+ impl SwfsInterface {
+     fn no_swfs_error() -> SwfsInterfaceError {
+-        SwfsInterfaceError::internal("SWFS is only available on x86-64 Windows")
++        SwfsInterfaceError::internal("This build does not support SWFS")
+     }
+@@ -289,4 +289,4 @@
+-#[cfg(all(windows, target_arch = "x86_64"))]
++#[cfg(all(windows, target_arch = "x86_64", feature = "swfs"))]
+ mod swfs_impl {
+     use std::ffi::CStr;
+     use std::ffi::c_char;
+diff --git a/lore-revision/src/fs/swfs/api_interface/swfs_api.rs b/lore-revision/src/fs/swfs/api_interface/swfs_api.rs
+--- a/lore-revision/src/fs/swfs/api_interface/swfs_api.rs
++++ b/lore-revision/src/fs/swfs/api_interface/swfs_api.rs
+@@ -17,4 +17,4 @@
+-#[cfg(all(windows, target_arch = "x86_64"))]
++#[cfg(all(windows, target_arch = "x86_64", feature = "swfs"))]
+ include!("generated/swfs_api_full.rs");
+-#[cfg(not(all(windows, target_arch = "x86_64")))]
++#[cfg(not(all(windows, target_arch = "x86_64", feature = "swfs")))]
+ include!("generated/swfs_api_types.rs");
