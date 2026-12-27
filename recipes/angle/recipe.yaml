@@ -13,8 +13,6 @@ source:
   - url: https://github.com/google/angle/archive/${{ angle_commit }}.tar.gz
     sha256: f79fafb41e372942f167aa7fd5c2b121bb8dfd89fd2f64b70114b40745f1cd0e
     patches:
-      - if: win
-        then: windows.patch
       - if: linux
         then: vulkan.patch
   # Official ANGLE standalone GN build definitions (build-time only).
@@ -42,8 +40,6 @@ build:
   script:
     interpreter: brush
     file: build.sh
-    env:
-      ANGLE_COMMIT: ${{ angle_commit }}
   variant:
     ignore_keys:
       - python
@@ -102,38 +98,43 @@ tests:
         - ${{ "Library/" if win }}include/angle/EGL/egl.h
         - ${{ "Library/" if win }}include/angle/GLES2/gl2.h
         - ${{ "Library/" if win }}share/unofficial-angle/unofficial-angle-config.cmake
-        - lib/pkgconfig/angle.pc
+        - ${{ "Library/" if win }}lib/pkgconfig/angle.pc
   - script:
       interpreter: brush
       content:
+        - |
+          cat > CMakeLists.txt <<'CMAKE'
+          cmake_minimum_required(VERSION 3.15)
+          project(test-angle C)
+          find_package(unofficial-angle CONFIG REQUIRED)
+          add_executable(test-angle test-angle.c)
+          target_link_libraries(test-angle PRIVATE unofficial::angle::libEGL unofficial::angle::libGLESv2)
+          CMAKE
         - if: win
           then: cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$LIBRARY_PREFIX"
           else: cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$PREFIX"
         - cmake --build build
         - if: linux
           then: pkg-config --print-errors --exists angle
+        - if: linux
+          then: export VK_DRIVER_FILES="$PREFIX/share/vulkan/icd.d/lvp_icd.x86_64.json"
         - if: win
           then: ./build/test-angle.exe
           else: ./build/test-angle
-        - if: linux
-          then:
-            - export VK_DRIVER_FILES="$PREFIX/share/vulkan/icd.d/lvp_icd.x86_64.json"
-            - ./build/test-angle --vulkan
     requirements:
       build:
         - brush
         - cmake
         - ninja
         - ${{ compiler('c') }}
-        - ${{ compiler('cxx') }}
         - ${{ stdlib('c') }}
-        - pkgconf
+        - if: linux
+          then: pkgconf
       run:
         - if: linux
           then: mesa-lavapipe
     files:
       recipe:
-        - CMakeLists.txt
         - test-angle.c
 
 about:

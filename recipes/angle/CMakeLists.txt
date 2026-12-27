@@ -1,5 +1,0 @@
-cmake_minimum_required(VERSION 3.15)
-project(test-angle C)
-find_package(unofficial-angle CONFIG REQUIRED)
-add_executable(test-angle test-angle.c)
-target_link_libraries(test-angle PRIVATE unofficial::angle::libEGL unofficial::angle::libGLESv2)
