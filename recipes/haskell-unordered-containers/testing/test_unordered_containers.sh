@@ -6,14 +6,13 @@ GHC_EXE_OPTS="${GHC_EXE_OPTS:-}"
 
 # env from recipe.yaml: PREFIX_SUBDIR ("/Library" on non-unix, else empty), IS_UNIX (1/0), GHC_EXE_OPTS
 PREFIX_ROOT="${PREFIX}${PREFIX_SUBDIR}"
-# one shared db: holds the unordered-containers, hashable and os-string confs
+# one shared db: holds the unordered-containers and hashable confs
 DB="${PREFIX_ROOT}/lib/haskell/package.conf.d"
 
 cp testing/Main.hs Main.hs
 
 grep -q '\${pkgroot}' "${DB}"/unordered-containers-*.conf
 ls "${DB}"/hashable-*.conf
-ls "${DB}"/os-string-*.conf
 
 # no package.cache is shipped; recache in place (test prefix is throwaway) so ${pkgroot} resolves to the installed dir
 ghc-pkg recache --package-db="${DB}"

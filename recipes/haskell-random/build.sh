@@ -17,11 +17,11 @@ else
   fi
 fi
 
-# require ghc 9.6.7 build >= 6
-GHC_JSON=$(ls "${BUILD_PREFIX}"/conda-meta/ghc-9.6.7-*.json | head -n 1)
+# require ghc 9.10.3 build >= 5
+GHC_JSON=$(ls "${BUILD_PREFIX}"/conda-meta/ghc-9.10.3-*.json | head -n 1)
 GHC_BUILD=$(sed -n 's/.*"build_number": *\([0-9][0-9]*\).*/\1/p' "${GHC_JSON}" | head -n 1)
-if [[ -z "${GHC_BUILD}" || "${GHC_BUILD}" -lt 6 ]]; then
-  echo "ERROR: ghc 9.6.7 build_number >= 6 required, found '${GHC_BUILD}' in ${GHC_JSON}" >&2
+if [[ -z "${GHC_BUILD}" || "${GHC_BUILD}" -lt 5 ]]; then
+  echo "ERROR: ghc 9.10.3 build_number >= 5 required, found '${GHC_BUILD}' in ${GHC_JSON}" >&2
   exit 1
 fi
 

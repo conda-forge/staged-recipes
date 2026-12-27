@@ -15,11 +15,11 @@ else
   fi
 fi
 
-# require ghc 9.6.7 build >= 6
-GHC_JSON=$(ls "${BUILD_PREFIX}"/conda-meta/ghc-9.6.7-*.json | head -n 1)
+# require ghc 9.10.3 build >= 5
+GHC_JSON=$(ls "${BUILD_PREFIX}"/conda-meta/ghc-9.10.3-*.json | head -n 1)
 GHC_BUILD=$(sed -n 's/.*"build_number": *\([0-9][0-9]*\).*/\1/p' "${GHC_JSON}" | head -n 1)
-if [[ -z "${GHC_BUILD}" || "${GHC_BUILD}" -lt 6 ]]; then
-  echo "ERROR: ghc 9.6.7 build_number >= 6 required, found '${GHC_BUILD}' in ${GHC_JSON}" >&2
+if [[ -z "${GHC_BUILD}" || "${GHC_BUILD}" -lt 5 ]]; then
+  echo "ERROR: ghc 9.10.3 build_number >= 5 required, found '${GHC_BUILD}' in ${GHC_JSON}" >&2
   exit 1
 fi
 
@@ -29,7 +29,7 @@ printf 'import Distribution.Simple\nmain = defaultMain\n' > Setup.hs
 ghc --make -O0 ${SETUP_OPTS} -outputdir setup-build Setup.hs -o Setup
 # no --with-gcc: ghc settings pass clang-style --target= flags that gcc rejects; use ghc's own C compiler
 
-# haskell-unordered-containers, haskell-hashable and haskell-os-string (host deps) registered their confs here;
+# haskell-unordered-containers and haskell-hashable (host deps) registered their confs here;
 # no package.cache is shipped, so recache (removed again below, it must not end up in this package)
 DB="${PREFIX_ROOT}/lib/haskell/package.conf.d"
 ghc-pkg recache --package-db="${DB}"

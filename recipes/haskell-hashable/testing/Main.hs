@@ -1,8 +1,7 @@
-{-# LANGUAGE PackageImports #-}
 import Data.Hashable
 import qualified Data.Text as T
 import System.Exit (exitFailure)
-import "os-string" System.OsString (encodeUtf)
+import System.OsString (encodeUtf)
 
 main :: IO ()
 main = do
