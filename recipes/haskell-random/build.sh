@@ -5,11 +5,13 @@ set -euxo pipefail
 if [[ "${target_platform}" == win-* ]]; then
   mkdir -p "${USERPROFILE}/AppData/Roaming" "${USERPROFILE}/AppData/Local"
   PREFIX_ROOT="${PREFIX}/Library"
+  ABI_DIR='$abi'
   LINK_OPTS="--disable-shared --enable-library-vanilla"
   SETUP_OPTS="-fno-embed-manifest"
 else
   PREFIX_ROOT="${PREFIX}"
   SETUP_OPTS=""
+  ABI_DIR="${HS_ABI}"
   LINK_OPTS="--enable-shared --enable-library-vanilla"
   # drop unused boot-lib NEEDED entries
   if [[ "${target_platform}" == linux-* ]]; then
@@ -41,11 +43,13 @@ ghc-pkg recache --package-db="${DB}"
 # shellcheck disable=SC2086
 # strip shared libs (cabal default leaves them unstripped)
 # splitmix must come from the host db as an installed package, never a private build
+# Cabal >= 3.12 (ghc 9.10) expands $abi with an -inplace suffix; pin the dir to hs_abi so it matches the rpath
+# (non-unix keeps the literal $abi)
 ./Setup configure \
   --prefix="${PREFIX_ROOT}" \
   --libdir="${PREFIX_ROOT}/lib/haskell" \
-  --libsubdir='$abi/$libname' \
-  --dynlibdir="${PREFIX_ROOT}/lib/haskell/\$abi" \
+  --libsubdir="${ABI_DIR}/\$libname" \
+  --dynlibdir="${PREFIX_ROOT}/lib/haskell/${ABI_DIR}" \
   --package-db=clear --package-db=global --package-db="${DB}" \
   --enable-library-stripping \
   ${LINK_OPTS}
