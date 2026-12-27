@@ -1,4 +1,3 @@
-#!/usr/bin/env bash
 set -euo pipefail
 
 port=ladybird/Meta/CMake/vcpkg/overlay-ports/angle
