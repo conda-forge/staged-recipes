@@ -14,6 +14,10 @@ if [[ "${CONDA_BUILD_CROSS_COMPILATION:-}" == "1" ]]; then
         src/common/quit.c -lm -o build-native/cv
     extra_args+=("-DRAD_CV_EXECUTABLE=${PWD}/build-native/cv")
 fi
+if [[ "${target_platform}" == osx-* ]]; then
+    # no GLX on macOS: keep the X11 tools, skip the OpenGL ones (ogl.hdi, glrad)
+    extra_args+=("-DCMAKE_DISABLE_FIND_PACKAGE_OpenGL=ON")
+fi
 
 cmake -S . -B build -G "Unix Makefiles" ${CMAKE_ARGS} ${extra_args[@]+"${extra_args[@]}"} \
     -DCMAKE_BUILD_TYPE=Release \
@@ -42,15 +46,13 @@ cmake --install build
 rm -f "${PREFIX}"/bin/*.a
 
 # point the csh and Perl scripts at the interpreters from the environment
-for f in "${PREFIX}"/bin/*; do
-    [[ -f "$f" && ! -L "$f" ]] || continue
-    case "$(head -c 2 "$f")" in
-        "#!") ;;
-        *) continue ;;
-    esac
+# (only the files Radiance installed, not those of the host dependencies)
+while IFS= read -r f; do
+    [[ "$f" == "${PREFIX}/bin/"* && -f "$f" && ! -L "$f" ]] || continue
+    [[ "$(head -c 2 "$f")" == "#!" ]] || continue
     sed -i.bak -E \
         -e "1s|^#![[:space:]]*/bin/csh|#!${PREFIX}/bin/tcsh|" \
         -e "1s|^#![[:space:]]*/usr/bin/perl|#!${PREFIX}/bin/perl|" \
         "$f"
     rm -f "$f.bak"
-done
+done < build/install_manifest.txt
