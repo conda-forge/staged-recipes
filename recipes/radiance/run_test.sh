@@ -45,7 +45,7 @@ awk -v v="$irr" 'BEGIN { exit !(v > 1000) }'
 # small rendering, then image tools (C, Perl and csh)
 rpict -x 32 -y 32 -ab 0 -vp 5 -6 3 -vd -0.5 1 -0.5 -vh 50 -vv 50 scene.oct > img.hdr
 getinfo -d < img.hdr | tr -s ' \t' ' ' | grep -F -- "-Y 32 +X 32"
-pvalue -h -H -b -o img.hdr | head -1
+test "$(pvalue -h -H -b -o img.hdr | wc -l)" -eq 1024
 falsecolor -i img.hdr > fc.hdr
 getinfo -d < fc.hdr
 pgblur -r 4 img.hdr > blur.hdr
