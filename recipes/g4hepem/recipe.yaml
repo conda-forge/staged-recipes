@@ -35,17 +35,12 @@ requirements:
   host:
     - geant4
     - clhep
-    - xerces-c
-    # Geant4Config.cmake looks for the headers of these
-    - expat
     - zlib
-    - freetype
   ignore_run_exports:
-    # Only needed for Geant4Config.cmake; G4HepEm does not link them
+    # G4HepEm does not link the parts of Geant4 that depend on Qt, so it works
+    # with both the qt and noqt builds
     by_name:
-      - xerces-c
-      - libexpat
-      - libfreetype6
+      - geant4-qt-mutex
   run_exports:
     # Releases are dates, with no ABI promise between them
     - ${{ pin_subpackage('g4hepem', upper_bound='x') }}
@@ -54,16 +49,42 @@ tests:
   - package_contents:
       lib:
         - g4HepEm
+        - g4HepEmData
+        - g4HepEmDataJsonIO
+        - g4HepEmInit
+        - g4HepEmRun
       include:
         - G4HepEm/G4HepEmTrackingManager.hh
       files:
         - lib/cmake/G4HepEm/G4HepEmConfig.cmake
+  # Simulate electrons in a calorimeter using G4HepEmTrackingManager
+  - files:
+      source:
+        - apps/examples/TestEm3/**
+    requirements:
+      run:
+        - cxx-compiler
+        - cmake
+        - ninja
+    script:
+      - cmake -S apps/examples/TestEm3 -B build -GNinja ${CMAKE_ARGS} -DCMAKE_BUILD_TYPE=Release
+      - cmake --build build
+      - ./build/TestEm3 -m apps/examples/TestEm3/ATLASbar.mac > output.txt
+      # Mean energy deposited in the lead by a 10 GeV electron
+      - grep -E "G4_Pb. +7\.[0-9]+ GeV" output.txt
 
 about:
   homepage: https://github.com/Geant4/g4hepem
   repository: https://github.com/Geant4/g4hepem
-  license: Apache-2.0
-  license_file: LICENSE
+  # G4HepEmExp.hh and G4HepEmLog.hh come from VDT (LGPL-3.0-or-later) through
+  # Geant4, and nlohmann/json (MIT) is compiled into libg4HepEmDataJsonIO.
+  license: Apache-2.0 AND LGPL-3.0-or-later AND MIT AND LicenseRef-Geant4
+  license_file:
+    - LICENSE
+    - licenses/Geant4.txt
+    - licenses/GPL-3.0.txt
+    - licenses/LGPL-3.0.txt
+    - licenses/nlohmann-json.txt
   summary: Compact Geant4 EM physics for HEP detector simulation (electron, positron and gamma)
   description: |
     G4HepEm is a compact, GPU-friendly implementation of the electromagnetic physics of
