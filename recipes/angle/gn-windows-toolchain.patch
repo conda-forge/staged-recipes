@@ -1,0 +1,78 @@
+--- a/build/toolchain/win/BUILD.gn
++++ b/build/toolchain/win/BUILD.gn
+@@ -30,10 +30,13 @@
+               ])
+ }
+ 
+-if (target_cpu == "x86" || target_cpu == "x64") {
++if (target_cpu == "x86") {
+   win_toolchains("x86") {
+     toolchain_arch = "x86"
+   }
++}
++
++if (target_cpu == "x64" || target_cpu == "x86") {
+   win_toolchains("x64") {
+     toolchain_arch = "x64"
+   }
+--- a/build/toolchain/win/win_toolchain_data.gni
++++ b/build/toolchain/win/win_toolchain_data.gni
+@@ -5,17 +5,19 @@
+ import("//build/config/win/visual_studio_version.gni")
+ 
+ declare_args() {
+-  win_toolchain_data_x86 =
+-      exec_script("//build/toolchain/win/setup_toolchain.py",
+-                  [
+-                    visual_studio_path,
+-                    windows_sdk_path,
+-                    visual_studio_runtime_dirs,
+-                    "win",
+-                    "x86",
+-                    "environment.x86",
+-                  ],
+-                  "scope")
++  if (target_cpu == "x86" || host_cpu == "x86") {
++    win_toolchain_data_x86 =
++        exec_script("//build/toolchain/win/setup_toolchain.py",
++                    [
++                      visual_studio_path,
++                      windows_sdk_path,
++                      visual_studio_runtime_dirs,
++                      "win",
++                      "x86",
++                      "environment.x86",
++                    ],
++                    "scope")
++  }
+ 
+   win_toolchain_data_x64 =
+       exec_script("//build/toolchain/win/setup_toolchain.py",
+--- a/build/toolchain/win/setup_toolchain.py
++++ b/build/toolchain/win/setup_toolchain.py
+@@ -107,6 +107,10 @@
+   # the setup script from the SDK if so. |cpu| should be either
+   # 'x86' or 'x64' or 'arm' or 'arm64'.
+   assert cpu in ('x86', 'x64', 'arm', 'arm64')
++  # The native compiler environment is already set by conda activation.
++  if cpu == 'x64' and os.environ.get('VSCMD_ARG_TGT_ARCH', '').lower() == 'x64':
++    return _ExtractImportantEnvironment(
++        '\n'.join('%s=%s' % item for item in os.environ.items()))
+   if bool(int(os.environ.get('DEPOT_TOOLS_WIN_TOOLCHAIN', 1))) and sdk_dir:
+     # Load environment from json file.
+     env = os.path.normpath(os.path.join(sdk_dir, 'bin/SetEnv.%s.json' % cpu))
+--- a/build/toolchain/win/tool_wrapper.py
++++ b/build/toolchain/win/tool_wrapper.py
+@@ -168,10 +168,8 @@
+     """Converts .rc files to .res files."""
+     env = self._GetEnv(arch)
+     args = list(args)
+-    rcpy_args = args[:]
+-    rcpy_args[0:1] = [sys.executable, os.path.join(BASE_DIR, 'rc', 'rc.py')]
+-    rcpy_args.append('/showIncludes')
+-    return subprocess.call(rcpy_args, env=env)
++    # Use the resource compiler in the activated Windows SDK.
++    return subprocess.call(args, env=env)
+ 
+   def ExecActionWrapper(self, arch, rspfile, *dirname):
+     """Runs an action command line from a response file using the environment

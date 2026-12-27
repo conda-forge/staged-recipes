@@ -3,8 +3,6 @@ schema_version: 1
 context:
   version: "7258"
   angle_commit: d9fc4a372074b1079c193c422fc4a180e79b6636
-  ladybird_version: "2026.52.0"
-  webkit_commit: 0742522b24152262b04913242cb0b3c48de92ba0
   chromium_zlib_commit: 4028ebf8710ee39d2286cb0f847f9b95c59f84d8
 
 package:
@@ -15,22 +13,20 @@ source:
   - url: https://github.com/google/angle/archive/${{ angle_commit }}.tar.gz
     sha256: f79fafb41e372942f167aa7fd5c2b121bb8dfd89fd2f64b70114b40745f1cd0e
     patches:
+      - gn-no-unused-feature-tool.patch
       - if: win
         then: windows.patch
       - if: linux
         then: vulkan.patch
-  # Use the CMake port maintained by Ladybird, rather than downloading Chromium's build tooling.
-  - url: https://github.com/LadybirdBrowser/ladybird/archive/refs/tags/${{ ladybird_version }}.tar.gz
-    sha256: acc29fe79d86ec21d0ad8276922c2c4b9f31f68ed26ac54404d488653ac87be8
-    target_directory: ladybird
-    patches:
-      - conda-cmake.patch
-  - url: https://github.com/WebKit/WebKit/raw/${{ webkit_commit }}/Source/ThirdParty/ANGLE/gni-to-cmake.py
-    sha256: 687f7099f7ca29561895e0555e6f1c9eef5b3169a75355a68a4c837dfe6168bd
-    file_name: gni-to-cmake.py
-  - url: https://github.com/WebKit/WebKit/raw/${{ webkit_commit }}/Source/ThirdParty/ANGLE/include/CMakeLists.txt
-    sha256: c7855853548440805364e501c7d1522d60061fd8c650158e3e33c3b4cab54477
-    file_name: include-CMakeLists.txt
+  # Official ANGLE standalone GN build definitions (build-time only).
+  - git: https://chromium.googlesource.com/chromium/src/build.git
+    rev: 169fcf699b64d2d5e75a391beaec8a7ad6e41a7f
+    submodules: false
+    target_directory: build
+  - git: https://chromium.googlesource.com/chromium/src/testing.git
+    rev: 0d5210a4b1978e7e2c6b8623c719dff0a0994a8f
+    submodules: false
+    target_directory: testing
   # Only Chromium's compression wrapper is needed; use conda-forge zlib itself.
   - url: https://chromium.googlesource.com/chromium/src/third_party/zlib/+/${{ chromium_zlib_commit }}/google/compression_utils_portable.cc?format=TEXT
     sha256: a5c162b225693563ea2f63bffef49f13a1093339622597a43006c5e0c0a0a690
@@ -49,9 +45,6 @@ build:
     file: build.sh
     env:
       ANGLE_COMMIT: ${{ angle_commit }}
-      ANGLE_PORT: ${{ "Win" if win else "Mac" if osx else "Linux" }}
-      ANGLE_USE_METAL: ${{ "ON" if osx else "OFF" }}
-      ANGLE_D3D11_COMPOSITOR: ${{ "ON" if win else "OFF" }}
   variant:
     ignore_keys:
       - python
@@ -62,17 +55,19 @@ requirements:
     - ${{ compiler('cxx') }}
     - ${{ stdlib('c') }}
     - brush
-    - cmake
+    - gn
     - ninja
+    - git
     - if: linux
       then: pkgconf
     - python
-    - ply
     - if: win
       then: uutils-coreutils
   host:
     - zlib
     - xxhash
+    - spirv-headers
+    - spirv-tools
     - if: linux
       then:
         - libdrm
@@ -86,8 +81,6 @@ requirements:
         - wayland
         - libvulkan-headers
         - vulkan-volk
-        - spirv-headers
-        - spirv-tools
         - vulkan-memory-allocator >=3.5.0,<4
   run:
     - if: linux
@@ -110,6 +103,7 @@ tests:
         - ${{ "Library/" if win }}include/angle/EGL/egl.h
         - ${{ "Library/" if win }}include/angle/GLES2/gl2.h
         - ${{ "Library/" if win }}share/unofficial-angle/unofficial-angle-config.cmake
+        - lib/pkgconfig/angle.pc
   - script:
       interpreter: brush
       content:
@@ -117,6 +111,8 @@ tests:
           then: cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$LIBRARY_PREFIX"
           else: cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$PREFIX"
         - cmake --build build
+        - if: linux
+          then: pkg-config --print-errors --exists angle
         - if: win
           then: ./build/test-angle.exe
           else: ./build/test-angle
@@ -132,6 +128,7 @@ tests:
         - ${{ compiler('c') }}
         - ${{ compiler('cxx') }}
         - ${{ stdlib('c') }}
+        - pkgconf
       run:
         - if: linux
           then: mesa-lavapipe
@@ -157,7 +154,7 @@ about:
       then:
         - LICENSE.vma
         - LICENSE.volk
-    - ladybird/LICENSE
+    - src/third_party/libXNVCtrl/LICENSE
 
 extra:
   recipe-maintainers:

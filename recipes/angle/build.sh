@@ -1,47 +1,159 @@
 set -euo pipefail
+set +x
+source "$RECIPE_DIR/gn-system-deps.sh"
+set -x
 
-port=ladybird/Meta/CMake/vcpkg/overlay-ports/angle
-cp "$port"/cmake-buildsystem/*.cmake "$port"/cmake-buildsystem/CMakeLists.txt .
-cp -r "$port"/cmake-buildsystem/cmake .
-# EGL/GLES are shared libraries; private link dependencies need not be found by consumers.
-printf '%s\n' 'include("${CMAKE_CURRENT_LIST_DIR}/unofficial-angle-targets.cmake")' > unofficial-angle-config.cmake
-cp include-CMakeLists.txt include/CMakeLists.txt
+cat > build/config/gclient_args.gni <<'GN'
+checkout_angle_internal = false
+checkout_angle_mesa = false
+checkout_angle_restricted_traces = false
+generate_location_tags = false
+GN
 
-# Use ANGLE's checked-in generated sources and WebKit's GN-to-CMake converter.
-python gni-to-cmake.py src/compiler.gni Compiler.cmake
-python gni-to-cmake.py src/libGLESv2.gni GLESv2.cmake
-python gni-to-cmake.py src/libANGLE/renderer/d3d/BUILD.gn D3D.cmake --prepend src/libANGLE/renderer/d3d/
-python gni-to-cmake.py src/libANGLE/renderer/gl/BUILD.gn GL.cmake --prepend src/libANGLE/renderer/gl/
-python gni-to-cmake.py src/libANGLE/renderer/metal/BUILD.gn Metal.cmake --prepend src/libANGLE/renderer/metal/
-if [[ "$ANGLE_PORT" == Linux ]]; then
-    python gni-to-cmake.py src/libANGLE/renderer/vulkan/vulkan_backend.gni Vulkan.cmake --prepend src/libANGLE/renderer/vulkan/
-    # This WebKit converter mishandles GN list += variable (rather than a literal list).
-    sed 's/list(APPEND vulkan_backend_sourcesendif()/list(APPEND vulkan_backend_sources ${vulkan_backend_dma_buf_sources})\
-endif()/' Vulkan.cmake > Vulkan.cmake.fixed
-    mv Vulkan.cmake.fixed Vulkan.cmake
-    printf '%s\n' '#define VMA_IMPLEMENTATION' '#include <vk_mem_alloc.h>' > angle-vma.cpp
-    # Preserve the license notices from the header-only/source dependencies compiled into ANGLE.
-    sed '/^#ifndef /,$d' "$PREFIX/include/vma/vk_mem_alloc.h" > LICENSE.vma
-    sed -n '/^ \* Copyright (c) /,$p' "$PREFIX/include/volk.h" > LICENSE.volk
-    grep -q 'Permission is hereby granted' LICENSE.vma
-    grep -q 'Permission is hereby granted' LICENSE.volk
+if [[ "$target_platform" != win-* ]]; then
+# GN uses unprefixed compiler names. Select the conda compilers.
+mkdir -p conda-toolchain
+cat > conda-toolchain/conda-compiler <<'SH'
+#!/usr/bin/env bash
+if [[ "${0##*/}" == gcc || "${0##*/}" == clang ]]; then
+    compiler="$CC"
+    compile_flags="$CFLAGS"
+else
+    compiler="$CXX"
+    compile_flags="$CXXFLAGS"
+fi
+link_flags="$LDFLAGS"
+for arg in "$@"; do
+    case "$arg" in
+        -c|-E|-S|-M|-MM) link_flags=; break ;;
+    esac
+done
+# The activation flags are shell-separated compiler arguments.
+exec "$compiler" $CPPFLAGS $compile_flags $link_flags "$@"
+SH
+chmod +x conda-toolchain/conda-compiler
+if [[ "$target_platform" == linux-* ]]; then
+    ln -s conda-compiler conda-toolchain/gcc
+    ln -s conda-compiler conda-toolchain/g++
+    ln -s "$(command -v "$AR")" conda-toolchain/ar
+    ln -s "$(command -v "$NM")" conda-toolchain/nm
+    ln -s "$(command -v "${READELF:-readelf}")" conda-toolchain/readelf
+    export PATH="$PWD/conda-toolchain:$PATH"
+else
+    mkdir -p conda-toolchain/bin
+    ln -s ../conda-compiler conda-toolchain/bin/clang
+    ln -s ../conda-compiler conda-toolchain/bin/clang++
+    ln -s "$BUILD_PREFIX/lib" conda-toolchain/lib
+    for tool in llvm-ar llvm-nm llvm-objdump llvm-strip llvm-install-name-tool dsymutil; do
+        if command -v "$tool" >/dev/null; then
+            ln -s "$(command -v "$tool")" "conda-toolchain/bin/$tool"
+        fi
+    done
+fi
 fi
 
-mkdir -p third_party/zlib/google
-base64 -d < compression_utils_portable.cc.base64 > third_party/zlib/google/compression_utils_portable.cc
-base64 -d < compression_utils_portable.h.base64 > third_party/zlib/google/compression_utils_portable.h
+# Native standalone ANGLE GN build, mirroring the features of the verified CMake package.
+gn_args='
+    is_clang=false
+    is_official_build=true
+    is_component_build=true
+    is_debug=false
+    symbol_level=0
+    use_sysroot=false
+    use_glib=false
+    use_custom_libcxx=false
+    use_safe_libstdcxx=true
+    use_siso=false
+    use_lld=false
+    use_thin_lto=false
+    chrome_pgo_phase=0
+    is_cfi=false
+    treat_warnings_as_errors=false
+    angle_build_tests=false
+    build_angle_deqp_tests=false
+    angle_enable_abseil=false
+    angle_has_astc_encoder=false
+    angle_has_rapidjson=false
+    angle_enable_renderdoc=false
+    angle_enable_swiftshader=false
+    angle_enable_wgpu=false
+    angle_libs_suffix="_angle"
+'
+case "$target_platform" in
+    linux-*)
+        gn_args="$gn_args angle_enable_vulkan=true angle_use_wayland=true angle_use_gbm=true angle_use_x11=true use_libpci=false"
+        ;;
+    osx-*)
+        gn_args="${gn_args/is_clang=false/is_clang=true}"
+        gn_args="$gn_args use_system_xcode=true enable_dsyms=false enable_stripping=false clang_use_chrome_plugins=false angle_enable_vulkan=false angle_build_vulkan_system_info=false"
+        clang_resource_dir="$("$CC" --print-resource-dir)"
+        gn_args="$gn_args clang_version=\"${clang_resource_dir##*/}\""
+        gn_args="$gn_args clang_base_path=\"$PWD/conda-toolchain\" mac_deployment_target=\"$MACOSX_DEPLOYMENT_TARGET\" mac_min_system_version=\"$MACOSX_DEPLOYMENT_TARGET\""
+        if [[ -n "${CONDA_BUILD_SYSROOT:-}" ]]; then
+            gn_args="$gn_args mac_sdk_path=\"$CONDA_BUILD_SYSROOT\""
+        fi
+        ;;
+    win-*)
+        export DEPOT_TOOLS_WIN_TOOLCHAIN=0
+        export GYP_MSVS_VERSION=2022
+        # Chromium's default toolchain probes unneeded x86 MSVC and reruns
+        # vcvarsall. Reuse the native x64 environment activated by conda-forge.
+        git apply "$RECIPE_DIR/gn-windows-toolchain.patch"
+        printf '%s\n' "${SOURCE_DATE_EPOCH:-1755561600}" > build/util/LASTCHANGE.committime
+        gn_args="${gn_args/is_official_build=true/is_official_build=false}"
+        gn_args="$gn_args angle_enable_null=false angle_enable_vulkan=false angle_build_vulkan_system_info=false angle_enable_gl=true"
+        ;;
+esac
+gn gen out --args="$gn_args"
+ninja -C out -j "$CPU_COUNT" libEGL libGLESv2
 
-# ANGLE normally generates these from the Git checkout. A source tarball has no .git.
-commit_hash="${ANGLE_COMMIT:0:12}"
-printf '#define ANGLE_COMMIT_HASH "%s"\n#define ANGLE_COMMIT_HASH_SIZE 12\n#define ANGLE_COMMIT_DATE "2025-08-19"\n#define ANGLE_REVISION %s\n' "$commit_hash" "$PKG_VERSION" > angle_commit.h
-printf '#define ANGLE_PROGRAM_VERSION "%s"\n#define ANGLE_PROGRAM_VERSION_HASH_SIZE 12\n' "$commit_hash" > ANGLEShaderProgramVersion.h
-cp angle_commit.h ANGLEShaderProgramVersion.h src/common/
-
-cmake -S . -B build -G Ninja ${CMAKE_ARGS} \
-    -DBUILD_SHARED_LIBS=ON \
-    -DANGLE_IS_64_BIT_CPU=1 \
-    -DPORT="$ANGLE_PORT" \
-    -DUSE_METAL="$ANGLE_USE_METAL" \
-    -DANGLE_USE_D3D11_COMPOSITOR_NATIVE_WINDOW="$ANGLE_D3D11_COMPOSITOR"
-cmake --build build --parallel "${CPU_COUNT}"
-cmake --install build
+install_prefix="$PREFIX"
+if [[ "$target_platform" == win-* ]]; then
+    install_prefix="$LIBRARY_PREFIX"
+fi
+mkdir -p "$install_prefix/lib" "$install_prefix/include/angle" "$install_prefix/share/unofficial-angle" "$PREFIX/lib/pkgconfig"
+case "$target_platform" in
+    linux-*) install -m 755 out/libEGL_angle.so out/libGLESv2_angle.so "$install_prefix/lib/" ;;
+    osx-*) install -m 755 out/libEGL_angle.dylib out/libGLESv2_angle.dylib "$install_prefix/lib/" ;;
+    win-*)
+        mkdir -p "$install_prefix/bin"
+        for library in libEGL_angle libGLESv2_angle; do
+            cp "out/$library.dll" "$install_prefix/bin/"
+            cp "out/$library.dll.lib" "$install_prefix/lib/$library.lib"
+        done
+        ;;
+esac
+cp -R include/EGL include/GLES include/GLES2 include/GLES3 include/KHR "$install_prefix/include/angle/"
+cat > "$install_prefix/share/unofficial-angle/unofficial-angle-config.cmake" <<'CMAKE'
+get_filename_component(_angle_prefix "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+foreach(_library IN ITEMS EGL GLESv2)
+    if(NOT TARGET unofficial::angle::lib${_library})
+        add_library(unofficial::angle::lib${_library} SHARED IMPORTED)
+        if(WIN32)
+            set_target_properties(unofficial::angle::lib${_library} PROPERTIES
+                IMPORTED_LOCATION "${_angle_prefix}/bin/lib${_library}_angle.dll"
+                IMPORTED_IMPLIB "${_angle_prefix}/lib/lib${_library}_angle.lib")
+        else()
+            set_target_properties(unofficial::angle::lib${_library} PROPERTIES
+                IMPORTED_LOCATION "${_angle_prefix}/lib/lib${_library}_angle${CMAKE_SHARED_LIBRARY_SUFFIX}")
+        endif()
+        set_target_properties(unofficial::angle::lib${_library} PROPERTIES
+            INTERFACE_INCLUDE_DIRECTORIES "${_angle_prefix}/include/angle")
+    endif()
+endforeach()
+CMAKE
+cat > "$PREFIX/lib/pkgconfig/angle.pc" <<'PC'
+prefix=${pcfiledir}/../..
+libdir=${prefix}/lib
+includedir=${prefix}/include/angle
+Name: angle
+Description: OpenGL ES implementation
+Version: 7258
+Libs: -L${libdir} -lEGL_angle -lGLESv2_angle
+Cflags: -I${includedir}
+PC
+if [[ "$target_platform" == linux-* ]]; then
+# Preserve the license notices of the system header/source components compiled into ANGLE.
+sed '/^#ifndef /,$d' "$PREFIX/include/vma/vk_mem_alloc.h" > LICENSE.vma
+sed -n '/^ \* Copyright (c) /,$p' "$PREFIX/include/volk.h" > LICENSE.volk
+fi
