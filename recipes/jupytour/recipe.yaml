@@ -1,0 +1,103 @@
+schema_version: 1
+
+context:
+  version: "0.1.0"
+  python_min: "3.12"
+
+recipe:
+  name: jupytour
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/j/jupytour/jupytour-${{ version }}.tar.gz
+  sha256: 5b48a97b30f94c057528686f0e5132503acca492709acfdce500694df2d32158
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: jupytour-core
+    build:
+      noarch: python
+      script: python -m pip install . -vv --no-deps --no-build-isolation
+    requirements:
+      host:
+        - python ${{ python_min }}.*
+        - pip
+        - hatchling >=1.5.0
+        - hatch-jupyter-builder >=0.5
+        - hatch-nodejs-version >=0.3.2
+        - jupyterlab >=4.6
+      run:
+        - python >=${{ python_min }}
+        - jupytergis-lab >=0.19.0,<0.20
+    tests:
+      - python:
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+          imports:
+            - jupytour
+          pip_check: false
+      - package_contents:
+          files:
+            - share/jupyter/labextensions/jupytour/package.json
+            - etc/jupyter/jupyter_server_config.d/jupytour.json
+
+  - package:
+      name: jupytour
+    build:
+      noarch: python
+    requirements:
+      host:
+        - python ${{ python_min }}.*
+      run:
+        - python >=${{ python_min }}
+        - ${{ pin_subpackage("jupytour-core", exact=True) }}
+        - jupytergis >=0.19.0,<0.20
+        - jupyter_server >=2
+        - mapbox-vector-tile >=2
+        - numpy
+        - pillow
+    tests:
+      - python:
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+          imports:
+            - jupytour.handler
+          pip_check: true
+
+  - package:
+      name: jupytour-lite
+    build:
+      noarch: python
+    requirements:
+      host:
+        - python ${{ python_min }}.*
+      run:
+        - python >=${{ python_min }}
+        - ${{ pin_subpackage("jupytour-core", exact=True) }}
+        - jupytergis-lite >=0.19.0,<0.20
+    tests:
+      - python:
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+          imports:
+            - jupytour
+          pip_check: false
+
+about:
+  summary: Stand anywhere on Earth and see what you would see, in JupyterLab
+  license: BSD-3-Clause
+  license_file:
+    - LICENSE
+    - jupytour/labextension/static/third-party-licenses.json
+  homepage: https://github.com/arjxn-py/jupytour
+  repository: https://github.com/arjxn-py/jupytour
+
+extra:
+  recipe-maintainers:
+    - arjxn-py
