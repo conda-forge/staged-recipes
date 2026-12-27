@@ -104,7 +104,12 @@ case "$target_platform" in
         gn_args="$gn_args angle_enable_null=false angle_enable_vulkan=false angle_build_vulkan_system_info=false angle_enable_gl=true"
         ;;
 esac
-gn gen out --args="$gn_args"
+# Use the build environment's interpreter (Windows does not provide python3.exe).
+script_executable="$BUILD_PREFIX/bin/python"
+if [[ "$target_platform" == win-* ]]; then
+    script_executable="$BUILD_PREFIX/python.exe"
+fi
+gn gen out --script-executable="$script_executable" --args="$gn_args"
 ninja -C out -j "$CPU_COUNT" libEGL libGLESv2
 
 install_prefix="$PREFIX"
