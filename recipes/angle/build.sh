@@ -55,19 +55,15 @@ fi
 # Native standalone ANGLE GN build, mirroring the features of the verified CMake package.
 gn_args='
     is_clang=false
-    is_official_build=true
+    angle_enable_null=false
     is_component_build=true
     is_debug=false
     symbol_level=0
     use_sysroot=false
     use_glib=false
     use_custom_libcxx=false
-    use_safe_libstdcxx=true
     use_siso=false
     use_lld=false
-    use_thin_lto=false
-    chrome_pgo_phase=0
-    is_cfi=false
     treat_warnings_as_errors=false
     angle_build_tests=false
     build_angle_deqp_tests=false
@@ -75,17 +71,16 @@ gn_args='
     angle_has_astc_encoder=false
     angle_has_rapidjson=false
     angle_enable_renderdoc=false
-    angle_enable_swiftshader=false
     angle_enable_wgpu=false
     angle_libs_suffix="_angle"
 '
 case "$target_platform" in
     linux-*)
-        gn_args="$gn_args angle_enable_vulkan=true angle_use_wayland=true angle_use_gbm=true angle_use_x11=true use_libpci=false"
+        gn_args="$gn_args angle_enable_vulkan=true angle_use_gbm=true use_libpci=false"
         ;;
     osx-*)
         gn_args="${gn_args/is_clang=false/is_clang=true}"
-        gn_args="$gn_args use_system_xcode=true enable_dsyms=false enable_stripping=false clang_use_chrome_plugins=false angle_enable_vulkan=false angle_build_vulkan_system_info=false"
+        gn_args="$gn_args use_system_xcode=true angle_enable_vulkan=false angle_build_vulkan_system_info=false"
         clang_resource_dir="$("$CC" --print-resource-dir)"
         gn_args="$gn_args clang_version=\"${clang_resource_dir##*/}\""
         gn_args="$gn_args clang_base_path=\"$PWD/conda-toolchain\" mac_deployment_target=\"$MACOSX_DEPLOYMENT_TARGET\" mac_min_system_version=\"$MACOSX_DEPLOYMENT_TARGET\""
@@ -100,8 +95,7 @@ case "$target_platform" in
         # vcvarsall. Reuse the native x64 environment activated by conda-forge.
         git apply "$RECIPE_DIR/gn-windows-toolchain.patch"
         printf '%s\n' "${SOURCE_DATE_EPOCH:-1755561600}" > build/util/LASTCHANGE.committime
-        gn_args="${gn_args/is_official_build=true/is_official_build=false}"
-        gn_args="$gn_args angle_enable_null=false angle_enable_vulkan=false angle_build_vulkan_system_info=false angle_enable_gl=true"
+        gn_args="$gn_args angle_enable_vulkan=false angle_build_vulkan_system_info=false"
         ;;
 esac
 # Use the build environment's interpreter (Windows does not provide python3.exe).
@@ -109,6 +103,8 @@ script_executable="$BUILD_PREFIX/bin/python"
 if [[ "$target_platform" == win-* ]]; then
     script_executable="$BUILD_PREFIX/python.exe"
 fi
+# Avoid configuring unused feature/test targets and their dependencies.
+printf '%s\n' 'root_patterns = [ "//:libEGL", "//:libGLESv2" ]' >> .gn
 gn gen out --script-executable="$script_executable" --args="$gn_args"
 ninja -C out -j "$CPU_COUNT" libEGL libGLESv2
 
