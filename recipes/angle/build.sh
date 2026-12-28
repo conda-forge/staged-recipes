@@ -4,7 +4,9 @@ if [[ "$target_platform" == win-* ]]; then
     install_prefix="$LIBRARY_PREFIX"
 fi
 export ANGLE_DEP_PREFIX="$install_prefix"
-source "$RECIPE_DIR/gn-system-deps.sh"
+cp "$ANGLE_DEP_PREFIX/include/volk.h" "$ANGLE_DEP_PREFIX/include/volk.c" src/third_party/volk/
+base64 -d < compression_utils_portable.cc.base64 > third_party/zlib/google/compression_utils_portable.cc
+base64 -d < compression_utils_portable.h.base64 > third_party/zlib/google/compression_utils_portable.h
 
 cat > build/config/gclient_args.gni <<'GN'
 checkout_angle_internal = false
@@ -74,8 +76,6 @@ GN
         script_executable="$BUILD_PREFIX/python.exe"
         ;;
 esac
-# Avoid configuring unused feature/test targets and their dependencies.
-printf '%s\n' 'root_patterns = [ "//:libEGL", "//:libGLESv2" ]' >> .gn
 gn gen out --script-executable="$script_executable"
 ninja -C out -j "$CPU_COUNT" libEGL libGLESv2
 
