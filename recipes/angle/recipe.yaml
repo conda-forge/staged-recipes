@@ -13,19 +13,33 @@ source:
   - url: https://github.com/google/angle/archive/${{ angle_commit }}.tar.gz
     sha256: f79fafb41e372942f167aa7fd5c2b121bb8dfd89fd2f64b70114b40745f1cd0e
     patches:
-      - gn-system-xxhash.patch
+      # Use conda xxhash and avoid EGL/GLES library name collisions.
+      - patches/gn-system-xxhash.patch
+      # Support the packaged VMA and GCC 15.
       - if: linux
-        then: vulkan.patch
+        then: patches/vulkan.patch
+      # Fix D3D11 cache-key padding (upstream bbf320aa).
+      - if: win
+        then: patches/backport-packed-attribute.patch
+      # Fix Metal depth upload sizing (upstream 95a32cb3).
+      - if: osx
+        then: patches/backport-metal-depth-upload-size.patch
+      # Ignore 3D-only unpack parameters for 2D textures (upstream 0be1fe5a).
+      - patches/backport-2d-texture-uploads.patch
+      # Fix Metal compressed upload pitch (upstream 03239705).
+      - if: osx
+        then: patches/backport-metal-compressed-upload-pitch.patch
   # Chromium GN build definitions at ANGLE's pinned DEPS revisions.
   # Gitiles archives have unstable hashes; use byte-verified GitHub mirrors.
   - url: https://github.com/gsource-mirror/chromium-src-build/archive/169fcf699b64d2d5e75a391beaec8a7ad6e41a7f.tar.gz
     sha256: 806aaba1610350569168a5410e30383a105ba4aa1389505946fb75afe894f08d
     target_directory: build
     patches:
+      # Use the activated MSVC/SDK and conda Clang toolchains.
       - if: win
-        then: gn-windows-toolchain.patch
+        then: patches/gn-windows-toolchain.patch
       - if: osx
-        then: gn-macos-flags.patch
+        then: patches/gn-macos-flags.patch
   - url: https://github.com/gsource-mirror/chromium-src-testing/archive/0d5210a4b1978e7e2c6b8623c719dff0a0994a8f.tar.gz
     sha256: fc92994390e5545d93eff763773b4eafbc0a3cec0b628bcaddc29d3806e20a15
     target_directory: testing
@@ -98,9 +112,10 @@ tests:
       lib:
         - ${{ "libEGL_angle" if win else "EGL_angle" }}
         - ${{ "libGLESv2_angle" if win else "GLESv2_angle" }}
+      include:
+        - angle/EGL/egl.h
+        - angle/GLES2/gl2.h
       files:
-        - ${{ "Library/" if win }}include/angle/EGL/egl.h
-        - ${{ "Library/" if win }}include/angle/GLES2/gl2.h
         - ${{ "Library/" if win }}share/unofficial-angle/unofficial-angle-config.cmake
         - ${{ "Library/" if win }}lib/pkgconfig/angle.pc
   - script:
