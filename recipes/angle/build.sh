@@ -8,38 +8,6 @@ checkout_angle_restricted_traces = false
 generate_location_tags = false
 GN
 
-# macOS GN requires clang/clang++ under clang_base_path. Use the activated
-# conda compilers and preserve their compile and link flags.
-if [[ "$target_platform" == osx-* ]]; then
-    mkdir -p conda-toolchain/bin
-    cat > conda-toolchain/bin/conda-compiler <<'SH'
-#!/usr/bin/env brush
-if [[ "${0##*/}" == clang ]]; then
-    compiler="$CC"
-    compile_flags="$CFLAGS"
-else
-    compiler="$CXX"
-    compile_flags="$CXXFLAGS"
-fi
-link_flags="$LDFLAGS"
-for arg in "$@"; do
-    case "$arg" in
-        -c|-E|-S|-M|-MM) link_flags=; break ;;
-    esac
-done
-exec "$compiler" $CPPFLAGS $compile_flags $link_flags "$@"
-SH
-    chmod +x conda-toolchain/bin/conda-compiler
-    ln -s conda-compiler conda-toolchain/bin/clang
-    ln -s conda-compiler conda-toolchain/bin/clang++
-    ln -s "$BUILD_PREFIX/lib" conda-toolchain/lib
-    for tool in llvm-ar llvm-nm llvm-objdump llvm-strip llvm-install-name-tool dsymutil; do
-        if command -v "$tool" >/dev/null; then
-            ln -s "$(command -v "$tool")" "conda-toolchain/bin/$tool"
-        fi
-    done
-fi
-
 # Standalone GN build using conda-provided dependencies.
 mkdir -p out
 cat > out/args.gn <<'GN'
@@ -84,7 +52,7 @@ use_system_xcode = true
 angle_enable_vulkan = false
 angle_build_vulkan_system_info = false
 clang_version = "${clang_resource_dir##*/}"
-clang_base_path = "$PWD/conda-toolchain"
+clang_base_path = "$BUILD_PREFIX"
 mac_deployment_target = "$MACOSX_DEPLOYMENT_TARGET"
 mac_min_system_version = "$MACOSX_DEPLOYMENT_TARGET"
 GN
@@ -95,17 +63,6 @@ GN
     win-*)
         export DEPOT_TOOLS_WIN_TOOLCHAIN=0
         export GYP_MSVS_VERSION=2022
-        # Match the DLL names in the .def files to angle_libs_suffix.
-        for library in libEGL libGLESv2; do
-            def_file="src/$library/${library}_autogen.def"
-            contents=$(cat "$def_file")
-            updated="${contents/"LIBRARY $library"/"LIBRARY ${library}_angle"}"
-            if [[ "$updated" == "$contents" ]]; then
-                echo "Could not update DLL name in $def_file" >&2
-                exit 1
-            fi
-            printf '%s\n' "$updated" > "$def_file"
-        done
         printf '%s\n' "${SOURCE_DATE_EPOCH:-1755561600}" > build/util/LASTCHANGE.committime
         cat >> out/args.gn <<'GN'
 is_clang = false
