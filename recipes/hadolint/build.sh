@@ -22,6 +22,68 @@ for rev in revisions/*.cabal; do
 done
 shopt -u nullglob
 
+# collect licenses of all vendored packages into ./third-party-licenses (work dir)
+# (packaged via about.license_file): files named by license-file(s) in the
+# .cabal, else any top-level LICENSE/LICENCE/COPYING/COPYRIGHT file, else fail
+lic_root="third-party-licenses"
+mkdir -p "${lic_root}"
+shopt -s nullglob nocaseglob
+lic_count=0
+for dep in deps/*/; do
+  dep="${dep%/}"
+  name="$(basename "${dep}")"
+  cabal_file=""
+  for c in "${dep}"/*.cabal; do cabal_file="${c}"; break; done
+  if [[ -z "${cabal_file}" ]]; then
+    echo "ERROR: no .cabal file in ${dep}" >&2
+    exit 1
+  fi
+  # field values: same line plus more-indented continuation lines, split on
+  # commas and whitespace
+  declared="$(awk '
+    function ind(s) { match(s, /^[ \t]*/); return RLENGTH }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      if (infield) {
+        if (line ~ /^[ \t]*$/ || line ~ /^[ \t]*--/) next
+        if (ind(line) > fi) { out = out " " line; next }
+        infield = 0
+      }
+      if (tolower(line) ~ /^[ \t]*license-files?[ \t]*:/) {
+        fi = ind(line); infield = 1
+        sub(/^[^:]*:/, "", line); out = out " " line
+      }
+    }
+    END { gsub(/[,"\047]/, " ", out); print out }
+  ' "${cabal_file}")"
+  dest="${lic_root}/${name}"
+  found=0
+  for f in ${declared}; do
+    if [[ "${f}" != *..* && -f "${dep}/${f}" ]]; then
+      mkdir -p "${dest}/$(dirname "${f}")"
+      cp "${dep}/${f}" "${dest}/${f}"
+      found=1
+    fi
+  done
+  if [[ "${found}" == "0" ]]; then
+    for f in "${dep}"/LICENSE* "${dep}"/LICENCE* "${dep}"/COPYING* "${dep}"/COPYRIGHT*; do
+      if [[ -f "${f}" ]]; then
+        mkdir -p "${dest}"
+        cp "${f}" "${dest}/"
+        found=1
+      fi
+    done
+  fi
+  if [[ "${found}" == "0" ]]; then
+    echo "ERROR: no license file found for vendored package ${name}" >&2
+    exit 1
+  fi
+  lic_count=$((lic_count + 1))
+done
+shopt -u nullglob nocaseglob
+echo "packaged licenses for ${lic_count} vendored packages"
+
 # linux only: Template Haskell / GHCi loads package unix, whose conf has
 # extra-libraries: rt util dl pthread. The interpreter would dlopen the glibc
 # 2.17 sysroot librt/libdl on a newer host glibc and fail with
