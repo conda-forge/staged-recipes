@@ -7,6 +7,7 @@
 int main(void) {
     const char *extensions = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
     if (!extensions || !strstr(extensions, "EGL_ANGLE_platform_angle") ||
+        !strstr(extensions, "EGL_ANGLE_platform_angle_vulkan") ||
         !eglGetProcAddress("glGetString")) return 1;
 #ifdef _WIN32
     if (!strstr(extensions, "EGL_ANGLE_platform_angle_d3d") ||
@@ -21,8 +22,7 @@ int main(void) {
         !strstr(extensions, "EGL_ANGLE_platform_angle_device_type_egl_angle") ||
         !strstr(extensions, "EGL_ANGLE_x11_visual")) return 3;
     puts("GBM, X11 and EGL device platform extensions enabled");
-    if (!strstr(extensions, "EGL_ANGLE_platform_angle_vulkan") ||
-        !strstr(extensions, "EGL_EXT_platform_wayland")) return 7;
+    if (!strstr(extensions, "EGL_EXT_platform_wayland")) return 7;
     EGLint major, minor;
     const EGLAttrib vk_attrs[] = {
         EGL_PLATFORM_ANGLE_TYPE_ANGLE, EGL_PLATFORM_ANGLE_TYPE_VULKAN_ANGLE,

@@ -1,29 +1,39 @@
 # Sourced by build.sh. Map Chromium/ANGLE GN targets to conda-forge libraries.
-if [[ "$target_platform" == linux-* ]]; then
 mkdir -p third_party/spirv-headers/src third_party/spirv-tools/src
 cat > third_party/spirv-headers/src/BUILD.gn <<'GN'
 config("spirv_include") {
-  include_dirs = [ getenv("PREFIX") + "/include" ]
+  include_dirs = [ string_replace(getenv("ANGLE_DEP_PREFIX"), "\\", "/") + "/include" ]
 }
 group("spv_headers") { public_configs = [ ":spirv_include" ] }
 GN
 cat > third_party/spirv-tools/src/BUILD.gn <<'GN'
 config("spirv_include") {
-  include_dirs = [ getenv("PREFIX") + "/include" ]
+  include_dirs = [ string_replace(getenv("ANGLE_DEP_PREFIX"), "\\", "/") + "/include" ]
 }
 config("spirv_link") {
-  lib_dirs = [ getenv("PREFIX") + "/lib" ]
-  libs = [ "SPIRV-Tools" ]
+  lib_dirs = [ string_replace(getenv("ANGLE_DEP_PREFIX"), "\\", "/") + "/lib" ]
+  if (is_win) {
+    libs = [ "SPIRV-Tools.lib" ]
+  } else {
+    libs = [ "SPIRV-Tools" ]
+  }
 }
 group("spvtools_headers") { public_configs = [ ":spirv_include" ] }
 group("spvtools_val") { public_configs = [ ":spirv_include", ":spirv_link" ] }
 GN
 mkdir -p third_party/vulkan-headers/src third_party/vulkan-loader/src third_party/vulkan-tools/src \
-    third_party/vulkan_memory_allocator third_party/libdrm
+    third_party/vulkan_memory_allocator
 cat > third_party/vulkan-headers/src/BUILD.gn <<'GN'
 config("vulkan_include") {
-  include_dirs = [ getenv("PREFIX") + "/include" ]
-  defines = [ "VK_NO_PROTOTYPES", "VK_USE_PLATFORM_XCB_KHR", "VK_USE_PLATFORM_WAYLAND_KHR" ]
+  include_dirs = [ string_replace(getenv("ANGLE_DEP_PREFIX"), "\\", "/") + "/include" ]
+  defines = [ "VK_NO_PROTOTYPES" ]
+  if (is_win) {
+    defines += [ "VK_USE_PLATFORM_WIN32_KHR" ]
+  } else if (is_mac) {
+    defines += [ "VK_USE_PLATFORM_METAL_EXT" ]
+  } else {
+    defines += [ "VK_USE_PLATFORM_XCB_KHR", "VK_USE_PLATFORM_WAYLAND_KHR" ]
+  }
 }
 group("vulkan_headers") { public_configs = [ ":vulkan_include" ] }
 GN
@@ -32,7 +42,7 @@ printf '%s\n' 'group("libvulkan") {}' > third_party/vulkan-loader/src/BUILD.gn
 printf '%s\n' 'group("VkICD_mock_icd") {}' > third_party/vulkan-tools/src/BUILD.gn
 cat > third_party/vulkan_memory_allocator/BUILD.gn <<'GN'
 config("vma_config") {
-  include_dirs = [ getenv("PREFIX") + "/include/vma" ]
+  include_dirs = [ string_replace(getenv("ANGLE_DEP_PREFIX"), "\\", "/") + "/include/vma" ]
   defines = [ "VMA_DYNAMIC_VULKAN_FUNCTIONS=0", "VMA_STATIC_VULKAN_FUNCTIONS=0", "VMA_USE_STL_CONTAINERS=1" ]
 }
 source_set("vulkan_memory_allocator") {
@@ -42,7 +52,9 @@ source_set("vulkan_memory_allocator") {
 }
 GN
 printf '%s\n' '#define VMA_IMPLEMENTATION' '#include <vk_mem_alloc.h>' > third_party/vulkan_memory_allocator/vma.cpp
-cp "$PREFIX/include/volk.h" "$PREFIX/include/volk.c" src/third_party/volk/
+cp "$ANGLE_DEP_PREFIX/include/volk.h" "$ANGLE_DEP_PREFIX/include/volk.c" src/third_party/volk/
+if [[ "$target_platform" == linux-* ]]; then
+mkdir -p third_party/libdrm
 cat > third_party/libdrm/BUILD.gn <<'GN'
 import("//build/config/linux/pkg_config.gni")
 pkg_config("drm_config") { packages = [ "libdrm" ] }

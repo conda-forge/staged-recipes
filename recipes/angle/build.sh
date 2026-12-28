@@ -1,4 +1,9 @@
 set -euo pipefail
+install_prefix="$PREFIX"
+if [[ "$target_platform" == win-* ]]; then
+    install_prefix="$LIBRARY_PREFIX"
+fi
+export ANGLE_DEP_PREFIX="$install_prefix"
 source "$RECIPE_DIR/gn-system-deps.sh"
 
 cat > build/config/gclient_args.gni <<'GN'
@@ -27,10 +32,12 @@ angle_enable_abseil = false
 angle_has_astc_encoder = false
 angle_has_rapidjson = false
 angle_enable_wgpu = false
+angle_enable_vulkan = true
+angle_shared_libvulkan = true
+angle_enable_swiftshader = false
 angle_libs_suffix = "_angle"
 GN
 
-install_prefix="$PREFIX"
 script_executable="$BUILD_PREFIX/bin/python"
 case "$target_platform" in
     linux-*)
@@ -39,7 +46,6 @@ case "$target_platform" in
 is_clang = false
 custom_toolchain = "//build/toolchain/linux/unbundle:default"
 host_toolchain = "//build/toolchain/linux/unbundle:default"
-angle_enable_vulkan = true
 angle_use_gbm = true
 use_libpci = false
 GN
@@ -49,8 +55,6 @@ GN
         cat >> out/args.gn <<GN
 is_clang = true
 use_system_xcode = true
-angle_enable_vulkan = false
-angle_build_vulkan_system_info = false
 clang_version = "${clang_resource_dir##*/}"
 clang_base_path = "$BUILD_PREFIX"
 mac_deployment_target = "$MACOSX_DEPLOYMENT_TARGET"
@@ -66,10 +70,7 @@ GN
         printf '%s\n' "${SOURCE_DATE_EPOCH:-1755561600}" > build/util/LASTCHANGE.committime
         cat >> out/args.gn <<'GN'
 is_clang = false
-angle_enable_vulkan = false
-angle_build_vulkan_system_info = false
 GN
-        install_prefix="$LIBRARY_PREFIX"
         script_executable="$BUILD_PREFIX/python.exe"
         ;;
 esac
@@ -119,8 +120,6 @@ Version: $PKG_VERSION
 Libs: -L\${libdir} -lEGL_angle -lGLESv2_angle
 Cflags: -I\${includedir}
 PC
-if [[ "$target_platform" == linux-* ]]; then
-# Preserve the license notices of the system header/source components compiled into ANGLE.
-sed '/^#ifndef /,$d' "$PREFIX/include/vma/vk_mem_alloc.h" > LICENSE.vma
-sed -n '/^ \* Copyright (c) /,$p' "$PREFIX/include/volk.h" > LICENSE.volk
-fi
+# Preserve the licenses of the Vulkan header/source components compiled into ANGLE.
+sed '/^#ifndef /,$d' "$install_prefix/include/vma/vk_mem_alloc.h" > LICENSE.vma
+sed -n '/^ [*] Copyright (c) /,$p' src/third_party/volk/volk.h > LICENSE.volk
