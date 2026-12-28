@@ -95,8 +95,6 @@ GN
     win-*)
         export DEPOT_TOOLS_WIN_TOOLCHAIN=0
         export GYP_MSVS_VERSION=2022
-        # Reuse the native x64 environment activated by conda-forge.
-        git apply "$RECIPE_DIR/gn-windows-toolchain.patch"
         # Match the DLL names in the .def files to angle_libs_suffix.
         for library in libEGL libGLESv2; do
             def_file="src/$library/${library}_autogen.def"
