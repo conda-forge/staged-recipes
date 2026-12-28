@@ -3,36 +3,18 @@ set -euxo pipefail
 if [[ "${target_platform}" == win-* ]]; then
   mkdir -p "${USERPROFILE}/AppData/Roaming" "${USERPROFILE}/AppData/Local"
   PREFIX_ROOT="${PREFIX}/Library"
+  ABI_DIR='$abi'
   LINK_OPTS="--disable-shared --enable-library-vanilla"
   SETUP_OPTS="-fno-embed-manifest"
 else
   PREFIX_ROOT="${PREFIX}"
   SETUP_OPTS=""
+  ABI_DIR="${HS_ABI}"
   LINK_OPTS="--enable-shared --enable-library-vanilla"
   # drop unused boot-lib NEEDED entries
   if [[ "${target_platform}" == linux-* ]]; then
     LINK_OPTS="${LINK_OPTS} --ghc-option=-optl-Wl,--as-needed"
   fi
-fi
-
-# require ghc build_number >= 6 for 9.6.7 (no minimum for other versions)
-GHC_VER=$(ghc --numeric-version)
-case "${GHC_VER}" in
-  9.6.7) GHC_MIN_BUILD=6 ;;
-  *) GHC_MIN_BUILD=0 ;;
-esac
-GHC_JSON=""
-if compgen -G "${BUILD_PREFIX}/conda-meta/ghc-${GHC_VER}-*.json" > /dev/null; then
-  GHC_JSON=$(compgen -G "${BUILD_PREFIX}/conda-meta/ghc-${GHC_VER}-*.json" | head -n 1)
-fi
-if [[ -z "${GHC_JSON}" ]]; then
-  echo "ERROR: no conda-meta/ghc-${GHC_VER}-*.json found in ${BUILD_PREFIX}" >&2
-  exit 1
-fi
-GHC_BUILD=$(sed -n 's/.*"build_number": *\([0-9][0-9]*\).*/\1/p' "${GHC_JSON}" | head -n 1)
-if [[ -z "${GHC_BUILD}" || "${GHC_BUILD}" -lt "${GHC_MIN_BUILD}" ]]; then
-  echo "ERROR: ghc ${GHC_VER} build_number >= ${GHC_MIN_BUILD} required, found '${GHC_BUILD}' in ${GHC_JSON}" >&2
-  exit 1
 fi
 
 printf 'import Distribution.Simple\nmain = defaultMain\n' > Setup.hs
@@ -43,11 +25,13 @@ ghc --make -O0 ${SETUP_OPTS} -outputdir setup-build Setup.hs -o Setup
 
 # shellcheck disable=SC2086
 # strip shared libs (cabal default leaves them unstripped)
+# Cabal >= 3.12 (ghc 9.10) expands $abi with an -inplace suffix; pin the dir to hs_abi so it matches the rpath
+# (non-unix keeps the literal $abi)
 ./Setup configure \
   --prefix="${PREFIX_ROOT}" \
   --libdir="${PREFIX_ROOT}/lib/haskell" \
-  --libsubdir='$abi/$libname' \
-  --dynlibdir="${PREFIX_ROOT}/lib/haskell/\$abi" \
+  --libsubdir="${ABI_DIR}/\$libname" \
+  --dynlibdir="${PREFIX_ROOT}/lib/haskell/${ABI_DIR}" \
   --package-db=clear --package-db=global \
   --enable-library-stripping \
   ${LINK_OPTS}
@@ -130,7 +114,7 @@ mkdir -p "${DB}"
 if [[ -d splitmix.conf ]]; then
   cp splitmix.conf/*.conf "${DB}/"
 else
-  cp splitmix.conf "${DB}/splitmix-${PKG_VERSION}.conf"
+  cp splitmix.conf "${DB}/splitmix-${HS_VERSION}.conf"
 fi
 
 # no package.cache shipped: avoids clobbering between lib packages
