@@ -22,14 +22,6 @@ else
   fi
 fi
 
-# require ghc 9.10.3 build >= 5
-GHC_JSON=$(ls "${BUILD_PREFIX}"/conda-meta/ghc-9.10.3-*.json | head -n 1)
-GHC_BUILD=$(sed -n 's/.*"build_number": *\([0-9][0-9]*\).*/\1/p' "${GHC_JSON}" | head -n 1)
-if [[ -z "${GHC_BUILD}" || "${GHC_BUILD}" -lt 5 ]]; then
-  echo "ERROR: ghc 9.10.3 build_number >= 5 required, found '${GHC_BUILD}' in ${GHC_JSON}" >&2
-  exit 1
-fi
-
 cp hackage-revision/${HS_NAME}-revision-${CABAL_REVISION}.cabal ${HS_NAME}.cabal
 
 printf 'import Distribution.Simple\nmain = defaultMain\n' > Setup.hs
