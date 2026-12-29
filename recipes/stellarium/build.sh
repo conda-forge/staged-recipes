@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -euxo pipefail
 
+# On macOS Stellarium's CMakeLists.txt forces CMAKE_INSTALL_PREFIX into a
+# Stellarium.app bundle. Its PKGSRC mode keeps the standard Unix prefix layout
+# (bin/, share/stellarium) so the package installs into $PREFIX like any other
+# conda package.
+if [[ "${target_platform}" == osx-* ]]; then
+    export PKGSRC_PREFIX="${PREFIX}"
+fi
+
 # Stellarium pulls some deps through CPM (a FetchContent wrapper).
 # The sources are already provided as extra `source:` entries in recipe.yaml.
 # CPM_<NAME>_SOURCE points CPM at them, and FETCHCONTENT_FULLY_DISCONNECTED
