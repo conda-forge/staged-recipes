@@ -1,0 +1,79 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json
+schema_version: 1
+
+context:
+  version: "0.2.0"
+  pyrite_version: "0.43.0"
+  python_min: "3.13"
+
+package:
+  name: pyrite-ferrite
+  version: ${{ version }}
+
+# PyPI has wheels only. The tagged native/ferrite tree matches the wheel release.
+source:
+  url: https://github.com/Quantum-Light-Matter-Cooperative-QLMC/pyrite/archive/refs/tags/v${{ pyrite_version }}.tar.gz
+  sha256: 8e27b97b6a8762ffec8c1e30f9ca15d11b44222cdb9e19397fdc501a28e6da86
+
+build:
+  number: 0
+  skip: target_platform not in ["linux-64", "win-64"]
+  python:
+    version_independent: true
+  script:
+    env:
+      CARGO_BUILD_JOBS: "2"
+    content:
+      # Includes the workspace licenses missing from several crate archives.
+      - ${{ PYTHON }} .github/qualification/ferrite_release.py notices
+      - cd native/ferrite
+      - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - ${{ compiler("c") }}
+    - ${{ stdlib("c") }}
+    - ${{ compiler("rust") }}
+  host:
+    - python ${{ python_min }}.*
+    - python-abi3 ${{ python_min }}.*
+    - maturin >=1.10,<2
+    - pip
+  run:
+    - python >=${{ python_min }}
+    - numpy >=2.2
+
+tests:
+  - package_contents:
+      files:
+        - site-packages/pyrite_ferrite-*.dist-info/licenses/LICENSE-PYRITE
+        - site-packages/pyrite_ferrite-*.dist-info/licenses/LICENSE-DEPENDENCIES
+  - python:
+      imports: _pyrite_ferrite
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - requirements:
+      run:
+        - abi3audit
+        - python ${{ python_min }}.*
+    script:
+      - if: win
+        then: abi3audit --strict --verbose --assume-minimum-abi3 ${{ python_min }} %SP_DIR%\_pyrite_ferrite\_pyrite_ferrite.pyd
+        else: abi3audit --strict --verbose --assume-minimum-abi3 ${{ python_min }} $SP_DIR/_pyrite_ferrite/_pyrite_ferrite.abi3.so
+      - python -c "from importlib.metadata import version; import _pyrite_ferrite as native; assert version('pyrite-ferrite') == '${{ version }}'; assert native.abi_version() == 1"
+
+about:
+  homepage: https://github.com/Quantum-Light-Matter-Cooperative-QLMC/pyrite
+  repository: https://github.com/Quantum-Light-Matter-Cooperative-QLMC/pyrite
+  documentation: https://pyrite.readthedocs.io/
+  summary: Optional native CPU kernels for PyRITE
+  license: LicenseRef-UCLA-Academic-Software AND BSD-3-Clause AND BSD-2-Clause AND MIT
+  license_file:
+    - native/ferrite/LICENSE-*
+
+extra:
+  recipe-maintainers:
+    - a-amador
+    - NFar20
