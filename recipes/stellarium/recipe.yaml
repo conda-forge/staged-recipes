@@ -1,0 +1,123 @@
+schema_version: 1
+
+context:
+  name: stellarium
+  version: "26.3"
+  # Versions of the dependencies Stellarium bundles through CPM.
+  # They are not on conda-forge yet; keep them in sync with the CMakeLists.txt
+  # of the release (grep for CPMAddPackage / CPMFindPackage).
+  calcmysky_version: "0.4.0"
+  qxlsx_version: "1.5.1.1"
+  md4c_version: "0.5.2"
+  indi_version: "2.1.3"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/Stellarium/stellarium/releases/download/v${{ version }}/stellarium-${{ version }}.tar.xz
+    sha256: 01cc5fce373c3fd2262ac0457f0b52be72adbfa30f8a959274be221b436b7ace
+  # ShowMySky (atmosphere model)
+  - url: https://github.com/10110111/CalcMySky/archive/refs/tags/v${{ calcmysky_version }}.tar.gz
+    sha256: 1096f3c6067e05dd8c4df601b745cca5e88b843ad1328938e5dba69c1fcfb84f
+    target_directory: vendor/calcmysky
+  - url: https://github.com/QtExcel/QXlsx/archive/refs/tags/v${{ qxlsx_version }}.zip
+    sha256: 5358ec4605e0084ab99e79c993e83364c94cf42cce079db579ac29a6e5e07d5f
+    target_directory: vendor/qxlsx
+  - url: https://github.com/mity/md4c/archive/refs/tags/release-${{ md4c_version }}.tar.gz
+    sha256: 55d0111d48fb11883aaee91465e642b8b640775a4d6993c2d0e7a8092758ef21
+    target_directory: vendor/md4c
+  # Only the INDI client library is built (Telescope Control plugin).
+  - url: https://github.com/indilib/indi/archive/v${{ indi_version }}.zip
+    sha256: c3941d803ce94228cef0e74da1b72e2135ba2ea80c97f72f7e5056cdbb595536
+    target_directory: vendor/indi
+
+build:
+  number: 0
+  # macOS: CMakeLists.txt forces CMAKE_INSTALL_PREFIX into an .app bundle.
+  # Follow-up.
+  skip:
+    - osx
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('cxx') }}
+    - cmake
+    - ninja
+    - if: unix
+      then:
+        - pkg-config
+        - gettext
+    # Qt host tools (moc, uic, rcc, lconvert) when cross-compiling (linux-aarch64)
+    - if: build_platform != target_platform
+      then:
+        - qt6-main
+  host:
+    - qt6-main
+    - qt6-charts
+    - qt6-multimedia
+    - qt6-positioning
+    - qt6-serialport
+    - qt6-webengine
+    - if: linux
+      then:
+        - libgl-devel
+        - libegl-devel
+        - libopengl-devel
+        # GPSD support is Linux-only; Windows/macOS fall back to Qt Positioning.
+        - gpsd
+    - zlib
+    - exiv2
+    - nlopt
+    # ShowMySky
+    - glm
+    - eigen
+    - fast_float
+  # qt6-*, exiv2, nlopt, zlib... add their own run_exports
+
+tests:
+  - if: unix
+    then:
+      script:
+        - test -f $PREFIX/bin/stellarium
+        - test -d $PREFIX/share/stellarium/skycultures
+        - test -f $PREFIX/share/applications/org.stellarium.Stellarium.desktop
+        # Headless smoke test: print version and exit.
+        - QT_QPA_PLATFORM=offscreen stellarium --version
+  - if: win
+    then:
+      script:
+        - if not exist "%PREFIX%\Library\bin\stellarium.exe" exit 1
+        - if not exist "%PREFIX%\Library\share\stellarium\skycultures" exit 1
+        # Headless smoke test: print version and exit.
+        - set "QT_QPA_PLATFORM=offscreen"
+        - '"%PREFIX%\Library\bin\stellarium.exe" --version'
+  - package_contents:
+      bin:
+        - stellarium
+      lib:
+        - ShowMySky-Qt6
+
+about:
+  homepage: https://stellarium.org/
+  repository: https://github.com/Stellarium/stellarium
+  documentation: https://stellarium.org/doc-guide.html
+  summary: Free open source planetarium for your computer
+  description: |
+    Stellarium is a free open source planetarium for your computer. It shows
+    a realistic sky in 3D, just like what you see with the naked eye,
+    binoculars or a telescope.
+  license: GPL-2.0-or-later AND GPL-2.0-only AND MIT AND LGPL-2.1-or-later
+  license_file:
+    - COPYING
+    - vendor/calcmysky/COPYING
+    - vendor/qxlsx/LICENSE
+    - vendor/md4c/LICENSE.md
+    - vendor/indi/LICENSE
+
+extra:
+  recipe-maintainers:
+    - epassaro
