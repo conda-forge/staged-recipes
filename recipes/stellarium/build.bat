@@ -1,5 +1,8 @@
 @echo on
 
+rem CMake treats backslashes in FetchContent SOURCE_DIR as escapes
+set "SRC_DIR_FWD=%SRC_DIR:\=/%"
+
 cmake -S . -B build -G Ninja ^
     %CMAKE_ARGS% ^
     -DCMAKE_BUILD_TYPE=Release ^
@@ -19,10 +22,10 @@ cmake -S . -B build -G Ninja ^
     -DSCM_SHOULD_ENABLE_CONVERTER=OFF ^
     -DUSE_SYSTEM_ZLIB=ON ^
     -DFETCHCONTENT_FULLY_DISCONNECTED=ON ^
-    -DCPM_ShowMySky-Qt6_SOURCE="%SRC_DIR%/vendor/calcmysky" ^
-    -DCPM_QXlsxQt6_SOURCE="%SRC_DIR%/vendor/qxlsx" ^
-    -DCPM_md4c_SOURCE="%SRC_DIR%/vendor/md4c" ^
-    -DCPM_indiclient_SOURCE="%SRC_DIR%/vendor/indi"
+    -DCPM_ShowMySky-Qt6_SOURCE="%SRC_DIR_FWD%/vendor/calcmysky" ^
+    -DCPM_QXlsxQt6_SOURCE="%SRC_DIR_FWD%/vendor/qxlsx" ^
+    -DCPM_md4c_SOURCE="%SRC_DIR_FWD%/vendor/md4c" ^
+    -DCPM_indiclient_SOURCE="%SRC_DIR_FWD%/vendor/indi"
 if %ERRORLEVEL% neq 0 exit /b 1
 
 cmake --build build --parallel "%CPU_COUNT%"
