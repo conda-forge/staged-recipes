@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+(cd esl_psc_rs && cargo-bundle-licenses --format yaml --output ../THIRDPARTY.yml)
+
 cargo auditable install --locked --no-track --bins --root "${PREFIX}" --path esl_psc_rs
 
 install -d "${SP_DIR}/esl_psc_cli"

@@ -1,6 +1,11 @@
 @echo on
 setlocal
 
+pushd esl_psc_rs
+cargo-bundle-licenses --format yaml --output ..\THIRDPARTY.yml
+if errorlevel 1 exit /b 1
+popd
+
 cargo auditable install --locked --no-track --bins --root %LIBRARY_PREFIX% --path esl_psc_rs
 if errorlevel 1 exit /b 1
 
