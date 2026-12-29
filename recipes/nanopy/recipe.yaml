@@ -1,0 +1,70 @@
+context:
+  name: nanopy
+  version: "28.0.1.post26"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/nanopy-${{ version }}.tar.gz
+  sha256: e445f9d03023790a4515f73b1567ce10575a4d8cf654edf7c316273be39df6c7
+  patches:
+    # Build for baseline CPUs (upstream wheels use -march=x86-64-v3) and pick
+    # the SIMD sources for the target platform when cross-compiling.
+    - 0001-build-for-baseline-cpus.patch
+
+build:
+  number: 0
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+  host:
+    - python
+    - pip
+    - setuptools
+    - setuptools-scm
+  run:
+    - python
+    - jsonschema
+    - mnemonic
+    - platformdirs
+    - pykeepass
+    - requests
+    - websocket-client
+
+tests:
+  - python:
+      imports:
+        - nanopy
+        - nanopy.rpc
+      pip_check: true
+  - script:
+      # Nano test vector: seed of zeros, index 0.
+      - python -c "import nanopy; sk = nanopy.deterministic_key('0' * 64, 0); a = nanopy.Account(sk=sk); assert sk.upper() == '9F0E444C69F77A49BD0BE89DB92C38FE713E0963165CCA12FAF5712D7657120F', sk; assert a.addr == 'nano_3i1aq1cchnmbn9x5rsbap8b15akfh7wj7pwskuzi7ahz8oq6cobd99d4r3b7', a.addr"
+      - nanopy --help
+
+about:
+  homepage: https://github.com/nkr0/nanopy
+  summary: Python implementation of Nano (XNO) currency functions
+  description: |
+    nanopy implements Nano (XNO) functions in Python with a C extension:
+    key and account derivation, state blocks, signing, proof-of-work
+    and a client for the Nano node RPC.
+  license: MIT AND CC0-1.0 AND LicenseRef-Public-Domain
+  license_file:
+    - LICENSE
+    - src/nanopy/blake2b/COPYING
+  documentation: https://nkr0.github.io/nanopy
+  repository: https://github.com/nkr0/nanopy
+
+extra:
+  recipe-maintainers:
+    - dhyabi2
