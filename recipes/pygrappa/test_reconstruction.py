@@ -3,7 +3,9 @@ import numpy as np
 from pygrappa import cgrappa, grappa
 
 rng = np.random.default_rng(0)
-kspace = rng.standard_normal((16, 16, 2)) + 1j * rng.standard_normal((16, 16, 2))
+# One sampling pattern needs 65 * 130 targets, past NumPy's 8192-element buffer.
+shape = (132, 132, 2)
+kspace = rng.standard_normal(shape) + 1j * rng.standard_normal(shape)
 calib = kspace[4:12, 4:12].copy()
 undersampled = kspace.copy()
 undersampled[::2] = 0
