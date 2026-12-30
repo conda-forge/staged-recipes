@@ -29,7 +29,9 @@ rm -f "${modules}"/tree-sitter-*/*.wasm
 # --- Node addons built with node-gyp ---
 # Node 24 headers need C++20, but tree-sitter asks for C++17.
 sed -i.bak -e 's/c++17/c++20/' -e 's/"10\.9"/"11.0"/' "${modules}/tree-sitter/binding.gyp"
-rm "${modules}/tree-sitter/binding.gyp.bak"
+# libc++ dropped std::char_traits for types that are not characters.
+sed -i.bak 's/basic_string<TSSymbol>/basic_string<char16_t>/' "${modules}/tree-sitter/src/node.cc"
+rm "${modules}"/tree-sitter/{binding.gyp,src/node.cc}.bak
 
 for addon in tree-sitter tree-sitter-{go,java,javascript,python,typescript} better-sqlite3; do
   rm -rf "${modules}/${addon}/prebuilds"
