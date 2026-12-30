@@ -1,0 +1,109 @@
+schema_version: 1
+
+context:
+  version: "3.8.0"
+  # Must equal the @xberg-io/xberg version that npm resolves; build.sh checks it.
+  xberg_version: "1.0.14"
+  # Must equal the tree-sitter-language-pack version in xberg's Cargo.lock.
+  tslp_version: "1.14.1"
+
+package:
+  name: docs-mcp-server
+  version: ${{ version }}
+
+source:
+  - url: https://registry.npmjs.org/@arabold/docs-mcp-server/-/docs-mcp-server-${{ version }}.tgz
+    sha256: df08eaca3f4c7388a411291b20b0c4628e02b35f978f9b700cf9ac812e2c56d7
+  # Source of the native Node-API addon that npm would install as a prebuilt binary.
+  - url: https://github.com/xberg-io/xberg/archive/refs/tags/v${{ xberg_version }}.tar.gz
+    sha256: 8543c8b81b242ef311323584ce3cf640c61f8810d88e3a87814e84a63426ae5e
+    target_directory: xberg
+    patches:
+      # Link conda-forge's tesseract instead of downloading and building one.
+      - xberg-use-system-tesseract.patch
+  # The build script of the tree-sitter-language-pack crate would download this itself.
+  - url: https://github.com/xberg-io/tree-sitter-language-pack/releases/download/v${{ tslp_version }}/parser-sources-${{ tslp_version }}.tar.zst
+    sha256: 283dc3f8102dfb0f99af74520f3fad28405af75e0e7c1d89e7ad5bea05b5d361
+    file_name: parser-sources.tar.zst
+
+build:
+  number: 0
+  # Only Linux has been built and tested so far.
+  skip: not linux
+  script:
+    file: build.sh
+    env:
+      XBERG_VERSION: ${{ xberg_version }}
+      TSLP_VERSION: ${{ tslp_version }}
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ compiler('rust') }}
+    - ${{ stdlib('c') }}
+    - cargo-auditable
+    - cargo-bundle-licenses
+    - cmake
+    - make
+    - node-gyp
+    - nodejs 24.*
+    - pkg-config
+    - pnpm
+    - pnpm-licenses
+    - python
+  host:
+    - leptonica
+    - libheif
+    - libsqlite-vec
+    - nodejs 24.*
+    - onnxruntime-cpp
+    - tesseract
+  run:
+    # better-sqlite3 needs Node-API 10. All addons use the ABI-stable Node-API.
+    - nodejs >=22.14
+    - libsqlite-vec
+  ignore_run_exports:
+    from_package:
+      - nodejs
+      - node-gyp
+
+tests:
+  - script:
+      - export DOCS_MCP_TELEMETRY=false PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+      - docs-mcp-server --version
+      - docs-mcp-server --help
+      - node test-natives.cjs
+      # End to end: index a local file, then find it with full-text search.
+      - docs-mcp-server scrape demo "file://$PWD/sample.md" --store-path "$PWD/store"
+      - docs-mcp-server search demo "zanzibar" --store-path "$PWD/store" | grep -i zanzibar
+    files:
+      recipe:
+        - test-natives.cjs
+        - sample.md
+
+about:
+  homepage: https://github.com/arabold/docs-mcp-server
+  summary: MCP server that indexes and searches up-to-date documentation for AI assistants
+  description: |
+    Docs MCP Server fetches documentation from websites, GitHub, npm, PyPI and
+    local files, indexes it in a local SQLite database, and serves
+    version-aware search over it to AI coding assistants through the Model
+    Context Protocol (MCP). It also has a command line and a web interface.
+
+    Pages that need JavaScript rendering require a Chromium browser, which this
+    package does not include.
+  license: MIT
+  license_file:
+    - LICENSE
+    - third-party-licenses.txt
+    - xberg/LICENSE
+    - xberg/ATTRIBUTIONS.md
+    - xberg/THIRD_PARTY_LICENSES.md
+    - xberg/THIRDPARTY.yml
+  documentation: https://github.com/arabold/docs-mcp-server#readme
+  repository: https://github.com/arabold/docs-mcp-server
+
+extra:
+  recipe-maintainers:
+    - mediocretech
