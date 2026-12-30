@@ -25,6 +25,8 @@ esac
 rm -rf "${modules}/typescript" "${modules}/@typescript"
 rm -f "${modules}/.bin/tsc" "${modules}/.bin/tsserver"
 rm -f "${modules}"/tree-sitter-*/*.wasm
+# Test fixtures with a non-ASCII file name, which break conda-forge's tools on Windows.
+rm -r "${modules}/@fastify/send/test"
 
 # --- Node addons built with node-gyp ---
 # Node 24 headers need C++20, but tree-sitter asks for C++17.

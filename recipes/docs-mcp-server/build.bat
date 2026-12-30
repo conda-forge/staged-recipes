@@ -17,6 +17,9 @@ rmdir /s /q "%modules%\typescript"
 rmdir /s /q "%modules%\@typescript"
 del /q "%modules%\.bin\tsc*" "%modules%\.bin\tsserver*"
 for %%a in (go java javascript python typescript) do del /q "%modules%\tree-sitter-%%a\*.wasm"
+:: Test fixtures with a non-ASCII file name, which break conda-forge's tools.
+rmdir /s /q "%modules%\@fastify\send\test"
+if errorlevel 1 exit /b 1
 
 :: --- Node addons built with node-gyp ---
 :: Node 24 headers need C++20, but tree-sitter asks for C++17.
