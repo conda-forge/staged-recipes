@@ -3,13 +3,17 @@ set -euxo pipefail
 if [[ "${target_platform}" == win-* ]]; then
   mkdir -p "${USERPROFILE}/AppData/Roaming" "${USERPROFILE}/AppData/Local"
   PREFIX_ROOT="${PREFIX}/Library"
-  ABI_DIR='$abi'
+  OSX_OPTS=""
   LINK_OPTS="--disable-shared --enable-library-vanilla"
   SETUP_OPTS="-fno-embed-manifest"
 else
   PREFIX_ROOT="${PREFIX}"
   SETUP_OPTS=""
-  ABI_DIR="${HS_ABI}"
+  OSX_OPTS=""
+  # osx dylibs reference themselves via @rpath and rattler-build drops build_env rpaths, so add @loader_path (drop once ghc carries it in lib/settings)
+  if [[ "${target_platform}" == osx-* ]]; then
+    OSX_OPTS="--ghc-options=-optl-Wl,-rpath,@loader_path"
+  fi
   LINK_OPTS="--enable-shared --enable-library-vanilla"
   # drop unused boot-lib NEEDED entries
   if [[ "${target_platform}" == linux-* ]]; then
@@ -28,17 +32,16 @@ DB="${PREFIX_ROOT}/lib/haskell/package.conf.d"
 # shellcheck disable=SC2086
 # strip shared libs (cabal default leaves them unstripped)
 # flags pinned off explicitly (both are manual, default off) so builds stay portable
-# Cabal >= 3.12 (ghc 9.10) expands $abi with an -inplace suffix; pin the dir to hs_abi so it matches the rpath
-# (non-unix keeps the literal $abi)
 ./Setup configure \
   --prefix="${PREFIX_ROOT}" \
   --libdir="${PREFIX_ROOT}/lib/haskell" \
-  --libsubdir="${ABI_DIR}/\$libname" \
-  --dynlibdir="${PREFIX_ROOT}/lib/haskell/${ABI_DIR}" \
+  --libsubdir='$abi/$libname' \
+  --dynlibdir="${PREFIX_ROOT}/lib/haskell/\$abi" \
   --package-db=clear --package-db=global \
   -f-arch-native -f-random-initial-seed \
   --enable-library-stripping \
-  ${LINK_OPTS}
+  ${LINK_OPTS} \
+  ${OSX_OPTS}
 
 ./Setup build -v1
 ./Setup copy
