@@ -62,6 +62,7 @@ install -m 755 "target/${CARGO_BUILD_TARGET:-.}/release/libxberg_node.so" \
 pushd crates/xberg-node
 cargo-bundle-licenses --format yaml --output "${SRC_DIR}/xberg/THIRDPARTY.yml"
 popd
+tar -xzOf crates/xberg-libwpd/vendor/libwpd-*.tar.gz --wildcards '*/COPYING.MPL' > COPYING.MPL
 popd
 
 # --- Licenses of the bundled JavaScript packages ---
