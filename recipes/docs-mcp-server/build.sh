@@ -17,6 +17,13 @@ case "${target_platform}" in
   *) echo "unsupported platform ${target_platform}"; exit 1 ;;
 esac
 
+# Remove prebuilt binaries that nothing loads at run time: the native TypeScript
+# compiler (a peer dependency of tRPC, for its types only) and the WebAssembly
+# builds of the tree-sitter grammars.
+rm -rf "${modules}/typescript" "${modules}/@typescript"
+rm -f "${modules}/.bin/tsc" "${modules}/.bin/tsserver"
+rm -f "${modules}"/tree-sitter-*/*.wasm
+
 # --- Node addons built with node-gyp ---
 # Node 24 headers need C++20, but tree-sitter asks for C++17.
 sed -i 's/-std=c++17/-std=c++20/' "${modules}/tree-sitter/binding.gyp"
