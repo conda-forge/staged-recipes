@@ -19,8 +19,9 @@ source:
     sha256: 8543c8b81b242ef311323584ce3cf640c61f8810d88e3a87814e84a63426ae5e
     target_directory: xberg
     patches:
-      # Link conda-forge's tesseract instead of downloading and building one.
-      - xberg-use-system-tesseract.patch
+      # Link conda-forge's tesseract instead of downloading and building one, and
+      # link ONNX Runtime and libheif on Intel macOS like on the other platforms.
+      - xberg-use-system-libraries.patch
   # The build script of the tree-sitter-language-pack crate would download this itself.
   - url: https://github.com/xberg-io/tree-sitter-language-pack/releases/download/v${{ tslp_version }}/parser-sources-${{ tslp_version }}.tar.zst
     sha256: 283dc3f8102dfb0f99af74520f3fad28405af75e0e7c1d89e7ad5bea05b5d361
@@ -28,10 +29,8 @@ source:
 
 build:
   number: 0
-  # Only Linux has been built and tested so far.
-  skip: not linux
   script:
-    file: build.sh
+    file: ${{ "build.bat" if win else "build.sh" }}
     env:
       XBERG_VERSION: ${{ xberg_version }}
       TSLP_VERSION: ${{ tslp_version }}
@@ -45,7 +44,9 @@ requirements:
     - cargo-auditable
     - cargo-bundle-licenses
     - cmake
-    - make
+    - if: unix
+      then: make
+      else: nasm
     - node-gyp
     - nodejs 24.*
     - pkg-config
@@ -55,10 +56,15 @@ requirements:
     - python 3.13.*
   host:
     - leptonica
-    - libheif
+    # Upstream builds xberg without HEIF support on Windows.
+    - if: unix
+      then: libheif
     - libsqlite-vec
     - nodejs 24.*
-    - onnxruntime-cpp
+    # osx-64 has no build of the globally pinned version. xberg needs >=1.18.
+    - if: osx and x86_64
+      then: onnxruntime-cpp >=1.18
+      else: onnxruntime-cpp
     - tesseract
   run:
     # better-sqlite3 needs Node-API 10. All addons use the ABI-stable Node-API.
@@ -71,18 +77,17 @@ requirements:
 
 tests:
   - script:
-      - export DOCS_MCP_TELEMETRY=false PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-      - docs-mcp-server --version
-      - docs-mcp-server --help
-      - node test-natives.cjs
-      # End to end: index a local file, then find it with full-text search.
-      # The server only reads local files below the configured roots.
-      - export DOCS_MCP_SCRAPER_SECURITY_FILE_ACCESS_ALLOWED_ROOTS="[\"$PWD\"]"
-      - docs-mcp-server scrape demo "file://$PWD/sample.md" --store-path "$PWD/store"
-      - docs-mcp-server search demo "zanzibar" --store-path "$PWD/store" | grep -i zanzibar
+      - if: win
+        then:
+          - call docs-mcp-server --version
+          - call docs-mcp-server --help
+        else:
+          - docs-mcp-server --version
+          - docs-mcp-server --help
+      - node test.cjs
     files:
       recipe:
-        - test-natives.cjs
+        - test.cjs
         - sample.md
 
 about:

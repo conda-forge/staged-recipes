@@ -1,10 +1,16 @@
-// Loads and uses every native addon that this package compiles or links.
+// Uses every native addon that this package compiles or links, then runs the
+// command line end to end: index a local file and find it with full-text search.
 const assert = require("node:assert");
 const path = require("node:path");
+const { execFileSync } = require("node:child_process");
 const { createRequire } = require("node:module");
-const req = createRequire(
-  path.join(process.env.PREFIX, "lib/node_modules/@arabold/docs-mcp-server/package.json"),
+const { pathToFileURL } = require("node:url");
+const pkg = path.join(
+  process.env.PREFIX,
+  process.platform === "win32" ? "" : "lib",
+  "node_modules/@arabold/docs-mcp-server",
 );
+const req = createRequire(path.join(pkg, "package.json"));
 
 const Database = req("better-sqlite3");
 const db = new Database(":memory:");
@@ -37,4 +43,24 @@ extract(
 ).then((result) => {
   assert.match(result.results[0].content, /zanzibar/);
   console.log("all native addons work");
+
+  const cli = (...args) =>
+    execFileSync(
+      process.execPath,
+      [path.join(pkg, "dist/index.js"), ...args, "--store-path", path.resolve("store")],
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "inherit"],
+        env: {
+          ...process.env,
+          DOCS_MCP_TELEMETRY: "false",
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1",
+          // The server only reads local files below the configured roots.
+          DOCS_MCP_SCRAPER_SECURITY_FILE_ACCESS_ALLOWED_ROOTS: JSON.stringify([process.cwd()]),
+        },
+      },
+    );
+  cli("scrape", "demo", pathToFileURL(path.resolve("sample.md")).href);
+  assert.match(cli("search", "demo", "zanzibar"), /zanzibar/);
+  console.log("indexing and search work");
 });
