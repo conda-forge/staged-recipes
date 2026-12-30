@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.25)
+project(use_boys LANGUAGES CXX)
+find_package(boys 6 REQUIRED)
+add_executable(use_boys use_boys.cpp)
+target_link_libraries(use_boys PRIVATE boys::boys)
+enable_testing()
+add_test(NAME use_boys COMMAND use_boys)
