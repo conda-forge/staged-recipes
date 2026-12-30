@@ -1,0 +1,99 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json
+schema_version: 1
+
+context:
+  version: "0.3.2"
+
+recipe:
+  name: skillsctl
+  version: ${{ version }}
+
+source:
+  url: https://github.com/nebari-dev/skillsctl/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: cfce0622d13b23c4af6b4c74d29fecdf53bacb24e6a29fabfd9fbefa97862c7f
+  target_directory: src
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: skillsctl
+    build:
+      script:
+        env:
+          GOTOOLCHAIN: local
+        content:
+          - cd src
+          - go-licenses save ./cli --save_path ../library_licenses_cli
+          - if: unix
+            then: |
+              go build -v -trimpath -o "${PREFIX}/bin/skillsctl" -ldflags="-s -w -X github.com/nebari-dev/skillsctl/cli/cmd.version=${{ version }}" ./cli
+            else: |
+              go build -v -trimpath -o %LIBRARY_BIN%\skillsctl.exe -ldflags="-s -w -X github.com/nebari-dev/skillsctl/cli/cmd.version=${{ version }}" ./cli
+    requirements:
+      build:
+        - ${{ compiler("go-nocgo") }}
+        - go-licenses
+    tests:
+      - script:
+          - skillsctl --version
+          - skillsctl --help
+      - package_contents:
+          bin:
+            - skillsctl
+    about:
+      summary: CLI for discovering, installing, and publishing Claude Code skills
+      license: Apache-2.0
+      license_file:
+        - src/LICENSE
+        - library_licenses_cli/
+
+  - package:
+      name: skillsctl-server
+    build:
+      skip: win
+      script:
+        env:
+          GOTOOLCHAIN: local
+        content:
+          - cd src
+          - go-licenses save ./backend/cmd/server --save_path ../library_licenses_backend
+          - |
+            go build -v -trimpath -o "${PREFIX}/bin/skillsctl-server" -ldflags="-s -w -X main.buildVersion=${{ version }}" ./backend/cmd/server
+    requirements:
+      build:
+        - ${{ compiler("go-nocgo") }}
+        - go-licenses
+    tests:
+      - script:
+          - test -x "${PREFIX}/bin/skillsctl-server"
+      - package_contents:
+          bin:
+            - skillsctl-server
+    about:
+      summary: Registry server backend for discovering, installing, and publishing Claude Code skills
+      license: Apache-2.0
+      license_file:
+        - src/LICENSE
+        - library_licenses_backend/
+
+about:
+  homepage: https://packs.nebari.dev/skillsctl
+  repository: https://github.com/nebari-dev/skillsctl
+  documentation: https://packs.nebari.dev/skillsctl
+  summary: CLI and registry server for discovering, installing, and publishing Claude Code skills
+  description: |
+    skillsctl is the Nebari skill registry: a CLI for discovering, installing
+    and publishing Claude Code skills, plus the registry server that backs it.
+    Skills are versioned, governed artifacts an organization can host inside
+    its own perimeter rather than re-pasting into each agent session.
+  license: Apache-2.0
+  license_file:
+    - src/LICENSE
+    - library_licenses/
+
+extra:
+  recipe-maintainers:
+    - rxm7706
+    - praeclarum
