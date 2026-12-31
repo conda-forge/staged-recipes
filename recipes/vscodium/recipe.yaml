@@ -15,10 +15,18 @@ source:
     sha256: 5cc688b22f09bc08a20dfbcec862f3e4625ac8ce4a59f0b23c80743322e17912
     target_directory: vscodium
 
-  - url: https://github.com/electron/electron/releases/download/v43.7.7/electron-v43.7.7-linux-x64.zip
-    sha256: 4d0a48398c444258dbcf2f5f83b49ca5bc53583130f354e0c299dad5b22b5271
-    file_name: electron-v43.7.7-linux-x64.zip
-    target_directory: electron-zip
+  - if: win
+    then:
+      url: https://github.com/electron/electron/releases/download/v43.7.7/electron-v43.7.7-win32-x64.zip
+      sha256: 97dcb75065444ef031b9b6ea814ccd2109b97934fffb0c503a555d4737ca79cc
+      file_name: electron-v43.7.7-win32-x64.zip
+      target_directory: electron-zip
+  - if: linux
+    then:
+      url: https://github.com/electron/electron/releases/download/v43.7.7/electron-v43.7.7-linux-x64.zip
+      sha256: 4d0a48398c444258dbcf2f5f83b49ca5bc53583130f354e0c299dad5b22b5271
+      file_name: electron-v43.7.7-linux-x64.zip
+      target_directory: electron-zip
 
   - url: https://artifacts.electronjs.org/headers/dist/v43.7.7/node-v43.7.7-headers.tar.gz
     sha256: f697ced9453e4366258ed0ff3571122da37ba3ec9d349bd16d91856914e140f0
@@ -27,6 +35,12 @@ source:
   - url: https://nodejs.org/dist/v22.22.1/node-v22.22.1-headers.tar.gz
     sha256: 0f76c31ce76a623a6a3a4038cb62eae281b2e33ad189dcf2d514ec32ae74d9b2
     target_directory: headers-node-22
+
+  - if: win
+    then:
+      url: https://nodejs.org/dist/v24.22.1/node-v24.22.1-headers.tar.gz
+      sha256: 322e0a27db9088093ab8347bdc8c7e0aaa21dc9ed548390bf06b394494c09267
+      target_directory: headers-node-24
 
   - url: https://github.com/microsoft/vscode-js-debug/releases/download/v1.140.0/ms-vscode.js-debug.1.140.0.vsix
     sha256: d535f02a47031671f8c988bb7e79d6fec1a881883d9c9fa15ff81f28eae98500
@@ -46,61 +60,75 @@ source:
 build:
   number: 0
   skip:
-    - win
     - osx
-    - not (linux and x86_64)
-  script: build.sh
+    - not ((linux or win) and x86_64)
 
 requirements:
   build:
     - ${{ compiler('c') }}
     - ${{ compiler('cxx') }}
     - ${{ stdlib('c') }}
-    - nodejs 24.22.1
+    - nodejs 24.22.1.*
     - rust
     - git
-    - jq
-    - make
-    - pkgconf
     - python 3.12.*
+    - if: linux
+      then:
+        - jq
+        - make
+        - pkgconf
   host:
     - openssl >=3,<4
-    - krb5 >=1.21
-    - libsecret
-    - xorg-libx11
-    - libxkbfile
+    - if: linux
+      then:
+        - krb5 >=1.21
+        - libsecret
+        - xorg-libx11
+        - libxkbfile
   run:
-    - __glibc >=2.25
-    - alsa-lib
-    - at-spi2-atk
-    - at-spi2-core
-    - atk-1.0
-    - cairo
-    - dbus
-    - expat
-    - glib
-    - gtk3
-    - libcups
-    - libgbm
-    - libudev
-    - libxcb
-    - libxkbcommon
-    - nspr
-    - nss
-    - pango
-    - xorg-libx11
-    - xorg-libxcomposite
-    - xorg-libxdamage
-    - xorg-libxext
-    - xorg-libxfixes
-    - xorg-libxrandr
+    - if: linux
+      then:
+        - __glibc >=2.25
+        - alsa-lib
+        - at-spi2-atk
+        - at-spi2-core
+        - atk-1.0
+        - cairo
+        - dbus
+        - expat
+        - glib
+        - gtk3
+        - libcups
+        - libgbm
+        - libudev
+        - libxcb
+        - libxkbcommon
+        - nspr
+        - nss
+        - pango
+        - xorg-libx11
+        - xorg-libxcomposite
+        - xorg-libxdamage
+        - xorg-libxext
+        - xorg-libxfixes
+        - xorg-libxrandr
 
 tests:
-  - script:
-      - test -x "${PREFIX}/share/vscodium/codium"
-      - test -x "${PREFIX}/share/vscodium/bin/codium-tunnel"
-      - codium --version
-      - codium-tunnel --version
+  - if: win
+    then:
+      script:
+        - if not exist "%LIBRARY_PREFIX%\share\vscodium\VSCodium.exe" exit 1
+        - if not exist "%LIBRARY_PREFIX%\share\vscodium\bin\codium-tunnel.exe" exit 1
+        - if not exist "%LIBRARY_BIN%\codium.cmd" exit 1
+        - codium --version
+        - codium-tunnel --version
+  - if: unix
+    then:
+      script:
+        - test -x "${PREFIX}/share/vscodium/codium"
+        - test -x "${PREFIX}/share/vscodium/bin/codium-tunnel"
+        - codium --version
+        - codium-tunnel --version
 
 about:
   homepage: https://vscodium.com
