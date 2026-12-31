@@ -1,0 +1,101 @@
+schema_version: 1
+
+context:
+  name: haskell-tagged
+  version: "0.8.11"
+  hs_name: tagged
+  # TODO: use ghc_compiler_version once conda-forge-pinning-feedstock#9467 merges
+  ghc_version: "9.10.3"
+  # m2- prefix for msys2 tool packages on non-unix, plain conda-forge names on unix
+  m2: ${{ "m2-" if win else "" }}
+  # unix-only: names ghc's own boot-lib dir (lib/ghc-<ver>/lib/<abi>)
+  hs_abi: ${{ ("aarch64" if aarch64 else "x86_64") ~ "-" ~ ("osx" if osx else "linux") ~ "-ghc-" ~ ghc_version }}
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  - url: https://hackage.haskell.org/package/${{ hs_name }}-${{ version }}/${{ hs_name }}-${{ version }}.tar.gz
+    sha256: b288cf67bce7df2b21717fc254c05dea8eb814fec41059d263ba5d822cd8c75e
+  # latest Hackage revision (bot re-hashes on bump); revision 0 at generation time
+  - url: https://hackage.haskell.org/package/${{ hs_name }}-${{ version }}/${{ hs_name }}.cabal
+    sha256: 2ada8d2cc33dcc4ed5e2ebf1fc272793b04a9840d95e44cf556f248c0a3a894c
+    file_name: ${{ hs_name }}.cabal
+    target_directory: hackage-revision
+
+build:
+  number: 0
+  dynamic_linking:
+    overlinking_behavior: error
+    # libHS*.so live in ghc's own lib dir (ghc is a run dep) and in lib/haskell/<abi>
+    rpaths:
+      - lib/
+      - if: unix
+        then: lib/ghc-${{ ghc_version }}/lib/${{ hs_abi }}/
+  script:
+    file: build.sh
+    interpreter: bash
+    env:
+      HS_VERSION: ${{ version }}
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ghc ==${{ ghc_version }}
+    - ${{ m2 }}bash
+    - ${{ m2 }}coreutils
+    - ${{ m2 }}sed
+    - ${{ m2 }}grep
+    - if: win
+      then:
+        - m2-gawk
+  host:
+    # base, deepseq and template-haskell are ghc boot packages, no C library to link
+    - ghc ==${{ ghc_version }}
+  run:
+    # shared libHS*.so need ghc's runtime libs; swap for a runtime-only ghc output once it exists (exact ghc pin/run_exports pending board design)
+    - ghc ==${{ ghc_version }}
+
+tests:
+  - package_contents:
+      files:
+        - if: unix
+          then:
+            - lib/haskell/package.conf.d/tagged-0.8.11.conf
+          else:
+            - Library/lib/haskell/package.conf.d/tagged-0.8.11.conf
+  - requirements:
+      run:
+        - ghc ==${{ ghc_version }}
+        - if: win
+          then:
+            - ${{ m2 }}bash
+            - ${{ m2 }}coreutils
+            - ${{ m2 }}grep
+    files:
+      recipe:
+        - testing/Main.hs
+        - testing/test_tagged.sh
+    script:
+      file: testing/test_tagged.sh
+      interpreter: bash
+      env:
+        PREFIX_SUBDIR: ${{ '/Library' if win else '' }}
+        IS_UNIX: ${{ 1 if unix else 0 }}
+        # non-unix: ghc windres wrapper mangles manifest paths
+        GHC_EXE_OPTS: ${{ '-fno-embed-manifest' if win else '' }}
+
+about:
+  homepage: https://github.com/ekmett/tagged
+  repository: https://github.com/ekmett/tagged
+  license: BSD-3-Clause
+  license_file: LICENSE
+  summary: Haskell 98 phantom types to avoid unsafely passing dummy arguments
+  description: |
+    Haskell 98 phantom types to avoid unsafely passing dummy arguments.
+
+extra:
+  recipe-maintainers:
+    - MementoRC
