@@ -1,0 +1,104 @@
+schema_version: 1
+
+context:
+  name: haskell-base16-bytestring
+  version: "1.0.2.0"
+  hs_name: base16-bytestring
+  # TODO: use ghc_compiler_version once conda-forge-pinning-feedstock#9467 merges
+  ghc_version: "9.10.3"
+  # m2- prefix for msys2 tool packages on non-unix, plain conda-forge names on unix
+  m2: ${{ "m2-" if win else "" }}
+  # unix-only: names ghc's own boot-lib dir (lib/ghc-<ver>/lib/<abi>)
+  hs_abi: ${{ ("aarch64" if aarch64 else "x86_64") ~ "-" ~ ("osx" if osx else "linux") ~ "-ghc-" ~ ghc_version }}
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  - url: https://hackage.haskell.org/package/${{ hs_name }}-${{ version }}/${{ hs_name }}-${{ version }}.tar.gz
+    sha256: 1d5a91143ef0e22157536093ec8e59d226a68220ec89378d5dcaeea86472c784
+  # latest Hackage revision (bot re-hashes on bump); revision 1 at generation time
+  - url: https://hackage.haskell.org/package/${{ hs_name }}-${{ version }}/${{ hs_name }}.cabal
+    sha256: a694e88f9ec9fc79f0b03f233d3fea592b68f70a34aac2ddb5bcaecb6562e2fd
+    file_name: ${{ hs_name }}.cabal
+    target_directory: hackage-revision
+
+build:
+  number: 0
+  dynamic_linking:
+    overlinking_behavior: error
+    # libHS*.so live in ghc's own lib dir (ghc is a run dep) and in lib/haskell/<abi>
+    rpaths:
+      - lib/
+      - if: unix
+        then: lib/ghc-${{ ghc_version }}/lib/${{ hs_abi }}/
+  script:
+    file: build.sh
+    interpreter: bash
+    env:
+      HS_VERSION: ${{ version }}
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ghc ==${{ ghc_version }}
+    - ${{ m2 }}bash
+    - ${{ m2 }}coreutils
+    - ${{ m2 }}sed
+    - ${{ m2 }}grep
+    - if: win
+      then:
+        - m2-gawk
+  host:
+    # base and bytestring are ghc boot packages, no C library to link
+    - ghc ==${{ ghc_version }}
+  run:
+    # shared libHS*.so need ghc's runtime libs; swap for a runtime-only ghc output once it exists (exact ghc pin/run_exports pending board design)
+    - ghc ==${{ ghc_version }}
+
+tests:
+  - package_contents:
+      files:
+        - if: unix
+          then:
+            - lib/haskell/package.conf.d/base16-bytestring-1.0.2.0.conf
+          else:
+            - Library/lib/haskell/package.conf.d/base16-bytestring-1.0.2.0.conf
+  - requirements:
+      run:
+        - ghc ==${{ ghc_version }}
+        - if: win
+          then:
+            - ${{ m2 }}bash
+            - ${{ m2 }}coreutils
+            - ${{ m2 }}grep
+    files:
+      recipe:
+        - testing/Main.hs
+        - testing/test_base16_bytestring.sh
+    script:
+      file: testing/test_base16_bytestring.sh
+      interpreter: bash
+      env:
+        PREFIX_SUBDIR: ${{ '/Library' if win else '' }}
+        IS_UNIX: ${{ 1 if unix else 0 }}
+        # non-unix: ghc windres wrapper mangles manifest paths
+        GHC_EXE_OPTS: ${{ '-fno-embed-manifest' if win else '' }}
+
+about:
+  homepage: https://github.com/haskell/base16-bytestring
+  repository: https://github.com/haskell/base16-bytestring
+  license: BSD-3-Clause
+  license_file: LICENSE
+  summary: RFC 4648-compliant Base16 encodings for ByteStrings
+  description: |
+    This package provides support for encoding and decoding binary data
+    according to @base16@ (see also <https://tools.ietf.org/html/rfc4648 RFC
+    4648>) for strict (see "Data.ByteString.Base16") and lazy @ByteString@s
+    (see "Data.ByteString.Base16.Lazy").
+
+extra:
+  recipe-maintainers:
+    - MementoRC
