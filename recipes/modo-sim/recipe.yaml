@@ -1,0 +1,77 @@
+# conda-forge recipe for modo-sim, written by scripts/conda_forge_recipe.py from recipe/recipe.yaml.
+schema_version: 1
+
+context:
+  name: modo-sim
+  version: "0.10.0"
+  python_min: "3.10"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/m/modo-sim/modo_sim-${{ version }}.tar.gz
+  sha256: dbb993a97e8bd3be03da4bbd760fb0b58a089b12fb5bc9d5cea28077573e29ad
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    entry_points:
+      - modo-eval = modo_sim.cli:main
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - setuptools >=77.0
+    - wheel
+  run:
+    - python >=${{ python_min }}
+    - gymnasium >=0.29.0
+    - mujoco >=3.1.0
+    - numpy >=1.24.0
+    - pillow >=10.0.0
+
+tests:
+  # State observations only, so OpenGL is switched off: modo-sim 0.10.0 picks EGL on headless Linux, and conda-forge's
+  # build containers have no EGL library, so ``import mujoco`` would fail there for a reason unrelated to the package.
+  - requirements:
+      run:
+        - python ${{ python_min }}.*
+        - pip
+    script:
+      env:
+        MUJOCO_GL: disable
+      content:
+        - python -c "import modo_sim, modo_sim.env, modo_sim.bench.metrics"
+        - pip check
+        - modo-eval --version
+        - modo-eval list
+        - python -c "import gymnasium as gym, modo_sim; env = gym.make('ModoPushT-v0', obs_mode='state'); env.reset(seed=0); env.step(env.action_space.sample()); env.close()"
+  - requirements:
+      run:
+        - python
+        - pip
+    script:
+      env:
+        MUJOCO_GL: disable
+      content:
+        - python -c "import modo_sim, modo_sim.env, modo_sim.bench.metrics"
+        - pip check
+
+about:
+  homepage: https://github.com/CLICKPCLICK/modo-sim
+  repository: https://github.com/CLICKPCLICK/modo-sim
+  documentation: https://clickpclick.github.io/modo-website/
+  summary: Open-source MuJoCo simulator and benchmark that tests whether learned robot world models rank policies like physics.
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - NOTICE
+
+extra:
+  recipe-maintainers:
+    - CLICKPCLICK
