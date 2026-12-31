@@ -1,0 +1,69 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json
+schema_version: 1
+
+context:
+  name: dromic
+  version: "1.1.0"
+  python_min: "3.11"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
+  sha256: e894bd617810b0a4094cf969caaa8ef45e9fdd99484b402db1fa68b71c0668f8
+
+build:
+  noarch: python
+  number: 0
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - hatchling >=1.24
+    - pip
+  run:
+    - python >=${{ python_min }}
+    - numpy >=2.0
+
+tests:
+  - python:
+      imports:
+        - dromic
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - files:
+      source:
+        - tests/conftest.py
+        - tests/_exact_wgs84_oracle.py
+        - tests/test_api_conventions.py
+        - tests/test_scalar_fastpaths.py
+    requirements:
+      run:
+        - python ${{ python_min }}.*
+        - pytest
+    script:
+      - python -c "import dromic; azi, s = dromic.rhumb_inverse_scalar(0.0, 0.0, 0.0, 1.0); assert abs(azi - 90.0) < 1e-12 and abs(s - 111319.49079327357) < 1e-6; lat, lon, _, _ = dromic.geodesic_rhumb_intersect_scalar(0.0, 0.0, 45.0, 0.0, 0.0, 60.0); assert abs(lat) < 1e-12 and abs(lon) < 1e-12"
+      - python -m pytest -o pythonpath=. -q tests/test_api_conventions.py tests/test_scalar_fastpaths.py
+
+about:
+  homepage: https://github.com/that-github-user/dromic
+  repository: https://github.com/that-github-user/dromic
+  documentation: https://that-github-user.github.io/dromic/
+  summary: Fast, vectorized WGS84 rhumb-line, geodesic, and intersection calculations
+  description: |
+    dromic provides nanometer-accurate ellipsoidal rhumb-line (loxodrome), geodesic (orthodrome),
+    and loxodrome-orthodrome intersection calculations for Python with a single runtime
+    dependency (NumPy >= 2.0) and optional compiled acceleration via dromic-rs.
+  license: MIT
+  license_file:
+    - LICENSE
+    - NOTICE
+
+extra:
+  recipe-maintainers:
+    - that-github-user
