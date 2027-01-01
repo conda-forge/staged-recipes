@@ -1,0 +1,102 @@
+schema_version: 1
+
+context:
+  version: "0.6.0"
+
+package:
+  name: langgraph-checkpoint-redis
+  version: ${{ version }}
+
+source:
+  url: https://github.com/redis-developer/langgraph-redis/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 4345ee2fa0230c52adb22b70220a75840128dd81593a64016676c5a4a8fe0820
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - poetry-core
+    - pip
+  run:
+    - python >=${{ python_min }},<3.15.0a0
+    - langgraph
+    - langgraph-checkpoint >=4.1.1,<5.0.0
+    - redisvl >=0.28.0,<1.0.0
+    - redis-py >=6.3.0,!=8.0.0,<9.0
+    - orjson >=3.9.0,<4.0.0
+  run_constraints:
+    - langchain-core >=0.3.86
+
+tests:
+  - python:
+      imports:
+        - langgraph.checkpoint.redis
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - if: unix
+    then:
+      - files:
+          source:
+            - pyproject.toml
+            - tests/
+        requirements:
+          run:
+            - python ${{ python_min }}.*
+            - langchain
+            - langgraph >=1.2.14
+            - pytest >=9.0.3,<10
+            - pytest-asyncio >=1.1.0,<2
+            - redis-server >=8
+        script:
+          # tests/conftest.py starts Redis through Docker Compose.
+          # Provide a fake testcontainers.compose module that points the tests
+          # to the local server started below
+          - mkdir testcontainers
+          - |
+            cat > testcontainers/compose.py << EOF
+            class DockerCompose:
+                def __init__(self, *args, **kwargs): pass
+                def start(self): pass
+                def stop(self): pass
+                def get_service_host_and_port(self, service, port):
+                    return "127.0.0.1", 6479
+            EOF
+          - >-
+            redis-server --port 6479 --bind 127.0.0.1 --save ""
+            --loadmodule $CONDA_PREFIX/lib/redis/modules/redisearch.so
+            --loadmodule $CONDA_PREFIX/lib/redis/modules/rejson.so
+            > redis.log 2>&1 &
+          - trap "kill $!" EXIT
+          # Skip tests that try to start Docker container
+          - >-
+            python -m pytest tests
+            --ignore=tests/integration
+            --ignore=tests/test_issue_72_azure_cluster.py
+            --ignore=tests/test_issue_85_error_recovery.py
+            --ignore=tests/test_issue_85_message_coercion.py
+            --ignore=tests/test_issue_85_streaming.py
+            --ignore=tests/test_langchain_embeddings_vectorizer.py
+            --ignore=tests/test_message_exporter.py
+            --ignore=tests/test_message_exporter_integration.py
+            --ignore=tests/test_pydantic_state.py
+            --ignore=tests/test_shallow_blob_attribute.py
+            --ignore=tests/test_shallow_pipeline_bug.py
+            --ignore=tests/test_streaming_message_ids.py
+            --deselect=tests/test_version_loading.py::test_version_fallback_when_not_installed
+            --deselect=tests/test_version_loading.py::test_configurable_search_depth
+
+about:
+  summary: Redis implementation of the LangGraph agent checkpoint saver and store.
+  license: MIT
+  license_file: LICENSE
+  homepage: https://www.github.com/redis-developer/langgraph-redis
+
+extra:
+  recipe-maintainers:
+    - jsmolic
