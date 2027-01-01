@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.24)
+project(kenref_consumer CXX)
+find_package(KEnRefCore 2.0 CONFIG REQUIRED)
+add_executable(consumer probe_cm.cpp)
+target_link_libraries(consumer PRIVATE KENREF::kenref_core_shared)
