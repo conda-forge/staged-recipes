@@ -1,0 +1,65 @@
+context:
+  version: "0.1.1"
+
+package:
+  name: fetchloom
+  version: ${{ version }}
+
+source:
+  url: https://github.com/nikhil-yn-aix/fetchloom/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 5f0cdf614b7627dd74f564e9703f7c47bed935cd60aa3d8604ea10b78f623530
+
+build:
+  number: 0
+  script:
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    content:
+      - if: unix
+        then:
+          - cargo auditable install --locked --no-track --bins --root ${{ PREFIX }} --path .
+        else:
+          - cargo auditable install --locked --no-track --bins --root %LIBRARY_PREFIX% --path .
+      - cargo-bundle-licenses --format yaml --output ./THIRDPARTY.yml
+
+requirements:
+  build:
+    - ${{ stdlib('c') }}
+    - ${{ compiler('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+    - cargo-auditable
+
+tests:
+  - script:
+      - fetchloom --help
+      - if: unix
+        then:
+          - test "$(fetchloom --version)" = "fetchloom ${{ version }}"
+        else:
+          - fetchloom --version | findstr /c:"fetchloom ${{ version }}"
+  - package_contents:
+      bin:
+        - fetchloom
+      strict: true
+
+about:
+  homepage: https://nikhil-yn-aix.github.io/fetchloom/
+  repository: https://github.com/nikhil-yn-aix/fetchloom
+  documentation: https://nikhil-yn-aix.github.io/fetchloom/
+  summary: Put the exact data a project needs onto any machine with one command
+  description: |
+    fetchloom is a command line tool for research data. A project lists its
+    datasets in data.toml, and fetchloom records the exact files with their
+    SHA-256 hashes in data.lock. On any other machine, `fetchloom sync` puts
+    the same files in the project's data folder, from Hugging Face, Kaggle,
+    Zenodo, GEO, plain web links and more, checked against the lock and kept
+    in a shared cache.
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - nikhil-yn-aix
