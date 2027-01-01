@@ -1,0 +1,86 @@
+schema_version: 1
+
+context:
+  version: "0.9.2"
+
+package:
+  name: tylertoo
+  version: ${{ version }}
+
+source:
+  # The PyPI sdist has no LICENSE file.
+  url: https://github.com/geoparquet-io/tylertoo/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 6a0f7efc7c034bdbd772da5dc80cc846a4c0c79dabb50298cb971ead186d3e41
+
+build:
+  number: 0
+  skip: is_abi3 and not is_python_min
+  script:
+    env:
+      MATURIN_PEP517_ARGS: --locked
+    content:
+      - ${{ PYTHON }} -m pip install ./crates/python -vv --no-deps --no-build-isolation
+      - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+  python:
+    version_independent: ${{ is_abi3 }}
+    entry_points:
+      - tylertoo = tylertoo.__main__:main
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+    # protoc, which prost-build runs
+    - libprotobuf
+    # assembles aws-lc-sys, which otherwise links prebuilt objects
+    - if: win
+      then: nasm
+  host:
+    - if: is_abi3
+      then: python-abi3
+    - python
+    - pip
+    - maturin >=1.0,<2.0
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - tylertoo
+      pip_check: true
+      python_version:
+        - if: is_abi3
+          then: ${{ python_min }}.*
+        - "*"
+  - script:
+      - tylertoo --version
+      - python -m tylertoo --version
+  - if: is_abi3
+    then:
+      requirements:
+        run:
+          - abi3audit
+      script:
+        - if: unix
+          then: abi3audit $SP_DIR/tylertoo/_tylertoo.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+          else: abi3audit %SP_DIR%/tylertoo/_tylertoo.pyd -s -v --assume-minimum-abi3 ${{ python_min }}
+
+about:
+  homepage: https://github.com/geoparquet-io/tylertoo
+  repository: https://github.com/geoparquet-io/tylertoo
+  summary: Fast GeoParquet to PMTiles converter
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - NOTICE
+    - THIRDPARTY.yml
+    # C code linked in through crates; cargo-bundle-licenses reads only
+    # the crates' own license files
+    - library_licenses/
+
+extra:
+  recipe-maintainers:
+    - nlebovits
