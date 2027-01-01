@@ -10,44 +10,68 @@
 
 setlocal enableextensions enabledelayedexpansion
 
-call :start_group "Provisioning build tools"
+FOR %%A IN ("%~dp0.") DO SET "REPO_ROOT=%%~dpA"
+if "%REPO_ROOT:~-1%"=="\" set "REPO_ROOT=%REPO_ROOT:~0,-1%"
+
+call :start_group "Provisioning build tools with pixi"
 if "%MINIFORGE_HOME%"=="" set "MINIFORGE_HOME=%USERPROFILE%\Miniforge3"
 :: Remove trailing backslash, if present
 if "%MINIFORGE_HOME:~-1%"=="\" set "MINIFORGE_HOME=%MINIFORGE_HOME:~0,-1%"
+:: Keep the package cache on the same drive as the env
+set "PIXI_CACHE_DIR=%MINIFORGE_HOME%"
 
-if exist "%MINIFORGE_HOME%\conda-meta\history" (
-    echo Build tools already installed at %MINIFORGE_HOME%.
+set "arch=%PROCESSOR_ARCHITECTURE%"
+if /i "%arch%"=="AMD64" set "arch=64"
+if /i "%arch%"=="ARM64" set "arch=arm64"
+
+:: Keep the version and checksums in sync with run_osx_build.sh
+set "PIXI_VERSION=0.86.0-0"
+set "PIXI_SHA256=ab1daee0a4e3c327124705318d2ccdb5389f65164d6ad8c2211832eb3db4dc98"
+if "%arch%"=="arm64" set "PIXI_SHA256=6dbbe259f742856d84251154628f8824e18b37146268f9d19e5dd163dfae3c81"
+set "PIXI_URL=https://github.com/conda-forge/micromamba-pixi-releases/releases/download/pixi-%PIXI_VERSION%/pixi-win-%arch%.exe"
+set "PIXI_TMPDIR=%TMP%\pixi-%RANDOM%"
+
+where pixi.exe >nul 2>nul
+if !errorlevel! == 0 (
+    set "PIXI_EXE=pixi.exe"
+    echo Found pixi in PATH
 ) else (
-    where micromamba.exe >nul 2>nul
-    if !errorlevel! == 0 (
-        set "MICROMAMBA_EXE=micromamba.exe"
-        echo "Found micromamba in PATH"
-    ) else (
-        set "MAMBA_ROOT_PREFIX=!MINIFORGE_HOME!-micromamba-!RANDOM!"
-        set "MICROMAMBA_VERSION=1.5.10-0"
-        set "MICROMAMBA_URL=https://github.com/mamba-org/micromamba-releases/releases/download/!MICROMAMBA_VERSION!/micromamba-win-64"
-        set "MICROMAMBA_TMPDIR=!TMP!\micromamba-!RANDOM!"
-        set "MICROMAMBA_EXE=!MICROMAMBA_TMPDIR!\micromamba.exe"
-
-        echo Downloading micromamba !MICROMAMBA_VERSION!
-        echo if not exist "!MICROMAMBA_TMPDIR!" mkdir "!MICROMAMBA_TMPDIR!"
-        echo certutil -urlcache -split -f "!MICROMAMBA_URL!" "!MICROMAMBA_EXE!"
-        if not exist "!MICROMAMBA_TMPDIR!" mkdir "!MICROMAMBA_TMPDIR!"
-        certutil -urlcache -split -f "!MICROMAMBA_URL!" "!MICROMAMBA_EXE!"
-        if !errorlevel! neq 0 exit /b !errorlevel!
-    )
-    echo Creating environment
-    call "!MICROMAMBA_EXE!" create --yes --root-prefix "!MAMBA_ROOT_PREFIX!" --prefix "!MINIFORGE_HOME!" ^
-        --channel conda-forge ^
-        --file environment.yaml
+    set "PIXI_EXE=!PIXI_TMPDIR!\pixi.exe"
+    echo Downloading pixi !PIXI_VERSION!
+    if not exist "!PIXI_TMPDIR!" mkdir "!PIXI_TMPDIR!"
+    call :download "!PIXI_URL!" "!PIXI_EXE!"
     if !errorlevel! neq 0 exit /b !errorlevel!
-    echo Moving pkgs cache from !MAMBA_ROOT_PREFIX! to !MINIFORGE_HOME!
-    move /Y "!MAMBA_ROOT_PREFIX!\pkgs" "!MINIFORGE_HOME!" >nul
+    call :verify_sha256 "!PIXI_EXE!" "!PIXI_SHA256!"
     if !errorlevel! neq 0 exit /b !errorlevel!
-    echo Removing !MAMBA_ROOT_PREFIX!
-    del /S /Q "!MAMBA_ROOT_PREFIX!" >nul
-    del /S /Q "!MICROMAMBA_TMPDIR!" >nul
 )
+
+:: Install from a copy of the workspace restricted to the target platform,
+:: so that only the `build` env for this platform gets solved.
+if not exist "%MINIFORGE_HOME%" mkdir "%MINIFORGE_HOME%"
+copy /Y "%REPO_ROOT%\pixi.toml" "%MINIFORGE_HOME%"
+if !errorlevel! neq 0 exit /b !errorlevel!
+copy /Y "%REPO_ROOT%\LICENSE.txt" "%MINIFORGE_HOME%"
+if !errorlevel! neq 0 exit /b !errorlevel!
+powershell -NoProfile -Command "$f='%MINIFORGE_HOME%\pixi.toml'; (Get-Content $f) -replace '^platforms = .*', 'platforms = [\"win-%arch%\"]' | Set-Content $f"
+if !errorlevel! neq 0 exit /b !errorlevel!
+pushd "%MINIFORGE_HOME%"
+:: Git on Windows needs to run post link scripts to properly set up SSL certificates
+"%PIXI_EXE%" config set --local run-post-link-scripts insecure
+if !errorlevel! neq 0 exit /b !errorlevel!
+echo Creating environment
+"%PIXI_EXE%" install --environment build
+if !errorlevel! neq 0 exit /b !errorlevel!
+"%PIXI_EXE%" list --environment build
+if !errorlevel! neq 0 exit /b !errorlevel!
+echo Activating environment
+set "ACTIVATE_PIXI=%TMP%\pixi-activate-%RANDOM%.bat"
+"%PIXI_EXE%" shell-hook --shell cmd --environment build > "%ACTIVATE_PIXI%"
+if !errorlevel! neq 0 exit /b !errorlevel!
+call "%ACTIVATE_PIXI%"
+if !errorlevel! neq 0 exit /b !errorlevel!
+del "%ACTIVATE_PIXI%"
+popd
+
 call :end_group
 
 call :start_group "Configuring conda"
@@ -55,10 +79,6 @@ call :start_group "Configuring conda"
 if "%CONDA_BLD_PATH%" == "" (
     set "CONDA_BLD_PATH=C:\bld"
 )
-
-:: Activate the base conda environment
-echo Activating "%MINIFORGE_HOME%"
-call "%MINIFORGE_HOME%\Scripts\activate"
 
 :: Set basic configuration
 echo Setting up configuration
@@ -109,6 +129,16 @@ WHERE inspect_artifacts >nul 2>nul && inspect_artifacts --all-packages || echo "
 call :end_group
 
 exit
+
+:: Download subroutines
+
+:download
+powershell -NoProfile -ExecutionPolicy Bypass -Command "for ($i = 1; $i -le 5; $i++) { try { (New-Object Net.WebClient).DownloadFile('%~1', '%~2'); exit 0 } catch { Write-Host ('Download of %~1 failed (attempt ' + $i + '/5): ' + $_.Exception.Message); if ($i -lt 5) { Start-Sleep -Seconds 10 } } }; exit 1"
+exit /b %errorlevel%
+
+:verify_sha256
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$h = (Get-FileHash '%~1' -Algorithm SHA256 -ErrorAction Stop).Hash; if ($h -ne '%~2') { Write-Host ('SHA256 mismatch for %~1: expected %~2, got ' + $h); exit 1 }"
+exit /b %errorlevel%
 
 :: Logging subroutines
 
