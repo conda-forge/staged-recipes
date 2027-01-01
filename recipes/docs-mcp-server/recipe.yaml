@@ -1,0 +1,123 @@
+schema_version: 1
+
+context:
+  version: "3.8.0"
+  # Must equal the @xberg-io/xberg version that npm resolves; build.sh checks it.
+  xberg_version: "1.0.14"
+  # Must equal the tree-sitter-language-pack version in xberg's Cargo.lock.
+  tslp_version: "1.14.1"
+
+package:
+  name: docs-mcp-server
+  version: ${{ version }}
+
+source:
+  - url: https://registry.npmjs.org/@arabold/docs-mcp-server/-/docs-mcp-server-${{ version }}.tgz
+    sha256: df08eaca3f4c7388a411291b20b0c4628e02b35f978f9b700cf9ac812e2c56d7
+  # Source of the native Node-API addon that npm would install as a prebuilt binary.
+  - url: https://github.com/xberg-io/xberg/archive/refs/tags/v${{ xberg_version }}.tar.gz
+    sha256: 8543c8b81b242ef311323584ce3cf640c61f8810d88e3a87814e84a63426ae5e
+    target_directory: xberg
+    patches:
+      # Link conda-forge's tesseract instead of downloading and building one, and
+      # link ONNX Runtime and libheif on Intel macOS like on the other platforms.
+      - xberg-use-system-libraries.patch
+  # The build script of the tree-sitter-language-pack crate would download this itself.
+  - url: https://github.com/xberg-io/tree-sitter-language-pack/releases/download/v${{ tslp_version }}/parser-sources-${{ tslp_version }}.tar.zst
+    sha256: 283dc3f8102dfb0f99af74520f3fad28405af75e0e7c1d89e7ad5bea05b5d361
+    file_name: parser-sources.tar.zst
+
+build:
+  number: 0
+  script:
+    file: ${{ "build.bat" if win else "build.sh" }}
+    env:
+      XBERG_VERSION: ${{ xberg_version }}
+      TSLP_VERSION: ${{ tslp_version }}
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ compiler('rust') }}
+    - ${{ stdlib('c') }}
+    - cargo-auditable
+    - cargo-bundle-licenses
+    - cmake
+    - if: unix
+      then: make
+      else: nasm
+    - node-gyp
+    - nodejs 24.*
+    - pkg-config
+    - pnpm
+    - pnpm-licenses
+    # Only runs node-gyp. The version pin avoids one build per Python version.
+    - python 3.13.*
+  host:
+    - leptonica
+    # Upstream builds xberg without HEIF support on Windows.
+    - if: unix
+      then: libheif
+    - libsqlite-vec
+    - nodejs 24.*
+    # osx-64 has no build of the globally pinned version. xberg needs >=1.18.
+    - if: osx and x86_64
+      then: onnxruntime-cpp >=1.18
+      else: onnxruntime-cpp
+    - tesseract
+    # xberg's libwpd build script links zlibstatic.lib on Windows.
+    - if: win
+      then: zlib
+  run:
+    # better-sqlite3 needs Node-API 10. All addons use the ABI-stable Node-API.
+    - nodejs >=22.14
+    - libsqlite-vec
+  ignore_run_exports:
+    from_package:
+      - nodejs
+      - node-gyp
+
+tests:
+  - script:
+      - if: win
+        then:
+          - call docs-mcp-server --version
+          - call docs-mcp-server --help
+        else:
+          - docs-mcp-server --version
+          - docs-mcp-server --help
+      - node test.cjs
+    files:
+      recipe:
+        - test.cjs
+        - sample.md
+
+about:
+  homepage: https://github.com/arabold/docs-mcp-server
+  summary: MCP server that indexes and searches up-to-date documentation for AI assistants
+  description: |
+    Docs MCP Server fetches documentation from websites, GitHub, npm, PyPI and
+    local files, indexes it in a local SQLite database, and serves
+    version-aware search over it to AI coding assistants through the Model
+    Context Protocol (MCP). It also has a command line and a web interface.
+
+    Pages that need JavaScript rendering require a Chromium browser, which this
+    package does not include.
+  # MIT for this project. MPL-2.0 code (libwpd, librevenge, symphonia) is linked
+  # statically into the xberg addon.
+  license: MIT AND MPL-2.0
+  license_file:
+    - LICENSE
+    - third-party-licenses.txt
+    - xberg/LICENSE
+    - xberg/ATTRIBUTIONS.md
+    - xberg/THIRD_PARTY_LICENSES.md
+    - xberg/THIRDPARTY.yml
+    - xberg/COPYING.MPL
+  documentation: https://github.com/arabold/docs-mcp-server#readme
+  repository: https://github.com/arabold/docs-mcp-server
+
+extra:
+  recipe-maintainers:
+    - mediocretech
