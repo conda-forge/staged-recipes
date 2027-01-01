@@ -1,0 +1,90 @@
+schema_version: 1
+
+context:
+  # Upstream has no releases or tags yet, so this is the date of the commit.
+  version: "0.0.0.20261217"
+  commit: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+  # From antt/rust-toolchain.toml.
+  nightly: "2026-08-15"
+  rust_dist: https://static.rust-lang.org/dist/${{ nightly }}
+
+package:
+  name: rattle-lang
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/anthropics/rattle/archive/${{ commit }}.tar.gz
+    sha256: 4e5d430bc3da0ac290af65d97899923e08cb2941e95258d198666c8b752446f0
+  # The bootstrap uses unstable features of Cargo and links with musl. conda-forge has no
+  # musl target for Rust. These four are only used to build.
+  - url: ${{ rust_dist }}/rustc-nightly-x86_64-unknown-linux-gnu.tar.xz
+    sha256: e103cd8488a6460db6df4b4ff091ecab7bd202e396205c49cf30312fda0786a2
+    target_directory: toolchain/rustc
+  - url: ${{ rust_dist }}/cargo-nightly-x86_64-unknown-linux-gnu.tar.xz
+    sha256: cfdcb2028e4510dafc89269d917b8c5e3ae4d2610b4f090ea62b0232a8d9aea6
+    target_directory: toolchain/cargo
+  - url: ${{ rust_dist }}/rust-std-nightly-x86_64-unknown-linux-gnu.tar.xz
+    sha256: d4a2894d7a6b8728c504edbbb3d55e5fa04cb3f2a9984940cf0185d61104166d
+    target_directory: toolchain/std
+  - url: ${{ rust_dist }}/rust-std-nightly-x86_64-unknown-linux-musl.tar.xz
+    sha256: 278c7b8389a8f20e1d77adf49ccfc01bc42c51b8da340ef1546927ade97b8401
+    target_directory: toolchain/std-musl
+
+build:
+  number: 0
+  # The compiler runs on x86-64 Linux only, and makes programs for nothing else.
+  skip:
+    - not (linux and x86_64)
+  script: build.sh
+  # A static executable with an image of AnTT joined to it. Nothing in it may move.
+  dynamic_linking:
+    binary_relocation: false
+  prefix_detection:
+    ignore: true
+
+requirements:
+  build:
+    - bash >=4.4
+    - cargo-bundle-licenses
+    - coreutils
+    - diffutils
+    - findutils
+    - gawk
+    - grep
+    - sed
+
+tests:
+  - package_contents:
+      bin:
+        - rattle
+  - script:
+      - rattle --help
+
+about:
+  homepage: https://github.com/anthropics/rattle
+  repository: https://github.com/anthropics/rattle
+  documentation: https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md
+  summary: Compiler for a Rust-like language whose programs carry machine-checked proofs
+  description: |
+    Rattle is a programming language close to Rust. Functions have contracts,
+    which the compiler proves with the AnTT proof assistant that is linked
+    into it. The compiler is written in Rattle, so this package bootstraps it
+    from source: AnTT runs a first compiler, which then builds the rest.
+    It needs a processor with AVX2.
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - NOTICE
+    - rattle/NOTICE
+    - antt/NOTICE.md
+    - antt/THIRDPARTY.yml
+    # Code that is ported from other projects.
+    - antt/third_party/**/LICEN[CS]E*
+    - rattle/**/third_party/**/*LICEN[CS]E*
+    # Linked in: musl and Rust's standard library.
+    - rattle/bootstrap/LICENSE-MUSL
+    - toolchain/rustc/rustc/share/doc/rust/COPYRIGHT-library.html
+
+extra:
+  recipe-maintainers:
+    - ManuelLerchner
