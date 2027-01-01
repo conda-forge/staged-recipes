@@ -1,0 +1,71 @@
+context:
+  name: pysedpack
+  version: "0.1.0"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
+  sha256: 235872cac6a98abc84b1c4c929f68c3b478fefad32c4f491cb26548c8335643e
+
+build:
+  number: 0
+  script:
+    content:
+      - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+      - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    entry_points:
+      - pysedpack = pysedpack.cli:main
+      - pysedpack-app = pysedpack.app:main
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin >=1.7,<2
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+  host:
+    - python
+    - pip
+    - maturin >=1.7,<2
+  run:
+    - python
+    - numpy >=1.24
+    - fastapi >=0.110
+    - uvicorn >=0.27
+    - python-multipart >=0.0.9
+    - matplotlib-base
+
+tests:
+  - python:
+      imports:
+        - pysedpack
+        - pysedpack._core
+      pip_check: true
+  - script:
+      - pysedpack --help
+    requirements:
+      run:
+        - python
+
+about:
+  summary: Rust-based Python package for simulating granular sediment deposition and compaction
+  license: AGPL-3.0-or-later
+  license_file:
+    - LICENSE
+    - python/pysedpack/app/static/vendor/LICENSE-three.txt
+    - THIRDPARTY.yml
+  homepage: https://github.com/GeoLarryLai/pySedPack
+  repository: https://github.com/GeoLarryLai/pySedPack
+
+extra:
+  recipe-maintainers:
+    - GeoLarryLai
