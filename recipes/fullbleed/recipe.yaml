@@ -1,0 +1,87 @@
+schema_version: 1
+
+context:
+  version: "2.5.59"
+
+package:
+  name: fullbleed
+  version: ${{ version }}
+
+source:
+  url: https://github.com/fullbleed-engine/fullbleed-official/releases/download/v${{ version }}/fullbleed-${{ version }}.tar.gz
+  sha256: 9af8db6b617de3dfa557ab864389d4056461658502af507a0dd30731b5d5d6e8
+
+build:
+  number: 0
+  # The Rust extension targets the CPython 3.10 stable ABI.
+  skip: not is_python_min
+  python:
+    version_independent: true
+    entry_points:
+      - fullbleed = fullbleed_cli.cli:main
+  script:
+    - if: win
+      then: set "FULLBLEED_PYTHON_LIB_DIR=%PREFIX%\libs"
+    - python -m pip install . -vv --no-deps --no-build-isolation
+    - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+    - ${{ compiler("c") }}
+    - ${{ stdlib("c") }}
+    - ${{ compiler("rust") }}
+    - cargo-bundle-licenses
+  host:
+    - python
+    - python-abi3
+    # The PEP 517 backend is shipped in build_backend/ and needs only Python and Cargo.
+    - pip
+  run:
+    - python
+
+tests:
+  - python:
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+      imports:
+        - fullbleed
+        - fullbleed_cli
+        - fullbleed_assets
+      pip_check: true
+  - requirements:
+      run:
+        - abi3audit
+    script:
+      - if: unix
+        then: abi3audit $SP_DIR/fullbleed/_fullbleed.abi3.so -s -v --assume-minimum-abi3 3.10
+        else: abi3audit %SP_DIR%/fullbleed/_fullbleed.pyd -s -v --assume-minimum-abi3 3.10
+  - script:
+      - fullbleed --version
+      - fullbleed doctor --strict
+      # Use the hex escape for '%' because cmd.exe expands it in batch scripts.
+      - python -c "from fullbleed import PdfEngine; assert PdfEngine().render_pdf('<h1>Invoice</h1>', '').startswith(b'\x25PDF-')"
+
+about:
+  homepage: https://fullbleed.dev
+  summary: Generate PDFs from HTML, CSS and Python components using a local Rust engine
+  license: MIT AND OFL-1.1
+  license_file:
+    - LICENSE
+    - COPYRIGHT
+    - THIRD_PARTY_LICENSES.md
+    - THIRDPARTY.yml
+    - crates/fullbleed_audit_contract/LICENSE
+    - src/preview_fonts/LICENSE-*.txt
+    - python/fullbleed_assets/licenses/Inter-OFL.txt
+    - tools/data/base14/agl-LICENSE.md
+  documentation: https://docs.fullbleed.dev
+  repository: https://github.com/fullbleed-engine/fullbleed-official
+
+extra:
+  recipe-maintainers:
+    - krflol
