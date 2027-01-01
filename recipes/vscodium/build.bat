@@ -1,3 +1,3 @@
 @echo off
-powershell -NoProfile -ExecutionPolicy Bypass -File "%RECIPE_DIR%\build.ps1"
+"%BUILD_PREFIX%\Library\usr\bin\bash.exe" "%RECIPE_DIR%\build.sh"
 exit /b %ERRORLEVEL%
