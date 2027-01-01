@@ -1,0 +1,81 @@
+schema_version: 1
+
+context:
+  name: baseroute
+  version: "0.1.0"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
+  sha256: b01df6a77f37a541e11958572ec32fe418c28eadb77d8d44a5e760286147ea04
+
+build:
+  number: 0
+  skip: is_abi3 and not is_python_min
+  script:
+    - if: unix
+      then: export PYO3_PYTHON="$PYTHON"
+      else: set "PYO3_PYTHON=%PYTHON%"
+    - python -m pip install . -vv --no-deps --no-build-isolation
+    - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+  python:
+    version_independent: ${{ is_abi3 }}
+
+requirements:
+  build:
+    - if: build_platform != host_platform
+      then:
+        - python
+        - cross-python_${{ host_platform }}
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+  host:
+    - if: is_abi3
+      then: python-abi3
+    - python
+    - pip
+    - hatchling
+    - hatch-rs >=0.6.1
+  run:
+    - python
+    - xorjson >=4.0.0
+
+tests:
+  - python:
+      imports:
+        - baseroute
+        - baseroute.baseroute
+      pip_check: true
+      python_version:
+        - if: is_abi3
+          then: ${{ python_min }}.*
+        - "*"
+  - script:
+      - python -c "from baseroute import PathPattern; assert PathPattern('/a/{x:int}').convert({'x':'5'}) == {'x':5}"
+  - if: is_abi3 and build_platform == host_platform
+    then:
+      requirements:
+        run:
+          - abi3audit
+      script:
+        - if: unix
+          then: abi3audit $SP_DIR/baseroute/baseroute.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+          else: abi3audit %SP_DIR%\baseroute\baseroute.pyd -s -v --assume-minimum-abi3 ${{ python_min }}
+
+about:
+  homepage: https://github.com/1kbgz/baseroute
+  repository: https://github.com/1kbgz/baseroute
+  summary: Write request handlers, websocket handlers, and middleware once, then apply them to any Python web framework
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - timkpaine
