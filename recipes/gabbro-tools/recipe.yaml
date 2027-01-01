@@ -1,0 +1,93 @@
+schema_version: 1
+
+context:
+  name: gabbro-tools
+  version: "0.1.0"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://github.com/gabbro-ca/gabbro/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 42a0c1669c5c032bd1fa9420850226ba6c3a3df7238acd12f7c2cd8805de0699
+
+build:
+  number: 0
+  ## posix only: fork, execvp, realpath and symbolic links.
+  skip:
+    - win
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - cmake >=3.24
+    - ninja
+  host:
+    - if: linux
+      then: libgomp
+      else: llvm-openmp
+  run:
+    ## the python-backed tools run the gabbro package of the same release.
+    - gabbro ==${{ version }}
+  run_exports:
+    ## libgb's soname carries the major, 0 for every 0.x release.
+    - ${{ pin_subpackage(name, upper_bound="x.x") }}
+
+tests:
+  - package_contents:
+      bin:
+        - gb
+        - gbspike
+        - gbwindow
+        - gbconvert
+      lib:
+        - gb
+      include:
+        - gb/file.h
+        - gb/version.h
+  - files:
+      source:
+        - src/cli/tests/tools_smoke.sh
+        - src/cli/tools.mk
+        - docs/tools/add.md
+        - docs/tools/noisecorr.md
+    script:
+      - export GB_DATAPATH="${PWD}/datapath" && mkdir -p "${GB_DATAPATH}"
+      - test "$(gbspike --version | awk '{print $2}')" = "${{ version }}"
+      ## every tool of the release's tool list answers `gb list`.
+      - test "$(gb list | wc -l | tr -d ' ')" = "$(sed -n 's/^TOOL_NAMES = //p' src/cli/tools.mk | wc -w | tr -d ' ')"
+      - test ! -e "${PREFIX}/lib/libgb.a"
+      ## two c tools in a pipe, and a python-backed one there and back.
+      - gbspike n1=8 n2=2 k1=3 mag=2 > s.rsf
+      - test "$(gbmath result='input*3' < s.rsf | gbattr want=max)" = "6"
+      - gbconvert from=rsf to=su s.rsf s.su
+      - gbconvert from=su to=rsf s.su back.rsf hdr=none
+      - test "$(gbattr want=max < back.rsf)" = "2"
+      ## upstream's end-to-end check of all 90 tools. its scratch folder
+      ## is in the prefix: one check runs a copy of gb from there, and
+      ## the copy finds libomp through its rpath, ../lib.
+      - sh src/cli/tests/tools_smoke.sh "${PREFIX}/bin" gb "${PREFIX}/gb_smoke" gabbro
+
+about:
+  homepage: https://gabbro.ca
+  repository: https://github.com/gabbro-ca/gabbro
+  documentation: https://docs.gabbro.ca
+  summary: The command-line tools of gabbro, gb and a gb<name> link for each.
+  description: |
+    gabbro's C99 core and its command-line tools: one multicall binary,
+    gb, with a link for each tool (gbwindow, gbtransp and the rest), the
+    shared library libgb and its headers. The python-backed tools and
+    the flow engine come from the gabbro package, a run dependency.
+  ## the license pyproject.toml declares; the BSD-3-Clause text of
+  ## pocketfft, compiled into gb and libgb, travels in license_file.
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - NOTICE
+    - third_party/pocketfft/LICENSE.md
+
+extra:
+  recipe-maintainers:
+    - aaronjgirard
