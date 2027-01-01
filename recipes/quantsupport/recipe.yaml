@@ -1,0 +1,74 @@
+schema_version: 1
+
+context:
+  version: "0.1.26"
+
+package:
+  name: quantsupport
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/q/quantsupport/quantsupport-${{ version }}.tar.gz
+  sha256: 40b1adaf3c3115d95ce9475e83c05bb9c02dc623dde82c1b4e6bcad1134df6c6
+
+build:
+  number: 0
+  script:
+    env:
+      MATURIN_PEP517_ARGS: --locked
+    content:
+      - python -m pip install . -vv --no-deps --no-build-isolation
+      - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+      - python "${{ RECIPE_DIR }}/copy_licenses.py"
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin >=1.5,<2
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+  host:
+    - python
+    - pip
+    - maturin >=1.5,<2
+  run:
+    - python
+    - pandas
+
+tests:
+  - python:
+      imports:
+        - quantsupport
+        - quantsupport.quantsupport
+      pip_check: true
+  - script: python -m unittest discover -s tests -v
+    requirements:
+      run:
+        - ipykernel
+        - ipython
+    files:
+      source:
+        - tests/*.py
+        - examples/data/**/*.json
+        - python/quantsupport/**/*.pyi
+
+about:
+  homepage: https://github.com/jmelo11/quantsupport-python
+  summary: Python bindings for pricing financial instruments and measuring portfolio risk
+  license: MIT
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+    - WASMTIME-LICENSE
+    - sobol-licenses/*.txt
+  documentation: https://jmelo11.github.io/quantsupport-python/
+  repository: https://github.com/jmelo11/quantsupport-python
+
+extra:
+  recipe-maintainers:
+    - jmelo11
