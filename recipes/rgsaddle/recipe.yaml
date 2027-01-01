@@ -1,0 +1,165 @@
+schema_version: 1
+
+context:
+  version: "1.1.1"
+  sha256: "166607be56cf7eeed750cb1e4045172c8b5d11e647c28f169e32f58e51314546"
+  # CMakeLists.txt FetchContent GIT_TAG for corrosion. Independent of version.
+  corrosion_version: "0.6.1"
+  corrosion_sha256: "e9e95b1ee2bad52681f347993fb1a5af5cce458c5ce8a2636c9e476e4babf8e3"
+
+recipe:
+  name: rgsaddle-split
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/OmniPotentRPC/rgsaddle/archive/refs/tags/v${{ version }}.tar.gz
+    sha256: ${{ sha256 }}
+    patches:
+      - patches/0001-skip-nanobind-stubgen-when-cross-compiling.patch
+  - url: https://github.com/corrosion-rs/corrosion/archive/refs/tags/v${{ corrosion_version }}.tar.gz
+    sha256: ${{ corrosion_sha256 }}
+    target_directory: corrosion
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: librgsaddle
+    build:
+      number: 0
+      # One shared library per platform. cargo-c is unpublished on the skipped platforms.
+      skip: '(not is_python_min) or target_platform == "linux-ppc64le" or target_platform == "linux-riscv64"'
+      script:
+        content:
+          - if: unix
+            then: bash "${RECIPE_DIR}/build-librgsaddle.sh"
+            else: call "%RECIPE_DIR%\build-librgsaddle.bat"
+      prefix_detection:
+        force_file_type:
+          text:
+            - "**/rgsaddle.pc"
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - ${{ compiler('rust') }}
+        - cargo-c
+        - cargo-auditable
+        - cargo-bundle-licenses
+      run_exports:
+        - ${{ pin_subpackage('librgsaddle', upper_bound='x.x') }}
+    tests:
+      - package_contents:
+          include:
+            - rgsaddle.h
+            - rgsaddle/session.hpp
+            - rgsaddle/stencil.hpp
+          lib:
+            - if: linux
+              then: librgsaddle.so
+            - if: osx
+              then: librgsaddle.dylib
+            - if: win
+              then: rgsaddle.dll.lib
+          files:
+            - if: unix
+              then: lib/pkgconfig/rgsaddle.pc
+            - if: win
+              then: Library/lib/pkgconfig/rgsaddle.pc
+          bin:
+            - if: win
+              then: rgsaddle.dll
+      - script:
+          - if: unix
+            then: bash abi-smoke.sh
+            else: call abi-smoke.bat
+        files:
+          recipe:
+            - abi-smoke.sh
+            - abi-smoke.bat
+            - abi_smoke.c
+            - CMakeLists.txt
+        requirements:
+          run:
+            - ${{ compiler('c') }}
+            - ${{ stdlib('c') }}
+            - cmake
+            - ninja
+            - pkg-config
+
+  - package:
+      name: rgsaddle
+    build:
+      number: 0
+      script:
+        content:
+          - if: unix
+            then: bash "${RECIPE_DIR}/build-python.sh"
+            else: call "%RECIPE_DIR%\build-python.bat"
+    requirements:
+      build:
+        - if: build_platform != target_platform
+          then:
+            - python
+            - cross-python_${{ target_platform }}
+            - numpy
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - ${{ compiler('rust') }}
+        - cmake
+        - ninja
+        - cargo-bundle-licenses
+      host:
+        - python
+        - pip
+        - nanobind ==3.1.0
+        - scikit-build-core >=1.1
+        - numpy
+      run:
+        - python
+        - numpy >=1.24
+    tests:
+      - python:
+          imports:
+            - rgsaddle
+            - rgsaddle._core
+          pip_check: true
+      - script:
+          - python python_smoke.py
+        files:
+          recipe:
+            - python_smoke.py
+      - package_contents:
+          site_packages:
+            - rgsaddle/__init__.py
+            - rgsaddle/_core.pyi
+            - rgsaddle/_core.*
+
+about:
+  summary: Saddle-point searches on a potential energy surface
+  description: |
+    rgsaddle finds saddle points on a potential energy surface. The
+    searches are a nudged elastic band with a climbing image, a
+    minimum-mode search by the dimer method or Lanczos iteration, and
+    an index-1 search by restricted-step partitioned rational function
+    optimization. librgsaddle provides the shared library and the
+    pkg-config module rgsaddle. The rgsaddle package is the Python
+    extension.
+  license: MIT AND BSD-3-Clause
+  license_file:
+    - LICENSE
+    - LICENSES/NOTICE.txt
+    - LICENSES/eOn-BSD-3-Clause.txt
+    - LICENSES/i-PI-MIT.txt
+    - LICENSES/rgpot-MIT.txt
+    - THIRDPARTY.yml
+  homepage: https://github.com/OmniPotentRPC/rgsaddle
+  repository: https://github.com/OmniPotentRPC/rgsaddle
+  documentation: https://rgsaddle.rgoswami.me/
+
+extra:
+  feedstock-name: rgsaddle
+  recipe-maintainers:
+    - HaoZeke
