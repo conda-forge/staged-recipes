@@ -1,0 +1,89 @@
+schema_version: 1
+
+context:
+  version: "0.7.1"
+
+package:
+  name: open-bcif
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/o/open-bcif/open_bcif-${{ version }}.tar.gz
+  sha256: 97b10ac4470841ca90b274ca0c3bfe2863324f376cbd358fddb1ffccb17986a1
+
+build:
+  number: 0
+  skip: is_abi3 and not is_python_min
+  python:
+    version_independent: ${{ is_abi3 }}
+  script:
+    - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+    - if: build_platform != host_platform
+      then:
+        - python
+        - cross-python_${{ host_platform }}
+  host:
+    - if: is_abi3
+      then: python-abi3
+    - python
+    - pip
+    - maturin >=1.5,<2
+  run:
+    - python
+    - numpy >=1.21
+
+tests:
+  - python:
+      imports:
+        - open_bcif
+      python_version:
+        - if: is_abi3
+          then: ${{ python_min }}.*
+        - "*"
+      pip_check: true
+  - files:
+      source:
+        - python/tests/
+        - tests/data/
+    requirements:
+      run:
+        - pytest
+        - pandas
+    script:
+      - pytest python/tests
+  - if: is_abi3
+    then:
+      requirements:
+        run:
+          - abi3audit
+      script:
+        - if: unix
+          then: abi3audit $SP_DIR/open_bcif/_core.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+          else: abi3audit %SP_DIR%/open_bcif/_core.pyd -s -v --assume-minimum-abi3 ${{ python_min }}
+
+about:
+  homepage: https://github.com/elkins-lab/open-bcif
+  summary: Read PDB structures from BinaryCIF and mmCIF into numpy, pandas and biotite
+  description: |
+    open-bcif reads BinaryCIF files, the binary encoding of mmCIF used by the
+    Protein Data Bank, straight into numpy arrays and pandas DataFrames, and
+    writes them back losslessly. It also reads text mmCIF files. The decoding
+    and encoding are done by a Rust library.
+  license: MIT
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+  documentation: https://elkins-lab.github.io/open-bcif/
+  repository: https://github.com/elkins-lab/open-bcif
+
+extra:
+  recipe-maintainers:
+    - elkins
