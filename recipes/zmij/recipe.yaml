@@ -1,0 +1,92 @@
+schema_version: 1
+
+context:
+  version: "1.2"
+
+package:
+  name: zmij
+  version: ${{ version }}
+
+source:
+  url: https://github.com/vitaut/zmij/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 13e11c9309fab358d5b6f656050e4f3efa1d20ecf15958ae9055382d07b0268f
+
+build:
+  number: 0
+  script:
+    interpreter: brush
+    content:
+      - cmake ${CMAKE_ARGS:-} -S . -B build -G Ninja -DBUILD_SHARED_LIBS=ON -DCMAKE_WINDOWS_EXPORT_ALL_SYMBOLS=ON -DZMIJ_TEST=OFF -DZMIJ_EXAMPLE=OFF
+      - cmake --build build --parallel "${CPU_COUNT}"
+      - cmake --install build
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - brush
+    - cmake
+    - ninja
+  run_exports:
+    - ${{ pin_subpackage('zmij', upper_bound='x.x') }}
+
+tests:
+  - package_contents:
+      include:
+        - zmij.h
+        - zmij-to-chars.h
+      lib:
+        - zmij
+  - files:
+      recipe:
+        - test_zmij.cpp
+    script:
+      interpreter: brush
+      content:
+        - if: win
+          then:
+            - 'prefix="${LIBRARY_PREFIX}"'
+            - cl.exe /nologo /std:c++14 /EHsc /I"${prefix}/include" test_zmij.cpp /Fe:test_zmij.exe /link /LIBPATH:"${prefix}/lib" zmij.lib
+            - ./test_zmij.exe
+          else:
+            - ${CXX} ${CXXFLAGS} -std=c++14 -I"${PREFIX}/include" test_zmij.cpp -L"${PREFIX}/lib" -lzmij ${LDFLAGS} -o test_zmij
+            - ./test_zmij
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - brush
+
+about:
+  homepage: https://github.com/vitaut/zmij
+  repository: https://github.com/vitaut/zmij
+  documentation: https://github.com/vitaut/zmij/blob/v${{ version }}/README.md
+  license: MIT
+  license_file: LICENSE
+  summary: A fast floating-point-to-string conversion library for C and C++
+  description: |
+    * Round trip guarantee
+    * Shortest decimal representation similar to Python's default output
+    * Correct rounding
+    * Formally verified in Lean
+    * Scientific, fixed, and general formatting with a given precision (like
+      `printf`'s `%e`/`%f`/`%g`)
+    * Locale-independent output
+    * `float`, `double`, and `long double` support (IEEE 754 binary32/64/128 and
+      x87 80-bit extended)
+    * High [performance](#performance)
+    * Small binary size
+    * Fast [compile time](#compile-time)
+    * Optional [`std::to_chars`][to-chars]-style API, several times faster than
+      common standard library implementations
+    * Safer API than classic `dtoa`
+    * Negative zero dependencies
+    * Small, clean codebase consisting of one
+      [source file](https://github.com/vitaut/zmij/blob/main/zmij.cc) and a
+      [header](https://github.com/vitaut/zmij/blob/main/zmij.h)
+    * Permissive [license](https://github.com/vitaut/zmij/blob/main/LICENSE)
+
+extra:
+  recipe-maintainers:
+    - eunos-1128
