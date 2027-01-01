@@ -1,0 +1,79 @@
+schema_version: 1
+
+context:
+  version: "0.1.61"
+
+package:
+  name: openinference-instrumentation-litellm
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/o/openinference-instrumentation-litellm/openinference_instrumentation_litellm-${{ version }}.tar.gz
+  sha256: dc6f3c6a73bf6334417bed7534ea077985bf3454d437d0b9a6541c699326135a
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - hatchling
+    - pip
+  run:
+    - python >=${{ python_min }}
+    - opentelemetry-api
+    - opentelemetry-sdk
+    - opentelemetry-instrumentation
+    - openinference-instrumentation >=0.1.82
+    - openinference-semantic-conventions >=0.1.46
+    - wrapt
+    - setuptools
+
+tests:
+  - python:
+      imports:
+        - openinference.instrumentation.litellm
+      pip_check: true
+      python_version:
+        - '*'
+        - ${{ python_min }}.*
+  - requirements:
+      run:
+        - pytest
+        - pytest-asyncio
+        - pytest-recording
+        - litellm
+        - fastapi
+        - orjson
+        - opentelemetry-instrumentation-httpx
+        - tenacity
+    files:
+      source:
+        - tests/
+        - pyproject.toml
+    script:
+      # These tests are written for the litellm version upstream pins (1.88.6), which
+      # cannot be installed with the other dependencies here. Newer litellm needs a
+      # provider in the image model name, reports cost for streams, and uses
+      # attributes the tests' fake stream classes do not set.
+      - >-
+        pytest -vv tests
+        --deselect tests/test_instrumentor.py::test_image_generation_url
+        --deselect tests/test_instrumentor.py::test_image_generation_b64json
+        --deselect "tests/test_instrumentor.py::test_aimage_generation[False]"
+        --deselect "tests/test_instrumentor.py::test_aimage_generation[True]"
+        --deselect tests/test_responses.py::test_responses_simple_input_stream
+        --deselect tests/test_streaming_transparency.py::test_aresponses_stream_closed_early_ends_span_without_error
+        --deselect tests/test_streaming_transparency.py::test_responses_stream_closed_early_ends_span_without_error
+
+about:
+  summary: OpenInference liteLLM Instrumentation
+  license: Apache-2.0
+  license_file: LICENSE
+  homepage: https://github.com/Arize-ai/openinference/tree/main/python/instrumentation/openinference-instrumentation-litellm
+
+extra:
+  recipe-maintainers:
+    - jsmolic
