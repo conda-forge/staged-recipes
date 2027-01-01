@@ -727,10 +727,9 @@ def order_build(graph):
     try:
         order = list(nx.topological_sort(graph))
         order.reverse()
-    except nx.exception.NetworkXUnfeasible:
-        raise ValueError(
-            "Cycles detected in graph: %s", nx.find_cycle(graph, orientation="reverse")
-        )
+    except nx.exception.NetworkXUnfeasible as err:
+        cycle = nx.find_cycle(graph, orientation="reverse")
+        raise ValueError(f"Cycles detected in graph: {cycle}") from err
 
     return order
 
