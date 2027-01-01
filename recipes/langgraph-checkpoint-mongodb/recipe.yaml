@@ -37,6 +37,27 @@ tests:
       python_version:
         - ${{ python_min }}.*
         - "*"
+  # The script relies on POSIX shell features (background jobs, trap)
+  - if: unix
+    then:
+      - files:
+          source:
+            - pyproject.toml
+            - tests/unit_tests/
+        requirements:
+          run:
+            - python ${{ python_min }}.*
+            - langgraph >=1.0.0
+            - mongodb
+            - pytest >=8.0.0
+            - pytest-asyncio >=0.23.8
+        script:
+          # The unit tests need a running MongoDB server
+          - mkdir -p mongodb-data
+          - mongod --dbpath mongodb-data --port 27117 --bind_ip 127.0.0.1 > mongod.log 2>&1 &
+          - trap "kill $!" EXIT
+          - export MONGODB_URI="mongodb://127.0.0.1:27117/?directConnection=true"
+          - python -m pytest tests/unit_tests
 
 about:
   summary: Library with a MongoDB implementation of LangGraph checkpoint saver.
