@@ -1,0 +1,99 @@
+schema_version: 1
+
+context:
+  version: "1.0.165"
+
+package:
+  name: officecli
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/iOfficeAI/OfficeCLI/archive/refs/tags/v${{ version }}.tar.gz
+    sha256: 48f2c90c02b0277fa0fb774a73fc9e58ad3218b2a4e27ecbfc51969b53bc2b89
+    patches:
+      - disable-self-update.patch
+  # Pin the full net10.0 NuGet graph and restore from these files only.
+  - url: https://api.nuget.org/v3-flatcontainer/documentformat.openxml/3.4.1/documentformat.openxml.3.4.1.nupkg
+    sha256: 902b0385bcba660559295e375075596e247577f83aac3e740b6211e259c93c39
+    target_directory: nuget
+  - url: https://api.nuget.org/v3-flatcontainer/documentformat.openxml.framework/3.4.1/documentformat.openxml.framework.3.4.1.nupkg
+    sha256: 422e30cfb5a870d5291aa64813a448034c207db73df35afa7c7cb3d7d3e7fb98
+    target_directory: nuget
+  - url: https://api.nuget.org/v3-flatcontainer/system.commandline/3.0.0-preview.2.26159.112/system.commandline.3.0.0-preview.2.26159.112.nupkg
+    sha256: 025fab52643cfce018d55b335cc12a46900a89382ca508c3c1f68f992235b2ce
+    target_directory: nuget
+  - url: https://api.nuget.org/v3-flatcontainer/system.io.packaging/8.0.1/system.io.packaging.8.0.1.nupkg
+    sha256: c5fd0101fa90bc84e89a906cbdfa7188bb6cffab11404cdd8cd0377ffabfbd8e
+    target_directory: nuget
+  - url: https://raw.githubusercontent.com/dotnet/Open-XML-SDK/836b63532cd149a934f0ea9583c1a25f8a5d99d0/LICENSE
+    sha256: ed03ba352313a4ba7019d5bed4bd3218ac17f3e44442a3bb1aaff54dcca9a2bc
+    file_name: OPEN-XML-SDK-LICENSE.txt
+  # These match the notices in System.IO.Packaging 8.0.1 (apart from line endings).
+  - url: https://raw.githubusercontent.com/dotnet/runtime/81cabf2857a01351e5ab578947c7403a5b128ad1/LICENSE.TXT
+    sha256: cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310
+    target_directory: system-io-packaging-notices
+  - url: https://raw.githubusercontent.com/dotnet/runtime/81cabf2857a01351e5ab578947c7403a5b128ad1/THIRD-PARTY-NOTICES.TXT
+    sha256: 97c1a7b3da6a4c6ad516448719f45114b41a4d4c5aa300a944476e2e4f5da438
+    target_directory: system-io-packaging-notices
+
+build:
+  number: 0
+  script:
+    file: build.sh
+    interpreter: brush
+
+requirements:
+  build:
+    - brush
+    - dotnet-sdk >=10,<11
+  run:
+    - dotnet-runtime >=10,<11
+    - if: linux
+      then:
+        # The SDK-provided apphost links these libraries directly.
+        - libgcc
+        - libstdcxx
+
+tests:
+  - script:
+      interpreter: brush
+      env:
+        # No background process should keep the test document open.
+        OFFICECLI_NO_AUTO_RESIDENT: "1"
+      content:
+        - if: win
+          then: officecli=(cmd.exe /d /c officecli.cmd)
+          else: officecli=(officecli)
+        - |
+          text="conda-forge OfficeCLI smoke test"
+          "${officecli[@]}" --version
+          "${officecli[@]}" create smoke.docx
+          "${officecli[@]}" add smoke.docx /body --type paragraph --prop "text=$text"
+          result=$("${officecli[@]}" view smoke.docx text --json)
+          if [[ "$result" != *"$text"* ]]; then
+            printf 'Expected document text not found: %s\n' "$result" >&2
+            exit 1
+          fi
+    requirements:
+      run:
+        - brush
+
+about:
+  homepage: https://officecli.ai
+  repository: https://github.com/iOfficeAI/OfficeCLI
+  documentation: https://github.com/iOfficeAI/OfficeCLI/wiki
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - NOTICE
+    - THIRD-PARTY-NOTICES.txt
+    - OPEN-XML-SDK-LICENSE.txt
+    - system-io-packaging-notices/
+  summary: Command-line tool for reading and editing Word, Excel, and PowerPoint files
+  description: |
+    OfficeCLI is the first and best Office suite purpose-built for AI agents to read, edit, and automate Word, Excel, and PowerPoint files. 
+    Free, open-source, single binary, no Office installation required.
+
+extra:
+  recipe-maintainers:
+    - eunos-1128
