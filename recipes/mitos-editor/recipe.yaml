@@ -1,0 +1,70 @@
+context:
+  version: "0.2.1"
+  name: mitos-editor
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://github.com/mitos-editor/mitos/releases/download/v${{ version }}/mitos-v${{ version }}-source.tar.xz
+  sha256: c8723ee283415ed6de8d6daf8cc0086a5d15582b1b16b9499e8c63e653988bc8
+
+build:
+  number: 0
+  script:
+    interpreter: brush
+    content: |
+      cargo-bundle-licenses \
+          --format yaml \
+          --output THIRDPARTY.yml
+
+      # compile the tree-sitter grammars into runtime/grammars
+      cargo run --locked --package grammar-build --bin grammar-build
+
+      # remove grammar sources and debug symbols from the runtime directory
+      rm -rf runtime/grammars/sources
+      rm -rf runtime/grammars/*.dSYM
+
+      install_root="${LIBRARY_PREFIX:-${PREFIX}}"
+
+      cargo install --profile opt --locked --no-track --root "${install_root}" --path crates/term
+      cp -r runtime "${install_root}/bin/runtime"
+
+      # Tell `pixi global` to not set CONDA_PREFIX during activation
+      # https://pixi.sh/dev/global_tools/introduction/#opt-out-of-conda_prefix
+      mkdir -p "${PREFIX}/etc/pixi/ms"
+      touch "${PREFIX}/etc/pixi/ms/global-ignore-conda-prefix"
+
+requirements:
+  build:
+    - ${{ compiler('rust') }}
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib("c") }}
+    - cargo-bundle-licenses
+    - brush
+    - if: win
+      then: uutils-coreutils
+
+tests:
+  - script:
+      content:
+        - ms --version
+        - ms --health
+  - package_contents:
+      bin:
+        - ms
+
+about:
+  summary: A fast and minimal modal text editor
+  license: MPL-2.0
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+  homepage: https://github.com/mitos-editor/mitos
+  repository: https://github.com/mitos-editor/mitos
+
+extra:
+  recipe-maintainers:
+    - haecker-felix
