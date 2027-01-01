@@ -1,0 +1,316 @@
+diff --git a/WORKSPACE b/WORKSPACE
+index c706ace..1cb13d7 100644
+--- a/WORKSPACE
++++ b/WORKSPACE
+@@ -3,7 +3,58 @@ workspace(name = "ml_metadata")
+ load("//ml_metadata:repo.bzl", "clean_dep")
+ load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+ 
++# conda-forge libraries as Bazel repositories, built by systemlibs/gen_system_repos.py in
++# the recipe. Declared first: later macros (py_repositories, ...) declare their own.
++# conda-forge libabseil; see systemlibs/gen_system_repos.py in the recipe.
++local_repository(
++    name = "com_google_absl",
++    path = "conda_repos/com_google_absl",
++)
++
++# conda-forge libprotobuf; see systemlibs/gen_system_repos.py in the recipe.
++local_repository(
++    name = "com_google_protobuf",
++    path = "conda_repos/com_google_protobuf",
++)
++
++# conda-forge libgrpc (grpc_python_plugin only); see systemlibs/gen_system_repos.py in the recipe.
++local_repository(
++    name = "com_github_grpc_grpc",
++    path = "conda_repos/com_github_grpc_grpc",
++)
++
++local_repository(
++    name = "zlib",
++    path = "conda_repos/zlib",
++)
++
++
+ # Load modern rules_java to override transitive outdated versions in Bazel 7
++local_repository(
++    name = "org_sqlite",
++    path = "conda_repos/org_sqlite",
++)
++
++local_repository(
++    name = "pybind11",
++    path = "conda_repos/pybind11",
++)
++
++local_repository(
++    name = "com_google_glog",
++    path = "conda_repos/com_google_glog",
++)
++
++local_repository(
++    name = "postgresql",
++    path = "conda_repos/postgresql",
++)
++
++local_repository(
++    name = "libmysqlclient",
++    path = "conda_repos/libmysqlclient",
++)
++
+ http_archive(
+     name = "rules_java",
+     sha256 = "eb5447f019734b0c4284eaa5f8248415084da5445ba8201c935a211ab8af43a0",
+@@ -35,17 +86,6 @@ http_archive(
+     ],
+ )
+ 
+-http_archive(
+-    name = "postgresql",
+-    build_file = "//ml_metadata:postgresql.BUILD",
+-    workspace_file_content = "//ml_metadata:postgresql.WORKSPACE",
+-    sha256 = "9868c1149a04bae1131533c5cbd1c46f9c077f834f6147abaef8791a7c91b1a1",
+-    strip_prefix = "postgresql-12.1",
+-    urls = [
+-        "https://ftp.postgresql.org/pub/source/v12.1/postgresql-12.1.tar.gz",
+-    ],
+-)
+-
+ #Install bazel platform version 0.0.10
+ http_archive(
+     name = "platforms",
+@@ -57,6 +97,19 @@ http_archive(
+ )
+ 
+ # Install version 0.12.0 of rules_foreign_cc
++# protobuf 35's Bazel rules (conda-forge protobuf-bazel-rules) need rules_python 1.x;
++# declare it before rules_foreign_cc_dependencies() pins 0.23.
++http_archive(
++    name = "rules_python",
++    sha256 = "fa7dd2c6b7d63b3585028dd8a90a6cf9db83c33b250959c2ee7b583a6c130e12",
++    strip_prefix = "rules_python-1.6.0",
++    url = "https://github.com/bazel-contrib/rules_python/releases/download/1.6.0/rules_python-1.6.0.tar.gz",
++)
++
++load("@rules_python//python:repositories.bzl", "py_repositories")
++
++py_repositories()
++
+ RULES_FOREIGN_CC_VERSION = "0.12.0"
+ http_archive(
+     name = "rules_foreign_cc",
+@@ -68,13 +121,6 @@ http_archive(
+ load("@rules_foreign_cc//foreign_cc:repositories.bzl", "rules_foreign_cc_dependencies")
+ rules_foreign_cc_dependencies()
+ 
+-http_archive(
+-    name = "com_google_absl",
+-    urls = ["https://github.com/abseil/abseil-cpp/archive/9ac7062b1860d895fb5a8cbf58c3e9ef8f674b5f.tar.gz"],
+-    strip_prefix = "abseil-cpp-9ac7062b1860d895fb5a8cbf58c3e9ef8f674b5f",
+-    sha256 = "fd5062972ac6c5575bc8fb6fb1cd6e7c563730be96be4c17b8dcca74a9c5892d",
+-)
+-
+ http_archive(
+     name = "boringssl",
+     sha256 = "7a35bebd0e1eecbc5bf5bbf5eec03e86686c356802b5540872119bd26f84ecc7",
+@@ -84,16 +130,6 @@ http_archive(
+     ],
+ )
+ 
+-http_archive(
+-    name = "org_sqlite",
+-    build_file = clean_dep("//ml_metadata/third_party:sqlite.BUILD"),
+-    sha256 = "aa73d8748095808471deaa8e6f34aa700e37f2f787f4425744f53fdd15a89c40",
+-    strip_prefix = "sqlite-amalgamation-3470200",
+-    urls = [
+-        "https://www.sqlite.org/2024/sqlite-amalgamation-3470200.zip",
+-    ],
+-)
+-
+ http_archive(
+     name = "com_google_googletest",
+     sha256 = "7b42b4d6ed48810c5362c265a17faebe90dc2373c885e5216439d37927f02926",
+@@ -101,16 +137,6 @@ http_archive(
+     urls = ["https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz"],
+ )
+ 
+-http_archive(
+-    name = "com_google_glog",
+-    build_file = clean_dep("//ml_metadata/third_party:glog.BUILD"),
+-    strip_prefix = "glog-96a2f23dca4cc7180821ca5f32e526314395d26a",
+-    urls = [
+-      "https://github.com/google/glog/archive/96a2f23dca4cc7180821ca5f32e526314395d26a.zip",
+-    ],
+-    sha256 = "6281aa4eeecb9e932d7091f99872e7b26fa6aacece49c15ce5b14af2b7ec050f",
+-)
+-
+ # 1.7.1
+ http_archive(
+     name = "bazel_skylib",
+@@ -133,13 +159,6 @@ http_archive(
+     build_file = "//ml_metadata/third_party:six.BUILD"
+ )
+ 
+-http_archive(
+-    name = "com_google_protobuf",
+-    sha256 = "c3a0a9ece8932e31c3b736e2db18b1c42e7070cd9b881388b26d01aa71e24ca2",
+-    strip_prefix = "protobuf-31.1",
+-    urls = ["https://github.com/protocolbuffers/protobuf/archive/refs/tags/v31.1.tar.gz"],
+-)
+-
+ load("@rules_java//java:repositories.bzl", "rules_java_dependencies", "rules_java_toolchains")
+ rules_java_dependencies()
+ rules_java_toolchains()
+@@ -162,14 +181,6 @@ protobuf_deps()
+ # )
+ 
+ # Needed by Protobuf.
+-http_archive(
+-    name = "zlib",
+-    build_file = "@com_google_protobuf//:third_party/zlib.BUILD",
+-    sha256 = "17e88863f3600672ab49182f217281b6fc4d3c762bde361935e436a95214d05c",
+-    strip_prefix = "zlib-1.3.1",
+-    urls = ["https://github.com/madler/zlib/archive/v1.3.1.tar.gz"],
+-)
+-
+ http_archive(
+     name = "pybind11_bazel",
+     strip_prefix = "pybind11_bazel-faf56fb3df11287f26dbc66fdedf60a2fc2c6631",
+@@ -177,16 +188,6 @@ http_archive(
+     sha256 = "a2b107b06ffe1049696e132d39987d80e24d73b131d87f1af581c2cb271232f8",
+ )
+ 
+-http_archive(
+-    name = "pybind11",
+-    urls = [
+-        "https://github.com/pybind/pybind11/archive/v2.13.6.tar.gz",
+-    ],
+-    sha256 = "e08cb87f4773da97fa7b5f035de8763abc656d87d5773e62f6da0587d1f0ec20",
+-    strip_prefix = "pybind11-2.13.6",
+-    build_file = "@pybind11_bazel//:pybind11.BUILD",
+-)
+-
+ load("@pybind11_bazel//:python_configure.bzl", "python_configure")
+ python_configure(name = "local_config_python")
+ 
+@@ -210,20 +211,6 @@ http_archive(
+     ],
+ )
+ 
+-http_archive(
+-    name = "com_github_grpc_grpc",
+-    urls = ["https://github.com/grpc/grpc/archive/refs/tags/v1.70.1.tar.gz"],
+-    sha256 = "c4e85806a3a23fd2a78a9f8505771ff60b2beef38305167d50f5e8151728e426",
+-    strip_prefix = "grpc-1.70.1",
+-    patch_cmds = [
+-        "python3 -c \"open('src/core/load_balancing/backend_metric_parser.cc', 'w').write('#include \\\"src/core/load_balancing/backend_metric_parser.h\\\"\\\\n#include <grpc/support/port_platform.h>\\\\n#include \\\"absl/strings/string_view.h\\\"\\\\n\\\\nnamespace grpc_core {\\\\n\\\\nconst BackendMetricData* ParseBackendMetricData(\\\\n    absl::string_view serialized_load_report,\\\\n    BackendMetricAllocatorInterface* allocator) {\\\\n  return nullptr;\\\\n}\\\\n\\\\n}  // namespace grpc_core\\\\n')\"",
+-        "python3 -c \"f = open('src/core/tsi/alts/handshaker/alts_tsi_handshaker.cc', 'r'); t = f.read(); f.close(); idx = t.find('tsi_result alts_tsi_handshaker_result_create('); idx2 = t.find('static void on_handshaker_service_resp_recv('); t = t[:idx] + 'tsi_result alts_tsi_handshaker_result_create(grpc_gcp_HandshakerResp* resp,\\\\n                                             bool is_client,\\\\n                                             tsi_handshaker_result** result) {\\\\n  return TSI_FAILED_PRECONDITION;\\\\n}\\\\n\\\\n' + t[idx2:]; f = open('src/core/tsi/alts/handshaker/alts_tsi_handshaker.cc', 'w'); f.write(t); f.close()\"",
+-        "python3 -c \"open('src/core/xds/grpc/xds_metadata_parser.cc', 'w').write('#include \\\"src/core/xds/grpc/xds_metadata_parser.h\\\"\\\\n\\\\nnamespace grpc_core {\\\\n\\\\nbool XdsGcpAuthFilterEnabled() { return false; }\\\\n\\\\nXdsMetadataMap ParseXdsMetadataMap(const XdsResourceType::DecodeContext&, const envoy_config_core_v3_Metadata*, ValidationErrors*) { return XdsMetadataMap(); }\\\\n\\\\n}  // namespace grpc_core\\\\n')\"",
+-        "python3 -c \"open('src/core/xds/grpc/xds_http_rbac_filter.cc', 'w').write('#include \\\"src/core/xds/grpc/xds_http_rbac_filter.h\\\"\\\\n\\\\nnamespace grpc_core {\\\\n\\\\nabsl::string_view XdsHttpRbacFilter::ConfigProtoName() const { return \\\"\\\"; }\\\\nabsl::string_view XdsHttpRbacFilter::OverrideConfigProtoName() const { return \\\"\\\"; }\\\\nvoid XdsHttpRbacFilter::PopulateSymtab(upb_DefPool*) const {}\\\\nabsl::optional<XdsHttpFilterImpl::FilterConfig> XdsHttpRbacFilter::GenerateFilterConfig(absl::string_view, const XdsResourceType::DecodeContext&, XdsExtension, ValidationErrors*) const { return absl::nullopt; }\\\\nabsl::optional<XdsHttpFilterImpl::FilterConfig> XdsHttpRbacFilter::GenerateFilterConfigOverride(absl::string_view, const XdsResourceType::DecodeContext&, XdsExtension, ValidationErrors*) const { return absl::nullopt; }\\\\nvoid XdsHttpRbacFilter::AddFilter(InterceptionChainBuilder&) const {}\\\\nconst grpc_channel_filter* XdsHttpRbacFilter::channel_filter() const { return nullptr; }\\\\nChannelArgs XdsHttpRbacFilter::ModifyChannelArgs(const ChannelArgs& args) const { return args; }\\\\nabsl::StatusOr<XdsHttpFilterImpl::ServiceConfigJsonEntry> XdsHttpRbacFilter::GenerateMethodConfig(const FilterConfig&, const FilterConfig*) const { return ServiceConfigJsonEntry(); }\\\\nabsl::StatusOr<XdsHttpFilterImpl::ServiceConfigJsonEntry> XdsHttpRbacFilter::GenerateServiceConfig(const FilterConfig&) const { return ServiceConfigJsonEntry(); }\\\\n\\\\n}  // namespace grpc_core\\\\n')\"",
+-        "python3 -c \"open('src/core/xds/grpc/xds_route_config_parser.cc', 'w').write('#include \\\"src/core/xds/grpc/xds_route_config_parser.h\\\"\\\\n#include \\\"absl/status/status.h\\\"\\\\n\\\\nnamespace grpc_core {\\\\n\\\\nstd::shared_ptr<const XdsRouteConfigResource> XdsRouteConfigResourceParse(const XdsResourceType::DecodeContext&, const envoy_config_route_v3_RouteConfiguration*, ValidationErrors*) { return nullptr; }\\\\n\\\\nXdsResourceType::DecodeResult XdsRouteConfigResourceType::Decode(const XdsResourceType::DecodeContext&, absl::string_view) const { return DecodeResult{absl::nullopt, absl::CancelledError()}; }\\\\n\\\\n}  // namespace grpc_core\\\\n')\"",
+-    ],
+-)
+-
+ load("@com_github_grpc_grpc//bazel:grpc_deps.bzl", "grpc_deps")
+ grpc_deps()
+ 
+@@ -282,9 +269,8 @@ go_repository(
+ 
+ go_rules_dependencies()
+ 
+-go_register_toolchains()
+-
+-gazelle_dependencies()
++# Nothing Go is built for the Python package; registering the Go toolchain would
++# download a Go SDK. (gRPC's grpc_extra_deps() used to pick its version.)
+ 
+ # For commandline flags used in gRPC server
+ # gflags needed by glog
+diff --git a/ml_metadata/ml_metadata.bzl b/ml_metadata/ml_metadata.bzl
+index 5baa313..8e22d23 100644
+--- a/ml_metadata/ml_metadata.bzl
++++ b/ml_metadata/ml_metadata.bzl
+@@ -17,6 +17,8 @@ This module contains build rules for ml_metadata in OSS.
+ 
+ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+ load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
++load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
++load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+ load("@com_google_protobuf//bazel:py_proto_library.bzl", "py_proto_library")
+ load("@com_github_grpc_grpc//bazel:python_rules.bzl", "py_grpc_library")
+ load("@com_github_grpc_grpc//bazel:cc_grpc_library.bzl", "cc_grpc_library")
+@@ -86,7 +88,7 @@ def ml_metadata_proto_library(
+         else:
+             proto_deps.append(d)
+ 
+-    native.proto_library(
++    proto_library(
+         name = name + "_proto",
+         srcs = srcs,
+         deps = proto_deps,
+@@ -95,7 +97,7 @@ def ml_metadata_proto_library(
+     )
+ 
+     if cc_grpc_version:
+-        native.cc_proto_library(
++        cc_proto_library(
+             name = name + "_cc_proto",
+             deps = [":" + name + "_proto"],
+             testonly = testonly,
+@@ -122,7 +124,7 @@ def ml_metadata_proto_library(
+             visibility = visibility,
+         )
+     else:
+-        native.cc_proto_library(
++        cc_proto_library(
+             name = name,
+             deps = [":" + name + "_proto"],
+             testonly = testonly,
+@@ -189,7 +191,7 @@ def ml_metadata_proto_library_go(
+         "@com_google_protobuf//:duration_proto",
+         "@com_google_protobuf//:timestamp_proto",
+     ])
+-    native.proto_library(
++    proto_library(
+         name = proto_library_name,
+         srcs = srcs,
+         deps = proto_library_deps,
+diff --git a/ml_metadata/mysql_configure.bzl b/ml_metadata/mysql_configure.bzl
+index 457f650..2319ffb 100644
+--- a/ml_metadata/mysql_configure.bzl
++++ b/ml_metadata/mysql_configure.bzl
+@@ -1,31 +1,7 @@
+-# Copyright 2018 Google LLC
+-#
+-# Licensed under the Apache License, Version 2.0 (the "License");
+-# you may not use this file except in compliance with the License.
+-# You may obtain a copy of the License at
+-#
+-#      http://www.apache.org/licenses/LICENSE-2.0
+-#
+-# Unless required by applicable law or agreed to in writing, software
+-# distributed under the License is distributed on an "AS IS" BASIS,
+-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-# See the License for the specific language governing permissions and
+-# limitations under the License.
+-
+ """
+-Pulls mariadb-connector-c github repo and builds it.
+-
+-Clients can then depend on `@libmysqlclient` to use the MYSQL C API.
++@libmysqlclient is conda-forge's mariadb-connector-c, declared as a
++local_repository at the top of the WORKSPACE, so there is nothing to fetch.
+ """
+ 
+-load("@bazel_tools//tools/build_defs/repo:git.bzl", "new_git_repository")
+-
+ def mysql_configure():
+-    new_git_repository(
+-        name = "libmysqlclient",
+-        build_file = "//ml_metadata:libmysqlclient.BUILD",
+-        workspace_file = "//ml_metadata:libmysqlclient.WORKSPACE",
+-        remote = "https://github.com/MariaDB/mariadb-connector-c.git",
+-        tag = "v3.0.8-release",
+-        patches = ["//ml_metadata/third_party:libmysqlclient.patch"],
+-    )
++    pass
