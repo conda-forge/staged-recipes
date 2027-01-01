@@ -1,0 +1,15 @@
+import qualified Control.Monad.Primitive ()
+import qualified Data.Primitive ()
+import qualified Data.Primitive.MachDeps ()
+import qualified Data.Primitive.Types ()
+import qualified Data.Primitive.Array ()
+import qualified Data.Primitive.ByteArray ()
+import qualified Data.Primitive.PrimArray ()
+import qualified Data.Primitive.SmallArray ()
+import qualified Data.Primitive.Ptr ()
+import qualified Data.Primitive.MutVar ()
+import qualified Data.Primitive.MVar ()
+import qualified Data.Primitive.PrimVar ()
+
+main :: IO ()
+main = putStrLn "primitive: import ok"
