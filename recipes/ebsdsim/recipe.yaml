@@ -1,0 +1,71 @@
+schema_version: 1
+
+context:
+  version: "0.3.0"
+
+package:
+  name: ebsdsim
+  version: ${{ version }}
+
+source:
+  url: https://github.com/ZacharyVarley/ebsdsim/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 329448975c61a59555e1332ab6c4eb59f0a4216d3b28030fc145dcf361f97151
+
+build:
+  number: 0
+  dynamic_linking:
+    # the library links only to the system's and is loaded by its full path, and on macOS its
+    # header has no room for a longer install name or an rpath
+    binary_relocation: false
+  script:
+    # uses zig and wgpu-native of the environment and vendors neither
+    env:
+      EBSDSIM_SYSTEM_WGPU: "1"
+    content: python -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    entry_points:
+      - ebsdsim = ebsdsim.app:main
+
+requirements:
+  build:
+    # not the zig compiler of the global pinning: ebsdsim is written for 0.16
+    - zig 0.16.0.*
+    - if: unix
+      then: ${{ stdlib("c") }}
+  host:
+    - python
+    - pip
+    # loaded at run time, and accepted in this version only
+    - wgpu-native ==29.0.1.1
+    - webgpu-headers 0.0.0.2026.3.19.*
+  run:
+    - python
+    - numpy >=1.21
+
+tests:
+  - python:
+      imports:
+        - ebsdsim
+        - ebsdsim.io.load
+      pip_check: true
+  - script:
+      # the engine's library and wgpu-native load (simulations need a GPU)
+      - python -c "import ebsdsim._native as n; n.load()"
+      - python -c "import ebsdsim; assert ebsdsim.search('Ni')"
+      - ebsdsim --help
+
+about:
+  homepage: https://github.com/ZacharyVarley/ebsdsim
+  repository: https://github.com/ZacharyVarley/ebsdsim
+  documentation: https://ebsdsim.readthedocs.io/
+  summary: Dynamical EBSD master patterns from crystal structures, computed on the GPU
+  # the code, and the crystal structures of the Crystallography Open Database in data/crystals.npz
+  license: MIT AND CC0-1.0
+  license_file:
+    - LICENSE
+    - COD-NOTICE.txt
+    - CC0-1.0.txt
+
+extra:
+  recipe-maintainers:
+    - ZacharyVarley
