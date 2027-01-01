@@ -1,0 +1,112 @@
+context:
+  name: pdfium
+  # Chromium version matching the pdfium `chromium/<build>` branch.
+  # Resolve with: git ls-remote --tags https://chromium.googlesource.com/chromium/src.git '*.*.<build>.0'
+  version: "159.0.8149.0"
+  build: "8149"
+  # HEAD of https://pdfium.googlesource.com/pdfium/+/refs/heads/chromium/8149
+  pdfium_rev: 6688c576fd851f4159c6fae39396da50939de110
+  # Revisions of the remaining vendored dependencies, taken from pdfium's DEPS file at `pdfium_rev`:
+  # Chromium's //build (build files only) and dragonbox (header-only, not on conda-forge).
+  build_rev: 0c62137b8623a3fab2c6aa5d7c94f719b3aa31f6
+  dragonbox_rev: beeeef91cf6fef89a4d4ba5e95d47ca64ccb3a44
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+# googlesource.com does not provide stable source tarballs, hence the git sources.
+source:
+  - git: https://pdfium.googlesource.com/pdfium.git
+    rev: ${{ pdfium_rev }}
+  - git: https://chromium.googlesource.com/chromium/src/build.git
+    rev: ${{ build_rev }}
+    target_directory: build
+  - git: https://chromium.googlesource.com/external/github.com/jk-jeon/dragonbox.git
+    rev: ${{ dragonbox_rev }}
+    target_directory: third_party/dragonbox/src
+  # Needed by //build to generate shim headers for unbundled system libraries.
+  - url: https://raw.githubusercontent.com/chromium/chromium/${{ version }}/tools/generate_shim_headers/generate_shim_headers.py
+    sha256: 21df5ac8b9e5d3831f97cc168f484164a6717c52023214ef203cc4a34c484724
+    file_name: generate_shim_headers.py
+    target_directory: tools/generate_shim_headers
+
+build:
+  number: 0
+  skip:
+    - not linux
+  script:
+    file: build.sh
+    env:
+      PDFIUM_BUILD: ${{ build }}
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    # pdfium requires (at least) the gn revision pinned in its DEPS (`gn_version`),
+    # i.e. 98f6dd2be85d0eba8f31ee3ad1def5402383cff3 for chromium/8149.
+    - gn >=0.0.20261028191142
+    - ninja
+    - pkgconf
+    - python
+  host:
+    # header-only
+    - fast_float
+    - freetype
+    - harfbuzz
+    - icu
+    - lcms2
+    - libabseil
+    - libhwy
+    - libjpeg-turbo
+    - openjpeg
+    - zlib
+  run_exports:
+    # pdfium has no stable ABI (no SONAME); consumers must match the build number
+    - ${{ pin_subpackage('pdfium', upper_bound='x.x.x') }}
+
+tests:
+  - package_contents:
+      lib:
+        - pdfium
+      include:
+        - pdfium/fpdfview.h
+        - pdfium/fpdf_edit.h
+        - pdfium/cpp/fpdf_scopers.h
+      files:
+        - lib/pkgconfig/libpdfium.pc
+  - script:
+      - pkg-config --exact-version=${{ version }} libpdfium
+      - ${CC} ${CFLAGS} $(pkg-config --cflags libpdfium) -o test_pdfium test_pdfium.c ${LDFLAGS} $(pkg-config --libs libpdfium)
+      - ./test_pdfium
+    files:
+      recipe:
+        - test_pdfium.c
+    requirements:
+      run:
+        - ${{ compiler('c') }}
+        - pkgconf
+
+about:
+  homepage: https://pdfium.googlesource.com/pdfium/
+  repository: https://pdfium.googlesource.com/pdfium/
+  documentation: https://pdfium.googlesource.com/pdfium/+/refs/heads/main/docs/getting-started.md
+  summary: PDF generation and rendering library
+  description: |
+    PDFium is the open-source PDF rendering engine used by the Chromium project.
+    This build is configured without V8 (JavaScript) and XFA support, and links
+    against conda-forge provided system libraries (abseil, fast_float,
+    freetype, harfbuzz, highway, icu, lcms2, libjpeg-turbo, openjpeg, zlib).
+  license: BSD-3-Clause AND Apache-2.0 AND MIT AND BSL-1.0
+  license_file:
+    - LICENSE
+    # Anti-Grain Geometry 2.3, bundled in the pdfium repository
+    - third_party/agg23/copying
+    # header-only, vendored (not packaged on conda-forge)
+    - third_party/dragonbox/src/LICENSE-Boost
+
+extra:
+  recipe-maintainers:
+    - carlodri
