@@ -1,0 +1,112 @@
+schema_version: 1
+
+context:
+  version: "1.6.0"
+
+recipe:
+  name: pagefind
+  version: ${{ version }}
+
+source:
+  url: https://github.com/Pagefind/pagefind/archive/v${{ version }}.tar.gz
+  sha256: 0de5dc08df9dd13ad7ba32c4ce4319f6fe683d38ca3a3c09a33ecfa11a0a3843
+
+build:
+  number: 0
+
+outputs:
+  # The Pagefind CLI, built from source: wasm (wasm-pack), JS/UI bundles (npm),
+  # then the Rust binaries with those assets embedded.
+  - package:
+      name: pagefind-bin
+
+    build:
+      script:
+        file: ${{ "build_bin.bat" if win else "build_bin.sh" }}
+
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - ${{ compiler('rust') }}
+        - cargo-bundle-licenses
+        - nodejs
+        - wasm-pack
+        - wasm-bindgen-cli ==0.2.129
+        - binaryen
+        - rust-std-wasm32-unknown-unknown
+
+    tests:
+      - requirements:
+          run:
+            - nodejs
+        files:
+          recipe:
+            - test_bin.cjs
+        script:
+          - node test_bin.cjs
+
+    about:
+      homepage: https://pagefind.app
+      summary: Static low-bandwidth search at scale (standard and extended CLI binaries)
+      license: MIT
+      license_file:
+        - LICENSE
+        - THIRDPARTY.yml
+      repository: https://github.com/Pagefind/pagefind
+
+  # The package installed by `pip install pagefind`
+  - package:
+      name: pagefind
+
+    build:
+      noarch: python
+      script:
+        - cd wrappers/python
+        # upstream keeps a placeholder version that is patched at release time
+        - ${{ PYTHON }} -c "import pathlib; p = pathlib.Path('pyproject.toml'); p.write_text(p.read_text(encoding='utf-8').replace('0.0.0a0', '${{ version }}'), encoding='utf-8')"
+        - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+    requirements:
+      host:
+        - python ${{ python_min }}.*
+        - hatchling
+        - pip
+      run:
+        - python >=${{ python_min }}
+        # the API wrapper drives the binary, so it is not usable without it
+        - pagefind-bin ==${{ version }}
+
+    tests:
+      - python:
+          imports:
+            - pagefind
+            - pagefind.index
+          pip_check: true
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+      - script:
+          - python -m pagefind --version
+
+    about:
+      homepage: https://pagefind.app
+      summary: Python API for Pagefind
+      description: |
+        An async Python API for the Pagefind binary. This is the same package that
+        `pip install pagefind` provides; the Pagefind binary itself is provided by
+        the pagefind-bin package.
+      license: MIT
+      license_file: LICENSE
+      repository: https://github.com/Pagefind/pagefind
+
+about:
+  homepage: https://pagefind.app
+  summary: Static low-bandwidth search at scale
+  license: MIT
+  license_file: LICENSE
+  repository: https://github.com/Pagefind/pagefind
+
+extra:
+  recipe-maintainers:
+    - thewchan
