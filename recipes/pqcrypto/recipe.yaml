@@ -1,0 +1,80 @@
+schema_version: 1
+
+context:
+  version: "1.0.0"
+
+package:
+  name: pqcrypto
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/p/pqcrypto/pqcrypto-${{ version }}.tar.gz
+  sha256: b41e6cba972e010d5f3674d8a52bc75d8742e1e5d063b57ba172127cf3ef9c40
+
+build:
+  number: 0
+  skip: is_abi3 and not is_python_min
+  python:
+    version_independent: ${{ is_abi3 }}
+  script:
+    - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin >=1,<2
+    - ${{ compiler('rust') }}
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - cargo-bundle-licenses
+  host:
+    - if: is_abi3
+      then: python-abi3
+    - python
+    - pip
+    - maturin >=1,<2
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - pqcrypto
+        - pqcrypto.sign.ml_dsa_44
+      pip_check: true
+      python_version:
+        - if: is_abi3
+          then: ${{ python_min }}.*
+        - "*"
+  - script:
+      - python -c "from pqcrypto.sign import ml_dsa_44 as d; pk, sk = d.keygen(); s = d.sign(sk, b'hi'); d.verify(pk, b'hi', s)"
+    requirements:
+      run:
+        - python
+  - if: is_abi3 and build_platform == target_platform
+    then:
+      requirements:
+        run:
+          - abi3audit
+      script:
+        - if: unix
+          then: abi3audit $SP_DIR/pqcrypto/pqcrypto.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+          else: abi3audit %SP_DIR%\pqcrypto\pqcrypto.pyd -s -v --assume-minimum-abi3 ${{ python_min }}
+
+about:
+  homepage: https://github.com/backbone-hq/pqcrypto
+  repository: https://github.com/backbone-hq/pqcrypto
+  summary: Python bindings for post-quantum cryptography
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - NOTICE
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - rampyg

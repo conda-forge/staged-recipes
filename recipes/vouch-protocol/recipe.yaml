@@ -1,0 +1,102 @@
+schema_version: 1
+
+context:
+  version: "4.4.1"
+
+package:
+  name: vouch-protocol
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/v/vouch-protocol/vouch_protocol-${{ version }}.tar.gz
+  sha256: 4b803bffd313e2a3fc195a5e12815579dbfe22a76f2d2e60e9567f11bd7496df
+
+build:
+  number: 0
+  skip: is_abi3 and not is_python_min
+  python:
+    version_independent: ${{ is_abi3 }}
+    entry_points:
+      - vouch = vouch.cli:main
+      - vouch-mcp-signer = vouch.servers.mcp_signer:main
+  script:
+    # The Rust extension lives in core/python, so bundle the crate licenses from there.
+    - cd core/python
+    - cargo-bundle-licenses --format yaml --output ../../THIRDPARTY.yml
+    - cd ../..
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin >=1.9,<2
+    - ${{ compiler('rust') }}
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - cargo-bundle-licenses
+  host:
+    - if: is_abi3
+      then: python-abi3
+    - python
+    - pip
+    - maturin >=1.9,<2
+  run:
+    - python
+    - jwcrypto >=1.5.0
+    - cryptography
+    - httpx >=0.24.0
+    - pqcrypto >=0.4.0,<2.0.0
+
+tests:
+  - python:
+      imports:
+        - vouch
+        - vouch._core
+      pip_check: true
+      python_version:
+        - if: is_abi3
+          then: ${{ python_min }}.*
+        - "*"
+  - files:
+      recipe:
+        - smoke_test.py
+    requirements:
+      run:
+        - python
+    script:
+      - python smoke_test.py
+      - vouch --help
+  - if: is_abi3 and build_platform == target_platform
+    then:
+      requirements:
+        run:
+          - abi3audit
+      script:
+        - if: unix
+          then: abi3audit $SP_DIR/vouch/_core.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+          else: abi3audit %SP_DIR%\vouch\_core.pyd -s -v --assume-minimum-abi3 ${{ python_min }}
+
+about:
+  homepage: https://vouch-protocol.org
+  repository: https://github.com/vouch-protocol/vouch
+  documentation: https://vouch-protocol.org
+  summary: "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots."
+  description: |
+    Vouch Protocol lets an AI agent or robot sign what it is about to do, and
+    lets the receiving side check who signed it before acting. It uses Ed25519
+    and W3C Verifiable Credentials, with an optional post-quantum proof. The
+    protocol core is written in Rust.
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+    # The frost-* crates declare "MIT OR Apache-2.0" but ship no license text.
+    - LICENSE-frost-MIT
+    - LICENSE-frost-Apache-2.0
+
+extra:
+  recipe-maintainers:
+    - rampyg
