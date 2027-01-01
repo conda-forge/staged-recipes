@@ -1,0 +1,457 @@
+context:
+  version: "2.3.0"
+
+recipe:
+  name: hdf5-plugins
+  version: ${{ version }}
+
+source:
+  url: https://github.com/HDFGroup/hdf5_plugins/releases/download/${{ version }}/hdf5_plugins-${{ version }}.tar.gz
+  sha256: c10374a2f751b4407d560c75aeaf550c71e73493f0860ca663e2abd5c51d9540
+  patches:
+    - patches/0001-BZIP2-fall-back-to-FindBZip2.patch
+    - patches/0002-LZF-fall-back-to-liblzf-CMake-package.patch
+    - patches/0003-BSHUF-use-the-lz4-target.patch
+    # Used by the commented-out blosc-hdf5-plugin output below.
+    # - patches/0004-BLOSC-find-blosc-without-a-CMake-package.patch
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: zstd-hdf5-plugin
+    build:
+      script:
+        file: build
+        env:
+          H5PL_SUBDIR: ZSTD
+          H5PL_ID: ZSTD
+          H5PL_PACKAGE: zstd
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+      host:
+        - hdf5
+        - zstd
+    tests:
+      - package_contents:
+          files:
+            - if: unix
+              then: lib/hdf5/plugin/libh5zstd.so
+              else: Library/lib/hdf5/plugin/libh5zstd.dll
+      - files:
+          recipe:
+            - test_plugin.py
+          source:
+            - ZSTD/example/testfiles/h5ex_d_zstd.h5
+        requirements:
+          run:
+            - python
+            - h5py
+            - numpy
+        script:
+          # https://github.com/conda-forge/hdf5-feedstock/pull/334
+          # https://github.com/conda-forge/hdf5-feedstock/pull/335
+          - if: win
+            then: set "HDF5_PLUGIN_PATH=%PREFIX%\Library\lib\hdf5\plugin"
+          - python test_plugin.py zstd
+    about:
+      summary: HDF5 filter plugin 32015 (Zstandard) from The HDF Group
+      license: LicenseRef-HDF5 AND Apache-2.0 AND BSD-3-Clause
+      license_file:
+        - COPYING
+        - ZSTD/Additional_Legal/LICENSE
+        - ZSTD/Additional_Legal/PyTables_Copyrights_and_Licenses.txt
+
+  - package:
+      name: blosc2-hdf5-plugin
+    build:
+      script:
+        file: build
+        env:
+          H5PL_SUBDIR: BLOSC2
+          H5PL_ID: BLOSC2
+          H5PL_PACKAGE: Blosc2
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+      host:
+        - hdf5
+        - c-blosc2
+    tests:
+      - package_contents:
+          files:
+            - if: unix
+              then: lib/hdf5/plugin/libh5blosc2.so
+              else: Library/lib/hdf5/plugin/libh5blosc2.dll
+      - files:
+          recipe:
+            - test_plugin.py
+        requirements:
+          run:
+            - python
+            - h5py
+            - numpy
+        script:
+          # https://github.com/conda-forge/hdf5-feedstock/pull/334
+          # https://github.com/conda-forge/hdf5-feedstock/pull/335
+          - if: win
+            then: set "HDF5_PLUGIN_PATH=%PREFIX%\Library\lib\hdf5\plugin"
+          - python test_plugin.py blosc2
+    about:
+      summary: HDF5 filter plugin 32026 (Blosc2) from The HDF Group
+      license: LicenseRef-HDF5 AND BSD-3-Clause
+      license_file:
+        - COPYING
+        - BLOSC2/Additional_Legal/PyTables_Copyrights_and_Licenses.txt
+
+# BLOSC (filter 32001) is disabled: conda-forge already ships it as
+# blosc-hdf5-plugin (https://github.com/conda-forge/blosc-hdf5-plugin-feedstock),
+# built from a different source, Blosc/hdf5-blosc, and installed as
+# lib/hdf5/plugin/libblosc_filter.so. The output below builds and passes its
+# tests with patch 0004 enabled.
+#  - package:
+#      name: blosc-hdf5-plugin
+#    build:
+#      script:
+#        file: build
+#        env:
+#          H5PL_SUBDIR: BLOSC
+#          H5PL_ID: BLOSC
+#          H5PL_PACKAGE: blosc
+#          H5PL_EXTRA_ARGS: -DBLOSC_ZLIB_PACKAGE_NAME=zlib
+#    requirements:
+#      build:
+#        - ${{ compiler('c') }}
+#        - ${{ stdlib('c') }}
+#        - cmake
+#        - ninja
+#      host:
+#        - hdf5
+#        - blosc
+#        - zlib
+#    tests:
+#      - package_contents:
+#          files:
+#            - if: unix
+#              then: lib/hdf5/plugin/libh5blosc.so
+#              else: Library/lib/hdf5/plugin/libh5blosc.dll
+#      - files:
+#          recipe:
+#            - test_plugin.py
+#        requirements:
+#          run:
+#            - python
+#            - h5py
+#            - numpy
+#        script:
+#          # https://github.com/conda-forge/hdf5-feedstock/pull/334
+#          # https://github.com/conda-forge/hdf5-feedstock/pull/335
+#          - if: win
+#            then: set "HDF5_PLUGIN_PATH=%PREFIX%\Library\lib\hdf5\plugin"
+#          - python test_plugin.py blosc
+#    about:
+#      summary: HDF5 filter plugin 32001 (Blosc) from The HDF Group
+#      license: LicenseRef-HDF5 AND BSD-3-Clause
+#      license_file:
+#        - COPYING
+#        - BLOSC/Additional_Legal/PyTables_Copyrights_and_Licenses.txt
+
+  - package:
+      name: lz4-hdf5-plugin
+    build:
+      script:
+        file: build
+        env:
+          H5PL_SUBDIR: LZ4
+          H5PL_ID: LZ4
+          H5PL_PACKAGE: lz4
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+      host:
+        - hdf5
+        - lz4-c
+      run_constraints:
+        - hdf5-external-filter-plugins-lz4 <0a0
+    tests:
+      - package_contents:
+          files:
+            - if: unix
+              then: lib/hdf5/plugin/libh5lz4.so
+              else: Library/lib/hdf5/plugin/libh5lz4.dll
+      - files:
+          recipe:
+            - test_plugin.py
+        requirements:
+          run:
+            - python
+            - h5py
+            - numpy
+        script:
+          # https://github.com/conda-forge/hdf5-feedstock/pull/334
+          # https://github.com/conda-forge/hdf5-feedstock/pull/335
+          - if: win
+            then: set "HDF5_PLUGIN_PATH=%PREFIX%\Library\lib\hdf5\plugin"
+          - python test_plugin.py lz4
+    about:
+      summary: HDF5 filter plugin 32004 (LZ4) from The HDF Group
+      license: LicenseRef-HDF5 AND BSD-2-Clause AND BSD-3-Clause
+      license_file:
+        - COPYING
+        - LZ4/Additional_Legal/LICENSE
+        - LZ4/Additional_Legal/h5py_Copyrights_and_Licenses.txt
+
+  - package:
+      name: bitshuffle-hdf5-plugin
+    build:
+      script:
+        file: build
+        env:
+          H5PL_SUBDIR: BSHUF
+          H5PL_ID: BSHUF
+          H5PL_PACKAGE: bshuf
+          H5PL_EXTRA_ARGS: -DLZ4_PACKAGE_NAME=lz4 -DBUILD_BSHUF_LZ4_LIBRARY_SOURCE=OFF
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+      host:
+        - hdf5
+        - lz4-c
+      run_constraints:
+        - hdf5-external-filter-plugins-bitshuffle <0a0
+    tests:
+      - package_contents:
+          files:
+            - if: unix
+              then: lib/hdf5/plugin/libh5bshuf.so
+              else: Library/lib/hdf5/plugin/libh5bshuf.dll
+      - files:
+          recipe:
+            - test_plugin.py
+        requirements:
+          run:
+            - python
+            - h5py
+            - numpy
+        script:
+          # https://github.com/conda-forge/hdf5-feedstock/pull/334
+          # https://github.com/conda-forge/hdf5-feedstock/pull/335
+          - if: win
+            then: set "HDF5_PLUGIN_PATH=%PREFIX%\Library\lib\hdf5\plugin"
+          - python test_plugin.py bitshuffle
+    about:
+      summary: HDF5 filter plugin 32008 (Bitshuffle with LZ4) from The HDF Group
+      license: LicenseRef-HDF5 AND MIT AND BSD-3-Clause
+      license_file:
+        - COPYING
+        - BSHUF/Additional_Legal/LICENSE
+        - BSHUF/Additional_Legal/h5py_Copyrights_and_Licenses.txt
+
+  - package:
+      name: bzip2-hdf5-plugin
+    build:
+      script:
+        file: build
+        env:
+          H5PL_SUBDIR: BZIP2
+          H5PL_ID: BZ2
+          H5PL_PACKAGE: bz2
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+      host:
+        - hdf5
+        - bzip2
+      run_constraints:
+        - hdf5-external-filter-plugins-bzip2 <0a0
+    tests:
+      - package_contents:
+          files:
+            - if: unix
+              then: lib/hdf5/plugin/libh5bz2.so
+              else: Library/lib/hdf5/plugin/libh5bz2.dll
+      - files:
+          recipe:
+            - test_plugin.py
+        requirements:
+          run:
+            - python
+            - h5py
+            - numpy
+        script:
+          # https://github.com/conda-forge/hdf5-feedstock/pull/334
+          # https://github.com/conda-forge/hdf5-feedstock/pull/335
+          - if: win
+            then: set "HDF5_PLUGIN_PATH=%PREFIX%\Library\lib\hdf5\plugin"
+          - python test_plugin.py bzip2
+    about:
+      summary: HDF5 filter plugin 307 (bzip2) from The HDF Group
+      license: LicenseRef-HDF5 AND BSD-3-Clause
+      license_file:
+        - COPYING
+        - BZIP2/Additional_Legal/PyTables_Copyrights_and_Licenses.txt
+
+  - package:
+      name: lzf-hdf5-plugin
+    build:
+      script:
+        file: build
+        env:
+          H5PL_SUBDIR: LZF
+          H5PL_ID: LZF
+          H5PL_PACKAGE: lzf
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+      host:
+        - hdf5
+        - liblzf
+    tests:
+      - package_contents:
+          files:
+            - if: unix
+              then: lib/hdf5/plugin/libh5lzf.so
+              else: Library/lib/hdf5/plugin/libh5lzf.dll
+      - files:
+          recipe:
+            - test_plugin.py
+        requirements:
+          run:
+            - python
+            - h5py
+            - numpy
+        script:
+          # https://github.com/conda-forge/hdf5-feedstock/pull/334
+          # https://github.com/conda-forge/hdf5-feedstock/pull/335
+          - if: win
+            then: set "HDF5_PLUGIN_PATH=%PREFIX%\Library\lib\hdf5\plugin"
+          - python test_plugin.py lzf
+    about:
+      summary: HDF5 filter plugin 32000 (LZF) from The HDF Group
+      license: LicenseRef-HDF5 AND BSD-3-Clause
+      license_file:
+        - COPYING
+        - LZF/Additional_Legal/h5py_Copyrights_and_Licenses.txt
+
+  - package:
+      name: jpeg-hdf5-plugin
+    build:
+      skip:
+        - win
+      script:
+        file: build
+        env:
+          H5PL_SUBDIR: JPEG
+          H5PL_ID: JPEG
+          H5PL_PACKAGE: jpeg
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+      host:
+        - hdf5
+        - libjpeg-turbo
+    tests:
+      - package_contents:
+          files:
+            - lib/hdf5/plugin/libh5jpeg.so
+      - files:
+          recipe:
+            - test_plugin.py
+        requirements:
+          run:
+            - python
+            - h5py
+            - numpy
+        script:
+          - python test_plugin.py jpeg
+    about:
+      summary: HDF5 filter plugin 32019 (JPEG) from The HDF Group
+      license: LicenseRef-HDF5 AND BSD-3-Clause
+      license_file:
+        - COPYING
+        - JPEG/Additional_Legal/PyTables_Copyrights_and_Licenses.txt
+
+  - package:
+      name: bitgroom-hdf5-plugin
+    build:
+      script:
+        file: build
+        env:
+          H5PL_SUBDIR: BITGROOM
+          H5PL_ID: BITGROOM
+          H5PL_PACKAGE: bitgroom
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+      host:
+        - hdf5
+    tests:
+      - package_contents:
+          files:
+            - if: unix
+              then: lib/hdf5/plugin/libh5bitgroom.so
+              else: Library/lib/hdf5/plugin/libh5bitgroom.dll
+      - files:
+          recipe:
+            - test_plugin.py
+        requirements:
+          run:
+            - python
+            - h5py
+            - numpy
+        script:
+          # https://github.com/conda-forge/hdf5-feedstock/pull/334
+          # https://github.com/conda-forge/hdf5-feedstock/pull/335
+          - if: win
+            then: set "HDF5_PLUGIN_PATH=%PREFIX%\Library\lib\hdf5\plugin"
+          - python test_plugin.py bitgroom
+    about:
+      summary: HDF5 filter plugin 32022 (BitGroom quantization) from The HDF Group
+      license: LicenseRef-HDF5 AND BSD-3-Clause
+      license_file:
+        - COPYING
+        - BITGROOM/Additional_Legal/LICENSE
+
+about:
+  homepage: https://github.com/HDFGroup/hdf5_plugins
+  repository: https://github.com/HDFGroup/hdf5_plugins
+  documentation: https://github.com/HDFGroup/hdf5_plugins/blob/master/docs/RegisteredFilterPlugins.md
+  license: LicenseRef-HDF5
+  license_file: COPYING
+  summary: HDF5 filter plugins maintained by The HDF Group, one package per filter
+  description: |
+    Dynamically loaded HDF5 filter plugins from The HDF Group's hdf5_plugins
+    repository. Each filter is its own package, linked against conda-forge's
+    hdf5 and compression library, and installed to lib/hdf5/plugin, the
+    directory HDF5 searches by default on Linux and macOS, and to
+    Library/lib/hdf5/plugin on Windows.
+
+extra:
+  recipe-maintainers:
+    - hmaarrfk
