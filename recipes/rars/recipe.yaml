@@ -1,0 +1,107 @@
+schema_version: 1
+
+context:
+  version: "0.13.6"
+
+recipe:
+  name: rars
+  version: ${{ version }}
+
+source:
+  url: https://github.com/bitplane/rars/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 5e5b8a88862c47b0b396c37267281f3c073a99d6bc6b5181dc1e02e3a00fedc4
+  patches:
+    - native-unrars.patch
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: rars-cli
+    build:
+      script:
+        - if: unix
+          then:
+            - cargo auditable install --locked --no-track --bins --root "$PREFIX" --path crates/rars-cli
+            - mkdir -p "$PREFIX"/share/{man/man1,bash-completion/completions,fish/vendor_completions.d,zsh/site-functions}
+            - cp crates/rars-cli/man/*.1 "$PREFIX/share/man/man1/"
+            - cp crates/rars-cli/completions/rars.bash "$PREFIX/share/bash-completion/completions/rars"
+            - cp crates/rars-cli/completions/rars.fish "$PREFIX/share/fish/vendor_completions.d/"
+            - cp crates/rars-cli/completions/_rars "$PREFIX/share/zsh/site-functions/"
+          else:
+            - cargo auditable install --locked --no-track --bins --root "%LIBRARY_PREFIX%" --path crates/rars-cli
+        - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - ${{ compiler('rust') }}
+        - cargo-auditable
+        - cargo-bundle-licenses
+    tests:
+      - package_contents:
+          bin:
+            - rars
+            - unrars
+          files:
+            - if: unix
+              then:
+                - share/man/man1/rars.1
+                - share/man/man1/unrars.1
+                - share/bash-completion/completions/rars
+                - share/fish/vendor_completions.d/rars.fish
+                - share/zsh/site-functions/_rars
+      - script:
+          - rars --version
+          - echo conda-forge > sample.txt
+          - rars a sample.rar sample.txt
+          - unrars t sample.rar
+          - rars x sample.rar out/
+          - if: win
+            then: fc /b sample.txt out\sample.txt
+            else: cmp sample.txt out/sample.txt
+    about:
+      summary: Create, extract, test and repair RAR archives from the command line
+
+  - package:
+      name: rars
+    build:
+      script:
+        - python -m pip install . -vv --no-deps --no-build-isolation --config-settings=build-args=--locked
+        - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - ${{ compiler('rust') }}
+        - cargo-bundle-licenses
+      host:
+        - python
+        - pip
+        - maturin >=1.8,<2
+      run:
+        - python
+        - rars-cli ==${{ version }}
+    tests:
+      - python:
+          imports:
+            - rars
+          pip_check: true
+      - script:
+          - python -c "import rars; b = rars.RarBuilder(); b.add_bytes(b'hello', 'test.txt'); open('test.rar', 'wb').write(b.to_bytes())"
+          - unrars t test.rar
+          - rars test test.rar
+
+about:
+  homepage: https://github.com/bitplane/rars
+  summary: Python bindings for creating, extracting and repairing RAR archives
+  license: Apache-2.0
+  license_file:
+    - COPYING
+    - THIRDPARTY.yml
+  repository: https://github.com/bitplane/rars
+
+extra:
+  recipe-maintainers:
+    - bitplane
