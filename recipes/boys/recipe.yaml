@@ -1,0 +1,70 @@
+schema_version: 1
+
+context:
+  version: "6.1.1"
+
+package:
+  name: boys
+  version: ${{ version }}
+
+source:
+  url: https://github.com/myamlak/boys/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 6e4fdc946c5016909692bdb9d5514b73e41af2b43f3e2188a9c1de707642f1f9
+
+build:
+  number: 0
+  script:
+    - if: unix
+      then:
+        - cmake -S . -B build -G Ninja ${CMAKE_ARGS} -DBOYS_BUILD_COMPILED=OFF -DBOYS_BUILD_TESTS=OFF -DBOYS_BUILD_EXAMPLES=OFF -DBOYS_BUILD_PROBE=OFF
+      else:
+        - cmake -S . -B build -G Ninja %CMAKE_ARGS% -DBOYS_BUILD_COMPILED=OFF -DBOYS_BUILD_TESTS=OFF -DBOYS_BUILD_EXAMPLES=OFF -DBOYS_BUILD_PROBE=OFF
+    - cmake --install build
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake >=3.25
+    - ninja
+  ignore_run_exports:
+    # The package contains only headers. The compiler is needed for CMake's checks.
+    from_package:
+      - ${{ (compiler('cxx') | split(' '))[0] }}
+      - ${{ (stdlib('c') | split(' '))[0] }}
+
+tests:
+  - package_contents:
+      files:
+        exists:
+          - ${{ "Library/" if win }}include/boys/boys.hpp
+          - ${{ "Library/" if win }}lib/cmake/boys/boysConfig.cmake
+  - files:
+      recipe:
+        - test/
+    requirements:
+      run:
+        - ${{ compiler('cxx') }}
+        - cmake >=3.25
+        - ninja
+    script:
+      - cmake -S test -B build-test -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - cmake --build build-test
+      - ctest --test-dir build-test --output-on-failure
+
+about:
+  homepage: https://github.com/myamlak/boys
+  repository: https://github.com/myamlak/boys
+  documentation: https://myamlak.github.io/boys/
+  license: BSD-3-Clause
+  license_file: LICENSE
+  summary: The Boys function for quantum chemistry, as C++20 headers with proved error bounds
+  description: |
+    boys computes the Boys function, which programs need for integrals over
+    Gaussian basis functions. It is a header-only library for C++20 and CUDA.
+    The relative error is proved to be at most 1e-14 in double and 3e-7 in
+    single precision, for all orders from 0 to 32.
+
+extra:
+  recipe-maintainers:
+    - myamlak
