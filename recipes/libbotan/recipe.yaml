@@ -1,0 +1,136 @@
+schema_version: 1
+
+context:
+  version: "3.14.1"
+  library: ${{ "" if unix else "Library/" }}
+  exe: ${{ "" if unix else ".exe" }}
+
+recipe:
+  name: botan-split
+  version: ${{ version }}
+
+source:
+  url: https://botan.randombit.net/releases/Botan-${{ version }}.tar.xz
+  sha256: 5b85cba0f014d344eb8e9919aee0a3bdc31e16acb05816410025be9bee1e0930
+
+build:
+  number: 0
+
+outputs:
+  - staging:
+      name: libbotan-split-build
+    build:
+      script:
+        file: build.sh
+        interpreter: bash
+        env:
+          BOTAN_VERSION: ${{ version }}
+    requirements:
+      build:
+      - ${{ compiler('cxx') }}
+      - ${{ stdlib('c') }}
+      - python
+      - ninja
+      - if: not unix
+        then:
+        - m2-bash
+        - m2-coreutils
+      host:
+      - zlib
+      - bzip2
+      - liblzma-devel
+
+  - package:
+      name: libbotan
+      version: ${{ version }}
+    inherit: libbotan-split-build
+    build:
+      files:
+        - ${{ library }}include/botan-3/**
+        - ${{ library }}lib/pkgconfig/botan-3.pc
+        - ${{ library }}lib/cmake/Botan-3*/**
+        - if: unix
+          then:
+            - ${{ library }}lib/libbotan-3{.so*,*.dylib}
+          else:
+            - ${{ library }}lib/botan-3.lib
+            - ${{ library }}bin/botan-3.dll
+    requirements:
+      host:
+        - zlib
+        - bzip2
+        - liblzma-devel
+      run_exports:
+        # Botan 3 soname is libbotan-3.so.<minor> (ABI is stable within a minor series)
+        - ${{ pin_subpackage("libbotan", upper_bound="x.x") }}
+    tests:
+      - package_contents:
+          lib:
+            - botan-3
+          include:
+            - botan-3/botan/version.h
+          files:
+            - ${{ library }}lib/pkgconfig/botan-3.pc
+            - ${{ library }}lib/cmake/Botan-3.14.1/botan-config.cmake
+      - if: unix
+        then:
+          requirements:
+            run:
+              - pkgconf
+          script:
+            - pkg-config --modversion botan-3 | grep -F "${{ version }}"
+            - pkg-config --cflags --libs botan-3
+
+  - package:
+      name: libbotan-static
+      version: ${{ version }}
+    inherit: libbotan-split-build
+    build:
+      # configure.py refuses static + shared together on windows (both are botan-3.lib)
+      skip: win
+      files:
+        - lib/libbotan-3.a
+    requirements:
+      run:
+        - ${{ pin_subpackage("libbotan", exact=True) }}
+    tests:
+      - package_contents:
+          files:
+            - lib/libbotan-3.a
+
+  - package:
+      name: botan
+      version: ${{ version }}
+    inherit: libbotan-split-build
+    build:
+      files:
+        - ${{ library }}bin/botan${{ exe }}
+    requirements:
+      host:
+        - ${{ pin_subpackage("libbotan", exact=True) }}
+      run:
+        - ${{ pin_subpackage("libbotan", exact=True) }}
+    tests:
+      - package_contents:
+          bin:
+            - botan
+      - script:
+          - botan version
+          - echo botan-test > test.txt
+          - botan hash --algo=SHA-256 test.txt
+
+about:
+  homepage: https://botan.randombit.net
+  repository: https://github.com/randombit/botan
+  documentation: https://botan.randombit.net/handbook/
+  summary: Botan, a C++ cryptography library
+  description: |
+    Botan is a cryptography library written in C++20 providing TLS, X.509,
+    AEADs, hashes, public key algorithms, post-quantum schemes and more.
+  license: BSD-2-Clause
+  license_file: license.txt
+
+extra:
+  recipe-maintainers:
+    - mementorc
+  feedstock-name: botan
