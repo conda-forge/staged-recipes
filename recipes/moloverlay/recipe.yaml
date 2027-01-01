@@ -1,0 +1,72 @@
+schema_version: 1
+
+context:
+  name: moloverlay
+  version: "0.1.0"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
+  sha256: ee1a075c0412adc1adddd77acad770a55ee8a31984bfcc148a331fedc7804b00
+
+build:
+  number: 0
+  # moloverlay executes Metal compute kernels for Apple Silicon GPUs.
+  skip:
+    - not (osx and arm64)
+    - match(python, "<3.11")
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake >=3.26
+    - ninja
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - nanobind >=2.4
+  host:
+    - python
+    - pip
+    - scikit-build-core >=0.11
+    - nanobind >=2.4
+  run:
+    - python
+    - numpy >=1.26
+
+tests:
+  - python:
+      imports:
+        - moloverlay
+        - moloverlay._core
+      pip_check: true
+  - script:
+      - moloverlay --version
+      - test "$(moloverlay --version)" = "${{ version }}"
+
+about:
+  homepage: https://github.com/snaeppi/moloverlay
+  repository: https://github.com/snaeppi/moloverlay
+  documentation: https://github.com/snaeppi/moloverlay/tree/main/docs
+  summary: GPU-accelerated 3D molecular shape and pharmacophore overlay on Apple Silicon
+  description: |
+    moloverlay overlays 3D molecular shapes and pharmacophore features on Apple
+    Silicon GPUs using Metal. It matches RDKit rdShapeAlign default shape and
+    color scoring, supports custom color force fields, consensus queries,
+    receptor exclusions, fragment starts, exact Gaussians, electrostatic
+    rescoring, memory-mapped .shapes libraries, a screening CLI, and a resident
+    HTTP server.
+  license: MIT AND BSD-3-Clause
+  license_file:
+    - LICENSE
+    - THIRD_PARTY_LICENSES
+
+extra:
+  recipe-maintainers:
+    - snaeppi
