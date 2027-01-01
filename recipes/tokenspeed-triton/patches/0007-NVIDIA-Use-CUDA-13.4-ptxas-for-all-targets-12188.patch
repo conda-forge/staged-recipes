@@ -1,0 +1,161 @@
+From ad44c9ea3f7b8fea9683b42f111b3f20d21a17d7 Mon Sep 17 00:00:00 2001
+From: Thomas Raoux <thomas.raoux@openai.com>
+Date: Thu, 8 Oct 2026 17:03:07 -0700
+Subject: [PATCH 7/9] [NVIDIA] Use CUDA 13.4 ptxas for all targets (#12188)
+
+Backport of triton-lang/triton@454175a4297d. On sm_90 and newer, Triton
+looked for a `ptxas-blackwell` binary that only the PyPI wheels bundle;
+conda-forge has a single `ptxas` from cuda-nvcc-tools, so compiling
+kernels on Hopper/Blackwell failed.
+---
+ .gitignore                             |  1 -
+ CMakeLists.txt                         |  4 ----
+ cmake/nvidia-toolchain-version.json    |  3 +--
+ python/build_helpers.py                | 16 ----------------
+ python/tokenspeed_triton/knobs.py      |  2 --
+ setup.py                               |  1 -
+ third_party/nvidia/backend/compiler.py |  5 +----
+ 7 files changed, 2 insertions(+), 30 deletions(-)
+
+diff --git a/.gitignore b/.gitignore
+index 10d5e1f..84b4631 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -91,7 +91,6 @@ cmake-build-*
+ cuobjdump
+ nvdisasm
+ ptxas
+-ptxas-blackwell
+ 
+ # Third-party include
+ third_party/nvidia/backend/include
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f1917d5..4aa23af 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -33,7 +33,6 @@ set(LLVM_SYSPATH "" CACHE PATH "Path to system LLVM installation")
+ set(JSON_SYSPATH "" CACHE PATH "Path to system nlohmann/json headers")
+ set(TRITON_AMD_CODEGEN_PATH "" CACHE FILEPATH "Path override for AMD code-generation library")
+ set(TRITON_PTXAS_PATH "" CACHE FILEPATH "Path override for ptxas")
+-set(TRITON_PTXAS_BLACKWELL_PATH "" CACHE FILEPATH "Path override for ptxas-blackwell")
+ set(TRITON_CUOBJDUMP_PATH "" CACHE FILEPATH "Path override for cuobjdump")
+ set(TRITON_NVDISASM_PATH "" CACHE FILEPATH "Path override for nvdisasm")
+ set(TRITON_CUDACRT_PATH "" CACHE PATH "Path to CUDA CRT headers.")
+@@ -65,9 +64,6 @@ endif()
+ if(NOT "${TRITON_PTXAS_PATH}" STREQUAL "")
+   list(APPEND TRITON_BUILD_HELPER_COMMON_ARGS --triton-ptxas-path "${TRITON_PTXAS_PATH}")
+ endif()
+-if(NOT "${TRITON_PTXAS_BLACKWELL_PATH}" STREQUAL "")
+-  list(APPEND TRITON_BUILD_HELPER_COMMON_ARGS --triton-ptxas-blackwell-path "${TRITON_PTXAS_BLACKWELL_PATH}")
+-endif()
+ if(NOT "${TRITON_CUOBJDUMP_PATH}" STREQUAL "")
+   list(APPEND TRITON_BUILD_HELPER_COMMON_ARGS --triton-cuobjdump-path "${TRITON_CUOBJDUMP_PATH}")
+ endif()
+diff --git a/cmake/nvidia-toolchain-version.json b/cmake/nvidia-toolchain-version.json
+index f9b37c4..b451f10 100644
+--- a/cmake/nvidia-toolchain-version.json
++++ b/cmake/nvidia-toolchain-version.json
+@@ -1,6 +1,5 @@
+ {
+-  "ptxas-blackwell": "13.4.59",
+-  "ptxas": "12.9.86",
++  "ptxas": "13.4.59",
+   "cuobjdump": "13.1.80",
+   "nvdisasm": "13.1.80",
+   "cudacrt": "13.1.80",
+diff --git a/python/build_helpers.py b/python/build_helpers.py
+index 434b86e..04e99f1 100644
+--- a/python/build_helpers.py
++++ b/python/build_helpers.py
+@@ -48,7 +48,6 @@ class BuildHelperArgs:
+     json_syspath: Optional[str]
+     amd_codegen_path: Optional[str]
+     ptxas_path: Optional[str]
+-    ptxas_blackwell_path: Optional[str]
+     cuobjdump_path: Optional[str]
+     nvdisasm_path: Optional[str]
+     cudacrt_path: Optional[str]
+@@ -758,15 +757,6 @@ def get_nvidia_toolchain_packages():
+             dst_path="bin/ptxas",
+             override_attr="ptxas_path",
+         ),
+-        # Blackwell needs a separate ptxas because this version has Hopper bugs.
+-        NvidiaToolchainPackage(
+-            name="nvcc-blackwell",
+-            component="cuda_nvcc",
+-            version=versions["ptxas-blackwell"],
+-            src_path=f"bin/ptxas{exe}",
+-            dst_path="bin/ptxas-blackwell",
+-            override_attr="ptxas_blackwell_path",
+-        ),
+         NvidiaToolchainPackage(
+             name="cuobjdump",
+             component="cuda_cuobjdump",
+@@ -853,11 +843,6 @@ def add_common_args(parser: argparse.ArgumentParser):
+     parser.add_argument("--json-syspath", default="", help="Path override for JSON_SYSPATH")
+     parser.add_argument("--triton-amd-codegen-path", default="", help="Path override for TRITON_AMD_CODEGEN_PATH")
+     parser.add_argument("--triton-ptxas-path", default="", help="Path override for TRITON_PTXAS_PATH")
+-    parser.add_argument(
+-        "--triton-ptxas-blackwell-path",
+-        default="",
+-        help="Path override for TRITON_PTXAS_BLACKWELL_PATH",
+-    )
+     parser.add_argument("--triton-cuobjdump-path", default="", help="Path override for TRITON_CUOBJDUMP_PATH")
+     parser.add_argument("--triton-nvdisasm-path", default="", help="Path override for TRITON_NVDISASM_PATH")
+     parser.add_argument("--triton-cudacrt-path", default="", help="Path override for TRITON_CUDACRT_PATH")
+@@ -881,7 +866,6 @@ def normalize_parsed_args(parsed_args) -> BuildHelperArgs:
+         json_syspath=_normalize_optional_path(parsed_args.json_syspath),
+         amd_codegen_path=_normalize_optional_path(parsed_args.triton_amd_codegen_path),
+         ptxas_path=_normalize_optional_path(parsed_args.triton_ptxas_path),
+-        ptxas_blackwell_path=_normalize_optional_path(parsed_args.triton_ptxas_blackwell_path),
+         cuobjdump_path=_normalize_optional_path(parsed_args.triton_cuobjdump_path),
+         nvdisasm_path=_normalize_optional_path(parsed_args.triton_nvdisasm_path),
+         cudacrt_path=_normalize_optional_path(parsed_args.triton_cudacrt_path),
+diff --git a/python/tokenspeed_triton/knobs.py b/python/tokenspeed_triton/knobs.py
+index 1bf5e00..00c7050 100644
+--- a/python/tokenspeed_triton/knobs.py
++++ b/python/tokenspeed_triton/knobs.py
+@@ -198,7 +198,6 @@ class env_nvidia_tool(env_base[str, NvidiaTool]):
+         binary += sysconfig.get_config_var("EXE")
+         self.binary = binary
+         self.default_path = os.path.join(os.path.dirname(__file__), "backends", "nvidia", "bin", binary)
+-        # Convert ptxas-blackwell to PTXAS_BLACKWELL, not PTXAS-BLACKWELL
+         super().__init__(f"TRITON_{binary.upper().replace('-', '_')}_PATH")
+ 
+     def get(self) -> NvidiaTool:
+@@ -503,7 +502,6 @@ class nvidia_knobs(base_knobs):
+     cuobjdump: env_nvidia_tool = env_nvidia_tool("cuobjdump")
+     nvdisasm: env_nvidia_tool = env_nvidia_tool("nvdisasm")
+     ptxas: env_nvidia_tool = env_nvidia_tool("ptxas")
+-    ptxas_blackwell: env_nvidia_tool = env_nvidia_tool("ptxas-blackwell")
+ 
+     dump_nvptx: env_bool = env_bool("NVPTX_ENABLE_DUMP")
+     disable_ptxas_opt: env_bool = env_bool("DISABLE_PTXAS_OPT")
+diff --git a/setup.py b/setup.py
+index f5546e1..6b359e1 100644
+--- a/setup.py
++++ b/setup.py
+@@ -369,7 +369,6 @@ class CMakeBuild(build_ext):
+             "TRITON_NVDISASM_PATH",
+             "TRITON_AMD_CODEGEN_PATH",
+             "TRITON_PTXAS_PATH",
+-            "TRITON_PTXAS_BLACKWELL_PATH",
+         ]
+         cmake_args += [f"-D{option}={os.getenv(option)}" for option in passthrough_args if option in os.environ]
+         if "TRITON_BUILD_PROTON" not in os.environ:
+diff --git a/third_party/nvidia/backend/compiler.py b/third_party/nvidia/backend/compiler.py
+index 655ab98..743bafe 100644
+--- a/third_party/nvidia/backend/compiler.py
++++ b/third_party/nvidia/backend/compiler.py
+@@ -39,10 +39,7 @@ def min_dot_size(target: GPUTarget):
+ 
+ 
+ def get_ptxas_for_arch(arch: int) -> knobs.NvidiaTool:
+-    if arch < 90:
+-        return knobs.nvidia.ptxas
+-    # The ptxas-blackwell name is misleading; keep it until legacy ptxas is removed.
+-    return knobs.nvidia.ptxas_blackwell
++    return knobs.nvidia.ptxas
+ 
+ 
+ @functools.lru_cache()

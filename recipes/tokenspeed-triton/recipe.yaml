@@ -1,0 +1,268 @@
+# Adapted from https://github.com/conda-forge/triton-feedstock
+context:
+  version: "3.8.10.post20260920"
+  # cmake/llvm-info.json
+  llvm_commit: b010a18d2b648cab83c83967ff26b8fde11acdc6
+  # cmake/amd-llvm-info.json
+  amd_llvm_commit: ce3529423abda3fc4ad0b542daa50af21e539a29
+
+recipe:
+  name: tokenspeed-triton
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/lightseekorg/triton/archive/refs/tags/v${{ version }}.tar.gz
+    sha256: f3a4c975620630edfec799e131ba399dfe2f68030ad56b9994382e84edcbede8
+    patches:
+      - patches/0001-Remove-Werror-that-cause-false-positive-build-failur.patch
+      - patches/0002-Use-system-PATH-to-find-tools-in-CONDA_PREFIX.patch
+      # https://github.com/conda-forge/pytorch-cpu-feedstock/issues/317#issuecomment-2585460619
+      - patches/0003-Add-conda-forge-include-dirs-to-list-of-include-dirs.patch
+      - patches/0004-Make-test_aot-importable-without-a-GPU-backend.patch
+      # backport from the fork's 3.9.10 releases
+      - patches/0005-Use-a-separate-nanobind-domain.patch
+      - patches/0006-Use-the-tokenspeed-nanobind-domain-for-standalone-Pr.patch
+      # backport of https://github.com/triton-lang/triton/pull/12188
+      - patches/0007-NVIDIA-Use-CUDA-13.4-ptxas-for-all-targets-12188.patch
+      - patches/0008-Load-CUPTI-from-the-conda-environment.patch
+      - patches/0009-Adapt-tokenspeed-proton-setup-for-conda-forge.patch
+  # These archives contain a `git describe` string (clang/bindings/python/.git_archival.txt)
+  # whose abbreviated hash can change over time, and the checksum along with it.
+  - url: https://github.com/llvm/llvm-project/archive/${{ llvm_commit }}.tar.gz
+    sha256: eaad2e6d8fd2fca75b0c1dc27ce7662d059a3307e1e73251b200c1f69adc3a7c
+    target_directory: llvm-project
+  - url: https://github.com/llvm/llvm-project/archive/${{ amd_llvm_commit }}.tar.gz
+    sha256: 0754a2052451fd5e04a7196ac14cad026d77a314ea99beb62a8b115ecc86f49b
+    target_directory: llvm-project-amd
+
+build:
+  number: 0
+  skip:
+    - not linux
+    # CPU-only builds are not supported (same as the triton feedstock)
+    - match(cuda_compiler_version, "==None")
+    # upstream caps at <3.15
+    - match(python, ">=3.15")
+    # TODO: re-enable in the feedstock. Temporarily limited to one Python and
+    # one CUDA version to keep staged-recipes CI within its time limit.
+    - match(python, "!=3.13")
+    - cuda_compiler_version == "12.9"
+
+outputs:
+  # LLVM does not depend on python, so build it only once
+  - staging:
+      name: llvm-build
+
+    build:
+      script:
+        file: build_llvm
+        env:
+          AMD_LLVM_COMMIT: ${{ amd_llvm_commit }}
+
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - ninja
+        - cmake
+      host:
+        - zlib
+        - zstd
+
+  # workaround for https://github.com/conda-forge/conda-smithy/issues/2673
+  - package:
+      name: tokenspeed-triton-dummy
+
+    build:
+      # a hack to make sure this is only present while rerendering
+      skip: env.get("CONDA_BLD_PATH") != ""
+
+    inherit: llvm-build
+
+  - package:
+      name: tokenspeed-triton
+
+    inherit: llvm-build
+
+    build:
+      script: build
+      string: cuda${{ cuda_compiler_version | version_to_buildstring }}py${{ python | version_to_buildstring }}h${{ hash }}_${{ build_number }}
+
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ compiler('cuda') }}
+        - ${{ stdlib('c') }}
+        - if: linux and aarch64 and cuda_compiler_version != "None"
+          then: arm-variant * ${{ arm_variant_type }}
+        - ninja
+        - cmake
+        - sed
+        - if: build_platform != target_platform
+          then:
+            - python
+            - cross-python_${{ target_platform }}
+      host:
+        - python
+        - nanobind
+        - pip
+        - setuptools
+        - zlib
+        - zstd  # for llvm
+        - nlohmann_json
+        - cuda-version ${{ cuda_compiler_version }}.*
+      run:
+        - python
+        - setuptools
+        - cuda-nvcc-tools
+        - cuda-cuobjdump
+        - cuda-cudart
+
+    tests:
+      - package_contents:
+          bin:
+            not_exists:
+              # make sure we don't accidentally install any LLVM files
+              - clang
+              - lld
+              - llvm-as
+              - mlir-opt
+              # would clobber the triton package
+              - proton
+              - proton-viewer
+          files:
+            not_exists:
+              - include/**
+              - lib/lib*
+              - "**/site-packages/triton/**"
+              # shipped in tokenspeed-proton
+              - "**/tokenspeed_triton/profiler/**"
+              - "**/tokenspeed_triton/_C/libproton*"
+      - python:
+          imports:
+            - tokenspeed_triton
+            - tokenspeed_triton._C.libtriton
+          pip_check: true
+      - files:
+          source:
+            - python/test/
+        requirements:
+          run:
+            - pip
+            - pytest
+            - scipy
+            # use cpu* variant to avoid the pin on specific triton version
+            # (also we're doing non-GPU testing)
+            - pytorch * cpu*
+            # this package exists to be installed alongside the regular triton
+            - triton
+        script:
+          # TokenSpeed requires the full version, including the .post part
+          - python -c "from importlib.metadata import version; assert version('tokenspeed-triton') == '${{ version }}'"
+          # both compilers need to be usable within the same process
+          - python -c "import triton._C.libtriton, tokenspeed_triton._C.libtriton"
+          - python -c "import tokenspeed_triton._C.libtriton, triton._C.libtriton"
+          # the same ptxas is used for every GPU generation (no ptxas-blackwell)
+          - python -c "from tokenspeed_triton.backends.nvidia.compiler import get_ptxas_for_arch as g; assert g(80).path == g(120).path"
+          # the fork does not rename the module in the tests
+          - sed -i -E 's/^( *)import triton$/\1import tokenspeed_triton as triton/; s/^( *)from triton\b/\1from tokenspeed_triton/' python/test/conftest.py python/test/unit/tools/test_aot.py
+          # test suite essentially depends on availability of a physical GPU,
+          # see https://github.com/triton-lang/triton/issues/466;
+          # run a test that does not require a GPU but checks
+          # if triton.compile() works
+          - TRITON_INTERPRET=1 pytest -v python/test/unit/tools/test_aot.py::test_ttgir_to_asm
+
+  # Proton (the profiler) is distributed separately by the fork too. It needs
+  # neither LLVM nor libtriton to build, so it does not inherit llvm-build.
+  - package:
+      name: tokenspeed-proton
+
+    build:
+      script: build_proton
+      string: cuda${{ cuda_compiler_version | version_to_buildstring }}py${{ python | version_to_buildstring }}h${{ hash }}_${{ build_number }}
+
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - ninja
+        - cmake
+        - if: build_platform != target_platform
+          then:
+            - python
+            - cross-python_${{ target_platform }}
+      host:
+        - python
+        - nanobind
+        - pip
+        - setuptools
+        - nlohmann_json
+        - cuda-cupti-dev
+        - cuda-cudart-dev
+        - cuda-version ${{ cuda_compiler_version }}.*
+      run:
+        - python
+        - ${{ pin_subpackage('tokenspeed-triton', exact=True) }}
+        # libcupti.so is dlopen()ed by its unversioned name
+        - cuda-cupti-dev
+      ignore_run_exports:
+        from_package:
+          # only cuda.h is used, for the CUPTI headers
+          - cuda-cudart-dev
+
+    tests:
+      - package_contents:
+          bin:
+            exists:
+              - tokenspeed-proton
+              - tokenspeed-proton-viewer
+            not_exists:
+              # would clobber the triton package (renamed by patch 0009)
+              - proton
+              - proton-viewer
+          files:
+            exists:
+              - "**/site-packages/tokenspeed_triton/_C/libproton*.so"
+              - "**/site-packages/tokenspeed_triton/profiler/__init__.py"
+            not_exists:
+              - "**/site-packages/triton/**"
+      - python:
+          imports:
+            - tokenspeed_triton.profiler
+          pip_check: true
+      - requirements:
+          run:
+            # its profiler should coexist with this one
+            - triton
+        script:
+          - python -c "from importlib.metadata import version; assert version('tokenspeed-proton') == '${{ version }}'"
+          - python -c "import triton.profiler, tokenspeed_triton.profiler"
+          - python -c "import tokenspeed_triton.profiler, triton.profiler"
+          # the viewer needs pandas and llnl-hatchet, which are optional upstream too
+          - tokenspeed-proton --help
+
+    about:
+      summary: Proton profiler for tokenspeed-triton
+      license: MIT
+      license_file: LICENSE
+
+about:
+  homepage: https://github.com/lightseekorg/triton
+  summary: Triton language and compiler, vendored for TokenSpeed
+  description: |
+    Downstream release of the Triton language and compiler for TokenSpeed. The
+    Python module is renamed to `tokenspeed_triton`, so that it can be installed
+    in parallel to the `triton` version that PyTorch depends on.
+  # LLVM is linked statically
+  license: MIT AND Apache-2.0 WITH LLVM-exception
+  license_file:
+    - LICENSE
+    - llvm-project/llvm/LICENSE.TXT
+  documentation: https://triton-lang.org/
+  repository: https://github.com/lightseekorg/triton
+
+extra:
+  feedstock-name: tokenspeed-triton
+  recipe-maintainers:
+    - shermansiu
+    - conda-forge/triton
