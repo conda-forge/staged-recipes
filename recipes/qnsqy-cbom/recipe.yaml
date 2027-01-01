@@ -1,0 +1,75 @@
+schema_version: 1
+
+context:
+  version: "1.2.0"
+
+package:
+  name: qnsqy-cbom
+  version: ${{ version }}
+
+source:
+  url: https://github.com/quantumsequrity/qnsqy-cbom/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 79b0e3d737e13f43e5e2b9f0ac13fc3ab28810e3aeea43e40b03a82d016bf9fc
+
+build:
+  number: 0
+  script:
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    content:
+      - cargo-bundle-licenses --format yaml --output ./THIRDPARTY.yml
+      - if: unix
+        then:
+          - cargo auditable install --locked --no-track --bins --root ${{ PREFIX }} --path .
+          - mkdir -p $PREFIX/share/man/man1 $PREFIX/share/bash-completion/completions $PREFIX/share/zsh/site-functions $PREFIX/share/fish/vendor_completions.d
+          - cp packaging/qnsqy-cbom.1 $PREFIX/share/man/man1/
+          - cp packaging/completions/qnsqy-cbom.bash $PREFIX/share/bash-completion/completions/qnsqy-cbom
+          - cp packaging/completions/_qnsqy-cbom $PREFIX/share/zsh/site-functions/
+          - cp packaging/completions/qnsqy-cbom.fish $PREFIX/share/fish/vendor_completions.d/
+        else:
+          - cargo auditable install --locked --no-track --bins --root %LIBRARY_PREFIX% --path .
+
+requirements:
+  build:
+    - ${{ compiler('rust') }}
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - cargo-auditable
+    - cargo-bundle-licenses
+
+tests:
+  - script:
+      - qnsqy-cbom --version
+      - qnsqy-cbom scan --help
+      - qnsqy-cbom scan . --quiet --output list.cbom.json
+      - qnsqy-cbom validate list.cbom.json
+  - package_contents:
+      bin:
+        - qnsqy-cbom
+      files:
+        - if: unix
+          then:
+            - share/man/man1/qnsqy-cbom.1
+            - share/bash-completion/completions/qnsqy-cbom
+            - share/zsh/site-functions/_qnsqy-cbom
+            - share/fish/vendor_completions.d/qnsqy-cbom.fish
+
+about:
+  homepage: https://github.com/quantumsequrity/qnsqy-cbom
+  repository: https://github.com/quantumsequrity/qnsqy-cbom
+  documentation: https://github.com/quantumsequrity/qnsqy-cbom/blob/main/docs/GUIDE.md
+  summary: Finds the cryptography in files, programs, images and code and writes a CBOM, offline
+  description: |
+    qnsqy-cbom scans a server, an archive, a container image or program code and
+    writes a Cryptography Bill of Materials (CBOM) in CycloneDX or SPDX. For each
+    algorithm, certificate, key and protocol setting it says where it is, whether
+    it is classical or post-quantum, and what to use instead.
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - NOTICE
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - quantumsequrity
