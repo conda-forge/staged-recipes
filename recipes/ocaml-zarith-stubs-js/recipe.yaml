@@ -1,0 +1,81 @@
+schema_version: 1
+
+context:
+  # Snapshot: v0.17.0, the latest tag, has no wasm_of_ocaml runtime.
+  # Move to the release once v0.18 is tagged (janestreet/zarith_stubs_js#16).
+  version: "0.18.0.dev20260515"
+  commit: c8e2e3eb062eee373625f9aecca88168103e4e93
+  build_number: 0
+
+  library: ${{ "Library/" if not unix else "" }}
+  # ocaml_win-64 ships gcc_* and vs_* at the same version/build; name the track.
+  c_toolchain: ${{ "" if unix else c_compiler ~ "_*" }}
+
+package:
+  name: ocaml-zarith-stubs-js
+  version: ${{ version }}
+
+source:
+  url: https://github.com/janestreet/zarith_stubs_js/archive/${{ commit }}.tar.gz
+  sha256: 9eb047cb5287e93d1619b56a97148ba0dd0ab86f80bee726985a019ecfe6cb63
+
+build:
+  number: ${{ build_number }}
+  string: ${{ c_compiler ~ "_" if not unix }}h${{ hash }}_${{ build_number }}
+  script:
+    - if: unix
+      then:
+        - dune build --profile=release -p zarith_stubs_js @install
+        - dune install --prefix="${PREFIX}" --libdir="${PREFIX}/lib/ocaml" --docdir="${PREFIX}/share/doc" zarith_stubs_js
+      else:
+        # dune's shared cache trips over mixed path separators on windows
+        - set DUNE_CACHE=disabled
+        - dune build --profile=release -p zarith_stubs_js @install
+        - if errorlevel 1 exit 1
+        - dune install --prefix="%LIBRARY_PREFIX%" --libdir="%LIBRARY_PREFIX%\lib\ocaml" --docdir="%LIBRARY_PREFIX%\share\doc" zarith_stubs_js
+        - if errorlevel 1 exit 1
+
+requirements:
+  build:
+    - ${{ compiler("ocaml") }}
+    - if: not unix and c_compiler == "gcc"
+      then:
+        - ${{ stdlib("m2w64_c") }}
+        - ${{ compiler("m2w64_c") }}
+      else:
+        - ${{ stdlib("c") }}
+        - ${{ compiler("c") }}
+    # compiler("ocaml") renders no toolchain track; name it on windows
+    - if: not unix
+      then:
+        - ocaml_${{ target_platform }} ${{ ocaml_compiler_version }}.* ${{ c_toolchain }}
+    - ocaml-dune >=3.17
+  host:
+    - ocaml ${{ ocaml_compiler_version }}.*
+    # the noarch ocaml metapackage does not pin the windows toolchain track
+    - if: not unix
+      then:
+        - ocaml_${{ target_platform }} ${{ ocaml_compiler_version }}.* ${{ c_toolchain }}
+
+tests:
+  # Running the stubs needs js_of_ocaml and wasm_of_ocaml, not on conda-forge yet.
+  - package_contents:
+      files:
+        - ${{ library }}lib/ocaml/zarith_stubs_js/META
+        - ${{ library }}lib/ocaml/zarith_stubs_js/zarith_stubs_js.cma
+        - ${{ library }}lib/ocaml/zarith_stubs_js/runtime.js
+        - ${{ library }}lib/ocaml/zarith_stubs_js/runtime.wat
+
+about:
+  homepage: https://github.com/janestreet/zarith_stubs_js
+  repository: https://github.com/janestreet/zarith_stubs_js
+  summary: JavaScript and WebAssembly stubs for the Zarith library
+  description: |
+    Implements the Zarith C stubs in JavaScript and WebAssembly, for OCaml
+    programs compiled with js_of_ocaml or wasm_of_ocaml.
+  license: MIT
+  license_file: LICENSE.md
+
+extra:
+  recipe-maintainers:
+    - ManuelLerchner
