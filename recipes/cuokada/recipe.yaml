@@ -1,0 +1,127 @@
+# the conda-forge recipe of cuokada, from a tagged release; see README.md
+#
+# Copyright (c) 2026 California Institute of Technology, MIT License; see LICENSE
+
+schema_version: 1
+
+context:
+  name: cuokada
+  version: "0.1.1"
+  # cuda builds get a higher build number so that they are preferred where the
+  # __cuda virtual package (an NVIDIA driver) is available; cpu builds otherwise
+  build_number: ${{ 100 if cuda_compiler_version != "None" else 0 }}
+  build_prefix: ${{ "cuda" ~ (cuda_compiler_version | version_to_buildstring) if cuda_compiler_version != "None" else "cpu" }}
+  cuda_option: ${{ "-Ccmake.define.CUOKADA_CUDA=ON -Ccmake.define.CMAKE_CUDA_ARCHITECTURES=all-major" if cuda_compiler_version != "None" else "-Ccmake.define.CUOKADA_CUDA=OFF" }}
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://github.com/earthdef/cuOkada/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 20010c137a7cea7c698df7e63a23aca849ed405a736f1f13550633af62250b5e
+
+build:
+  number: ${{ build_number }}
+  string: ${{ build_prefix }}_py${{ python | version_to_buildstring }}h${{ hash }}_${{ build_number }}
+  skip: win
+  script:
+    env:
+      CMAKE_GENERATOR: Ninja
+    content:
+      - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation ${{ cuda_option }}
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - pybind11
+    - ${{ compiler('cxx') }}
+    - ${{ compiler('fortran') }}
+    - ${{ stdlib('c') }}
+    - if: cuda_compiler_version != "None"
+      then: ${{ compiler('cuda') }}
+    - cmake >=3.24
+    - ninja
+  # the fortran module ships as source and .mod, nothing links libgfortran
+  ignore_run_exports:
+    from_package:
+      - ${{ compiler('fortran') }}
+  host:
+    - python
+    - pip
+    - scikit-build-core >=0.10
+    - pybind11 >=2.12
+    - if: linux
+      then: libgomp
+    - if: osx
+      then: llvm-openmp
+    - if: cuda_compiler_version != "None"
+      then:
+        - cuda-version ${{ cuda_compiler_version }}.*
+        - cuda-cudart-dev
+  run:
+    - python
+    - numpy
+    - if: cuda_compiler_version != "None"
+      then: __cuda
+
+tests:
+  - python:
+      imports:
+        - cuokada
+      pip_check: true
+  - package_contents:
+      lib:
+        - cuokada
+      include:
+        - cuokada/cuokada.h
+        - cuokada/kernels.h
+        - cuokada/cuokada.f90
+  - files:
+      source:
+        - tests/
+    requirements:
+      run:
+        - pytest
+        - numpy
+        - cutde
+    script:
+      - if: cuda_compiler_version != "None"
+        then: python -c "import cuokada; assert cuokada.has_cuda()"
+        else: python -c "import cuokada; assert not cuokada.has_cuda()"
+      - pytest -v tests
+  # the c library and the fortran module, as a c or fortran code would use them
+  - files:
+      source:
+        - tests/test_capi.c
+        - tests/test_fortran.f90
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ compiler('fortran') }}
+    script:
+      - $CC tests/test_capi.c -o test_capi -I$PREFIX/include -L$PREFIX/lib -Wl,-rpath,$PREFIX/lib -lcuokada -lm
+      - ./test_capi
+      - $FC $PREFIX/include/cuokada/cuokada.f90 tests/test_fortran.f90 -o test_fortran -L$PREFIX/lib -Wl,-rpath,$PREFIX/lib -lcuokada
+      - ./test_fortran
+
+about:
+  homepage: https://github.com/earthdef/cuOkada
+  license: MIT
+  license_file: LICENSE
+  summary: Elastic dislocation Green's functions on the CPU (OpenMP) and the GPU (CUDA)
+  description: |
+    cuokada computes the displacements and strains of rectangular (Okada 1992) and
+    triangular (Nikkhoo and Walter 2015) dislocations in an elastic half space, in
+    double or single precision, from Python, C, C++, CUDA and Fortran. The cpu
+    variant has the OpenMP backend; the cuda variant has both the OpenMP and the
+    CUDA backends.
+  repository: https://github.com/earthdef/cuOkada
+  documentation: https://github.com/earthdef/cuOkada/blob/main/README.md
+
+extra:
+  recipe-maintainers:
+    - lijun99
