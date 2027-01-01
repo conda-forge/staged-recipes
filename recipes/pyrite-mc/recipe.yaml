@@ -1,0 +1,245 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json
+schema_version: 1
+
+context:
+  version: "0.43.0"
+  python_min: "3.13"
+
+recipe:
+  name: pyrite-mc
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/p/pyrite-mc/pyrite_mc-${{ version }}.tar.gz
+  sha256: c1a0baf2036c513f6c89cc89bfb537c3080f2483eee16267f824697533a6d03b
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: pyrite-mc
+    build:
+      noarch: python
+      script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+      python:
+        entry_points:
+          - pyrite = pyrite.cli:main
+          - pyrite-dev = pyrite._dev:main
+    requirements:
+      host:
+        - python ${{ python_min }}.*
+        - hatchling
+        - pip
+      run:
+        - python >=${{ python_min }}
+        # conda-forge supplies an empty backport on Python 3.14 and newer.
+        - backports.zstd >=1.7
+        - click >=8.4.1
+        - easygdf >=2.1.1,<3
+        - endf-parserpy >=0.17.0
+        - gemmi >=0.7.5,<0.8
+        - h5py >=3.16.0
+        - mpmath >=1.3,<2
+        - numba >=0.61
+        - numpy >=2.2
+        - pandas >=3.0.3
+        - pint >=0.26,<0.27
+        - platformdirs >=4.9
+        - polars >=1.44.2
+        - psutil >=7.2.2
+        # Solvers can fall back to XrayDB 4.6.2 build 0, which omits pyshortcuts.
+        - pyshortcuts >=1.9.12
+        # pyrite-dev imports yaml even for --help.
+        - pyyaml
+        - scipy >=1.17.1
+        - tabulate >=0.10.0
+        - textual >=8.2.8,<9
+        - threadpoolctl >=3.5
+        - tomlkit >=0.13
+        - tqdm >=4.68.2
+        - wcwidth >=0.9.5
+        - xraydb >=4.6.2
+    tests:
+      - package_contents:
+          files:
+            - site-packages/pyrite/data/catalog/catalog.toml
+            - site-packages/pyrite/apps/_design.css
+            - site-packages/pyrite/validation/reference_data/external_brem/v1/*.csv
+            - site-packages/pyrite_mc-*.dist-info/licenses/LICENSE.txt
+            - site-packages/pyrite_mc-*.dist-info/licenses/docs/development/licenses/THIRD-PARTY-NOTICES.md
+      - python:
+          imports:
+            - pyrite
+            - pyrite.materials
+            - pyrite.runs.scan
+          pip_check: true
+          python_version:
+            - ${{ python_min }}.*
+            - "3.14.*"
+      - requirements:
+          run:
+            - python ${{ python_min }}.*
+        script:
+          - pyrite --version
+          - pyrite run --help
+          - pyrite tui --help
+          - pyrite-dev --help
+          - python -c "from importlib.metadata import version; import pyrite; assert pyrite.__version__ == version('pyrite-mc') == '${{ version }}'"
+          - python -c "from pyrite.materials import CATALOG; assert 'hopg' in CATALOG.profile_materials('standard')"
+
+  - package:
+      name: pyrite-mc-dask
+    build:
+      noarch: generic
+    requirements:
+      run:
+        - ${{ pin_subpackage('pyrite-mc', exact=True) }}
+        - distributed >=2025.1
+        - dask-jobqueue >=0.9
+    tests:
+      - python:
+          imports:
+            - pyrite.execution.dask
+            - distributed
+            - dask_jobqueue
+          pip_check: true
+          python_version: ${{ python_min }}.*
+
+  - package:
+      name: pyrite-mc-optimization
+    build:
+      noarch: generic
+    requirements:
+      run:
+        - ${{ pin_subpackage('pyrite-mc', exact=True) }}
+        - optuna >=5.0,<6
+    tests:
+      - python:
+          imports:
+            - pyrite.optimization
+            - optuna
+          pip_check: true
+          python_version: ${{ python_min }}.*
+
+  - package:
+      name: pyrite-mc-openpmd
+    build:
+      noarch: generic
+    requirements:
+      run:
+        - ${{ pin_subpackage('pyrite-mc', exact=True) }}
+        - openpmd-beamphysics >=0.18,<0.19
+    tests:
+      - python:
+          imports:
+            - pyrite
+            - beamphysics
+          pip_check: true
+          python_version: ${{ python_min }}.*
+
+  - package:
+      name: pyrite-mc-plots
+    build:
+      noarch: generic
+    requirements:
+      run:
+        - ${{ pin_subpackage('pyrite-mc', exact=True) }}
+        - datashader >=0.19.1
+        - imageio >=2.37.4
+        - imageio-ffmpeg >=0.6.0
+        - python-kaleido >=1.3.0
+        - matplotlib-base >=3.11.0
+        - plotly >=6.8.0
+    tests:
+      - python:
+          imports:
+            - pyrite.plots.mpl
+            - pyrite.plots.plotly
+            - datashader
+            - imageio
+            - imageio_ffmpeg
+            - kaleido
+            - matplotlib
+            - plotly
+          pip_check: true
+          python_version: ${{ python_min }}.*
+
+  - package:
+      name: pyrite-mc-apps
+    build:
+      noarch: generic
+    requirements:
+      run:
+        - ${{ pin_subpackage('pyrite-mc-plots', exact=True) }}
+        - anywidget >=0.11.0
+        - marimo >=0.26.1,<0.27
+    tests:
+      - python:
+          imports:
+            - pyrite.apps
+            - anywidget
+            - marimo
+          pip_check: true
+          python_version: ${{ python_min }}.*
+      - requirements:
+          run:
+            - python ${{ python_min }}.*
+        script:
+          - pyrite app analysis launch --smoke
+
+  - package:
+      name: pyrite-mc-intel
+    build:
+      skip: target_platform not in ["linux-64", "win-64"]
+    requirements:
+      run:
+        - ${{ pin_subpackage('pyrite-mc', exact=True) }}
+        - dpctl >=0.22.1
+        - dpnp >=0.20.0
+    tests:
+      - python:
+          imports:
+            - pyrite
+            - dpctl
+            - dpnp
+          pip_check: true
+          python_version: ${{ python_min }}.*
+
+  - package:
+      name: pyrite-mc-ferrite
+    build:
+      skip: target_platform not in ["linux-64", "win-64"]
+    requirements:
+      run:
+        - ${{ pin_subpackage('pyrite-mc', exact=True) }}
+        - pyrite-ferrite ==0.2.0
+    tests:
+      - python:
+          imports:
+            - pyrite
+            - _pyrite_ferrite
+          pip_check: true
+          python_version: ${{ python_min }}.*
+      - requirements:
+          run:
+            - python ${{ python_min }}.*
+        script:
+          - python -c "from pyrite._native_cpu import load_native_cpu; assert load_native_cpu(force=True).abi_version() == 1"
+          - pyrite doctor
+
+about:
+  homepage: https://github.com/Quantum-Light-Matter-Cooperative-QLMC/pyrite
+  repository: https://github.com/Quantum-Light-Matter-Cooperative-QLMC/pyrite
+  documentation: https://pyrite.readthedocs.io/
+  summary: Monte Carlo electron transport and X-ray emission in crystalline and amorphous solids
+  license: LicenseRef-UCLA-Academic-Software AND BSD-3-Clause AND CC0-1.0
+  license_file:
+    - LICENSE.txt
+    - docs/development/licenses/THIRD-PARTY-NOTICES.md
+
+extra:
+  feedstock-name: pyrite-mc
+  recipe-maintainers:
+    - a-amador
+    - NFar20
