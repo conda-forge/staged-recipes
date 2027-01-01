@@ -1,0 +1,77 @@
+schema_version: 1
+
+context:
+  version: "7.25"
+
+package:
+  name: pglast
+  version: ${{ version }}
+
+source:
+  # Use the GitHub tag archive rather than the PyPI sdist: the sdist bundles
+  # files from the libpg_query submodule (which setup.py puts on include_dirs),
+  # whereas the GitHub archive leaves the submodule directory empty so the
+  # build cleanly uses the libpg-query conda package.
+  url: https://github.com/lelit/pglast/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 2e7db94f91428d87aac04cbd250ec9f2af40c45e5ee7e06a1acf7aa2c1a7e06b
+  patches:
+    - devendor-libpg_query.patch
+
+build:
+  number: 0
+  # libpg-query is not built for Windows.
+  skip:
+    - win
+  script: build.sh
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - cython
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+  host:
+    - python
+    - pip
+    - setuptools
+    - cython
+    - libpg-query
+    - protobuf-c  # devendored
+  run:
+    - python
+    - ${{ pin_compatible('protobuf-c', upper_bound='x') }}
+
+tests:
+  - python:
+      imports:
+        - pglast
+        - pglast.parser
+      pip_check: true
+  - script:
+      # Exercise the compiled parser extension and the CLI entry point.
+      - python -c "from pglast import parse_sql; assert parse_sql('SELECT 1')"
+      # scan() decodes token kinds through libprotobuf-c.
+      - python -c "from pglast.parser import scan; assert scan('SELECT 1')[0].name == 'SELECT'"
+      - pgpp --help
+
+about:
+  summary: PostgreSQL Languages AST and statements prettifier
+  description: |
+    pglast is a Python library that exposes the real PostgreSQL parser (via
+    libpg_query) as an abstract syntax tree, and can reformat / prettify SQL
+    statements from that tree. It also ships a `pgpp` command line tool.
+  # Upstream ships no license file (the license is only declared in metadata
+  # and source headers), so the canonical GPL-3.0 text is provided alongside
+  # this recipe.
+  license: GPL-3.0-or-later
+  license_file: LICENSE
+  homepage: https://github.com/lelit/pglast
+  repository: https://github.com/lelit/pglast
+  documentation: https://pglast.readthedocs.io/
+
+extra:
+  recipe-maintainers:
+    - tdsmith
