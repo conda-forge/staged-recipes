@@ -1,0 +1,66 @@
+context:
+  version: "0.1.0"
+
+package:
+  name: crewai-crossly
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/c/crewai-crossly/crewai_crossly-${{ version }}.tar.gz
+  sha256: 38e88ed84d7f0671f5ec12b0cf41739af3bec17206e0204262a16f1f4027ad39
+
+build:
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  number: 0
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - hatchling >=1.25
+  run:
+    - python >=${{ python_min }}
+    - crewai
+    - httpx >=0.25.0,<1.0.0
+    - pydantic >=2.7.4,<3.0.0
+
+tests:
+  - if: unix
+    then:
+      - python:
+          imports:
+            - crewai_crossly
+          # pip check fails on crewai-cli (a dependency of crewai): its metadata requires
+          # the PyPI distribution "uv", and the conda-forge uv package ships no dist-info.
+          pip_check: false
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+  # On the Windows CI image, importing crewai itself fails before our code runs: crewai resolves the
+  # local application-data folder at import time (crewai_core/paths.py, SHGetFolderPathW) and the
+  # folder does not exist in the test sandbox. So on Windows only check that the module is installed.
+  - if: win
+    then:
+      - script:
+          - python -c "import importlib.util as u; assert u.find_spec('crewai_crossly') is not None"
+        requirements:
+          run:
+            - python
+
+about:
+  homepage: https://crossly.net
+  summary: CrewAI tools for Crossly, the crosslisting and inventory platform for resellers
+  description: |
+    Tools that let a CrewAI agent work with Crossly, a crosslisting and inventory
+    platform for resellers: search, crosspost and delist listings, manage
+    inventory, ship orders, answer offers and read sales across eBay, Poshmark,
+    Mercari, Depop and other marketplaces.
+  license: MIT
+  license_file: LICENSE
+  documentation: https://crossly.net/docs/api-quickstart
+  repository: https://github.com/crossly-dev/crewai-crossly
+
+extra:
+  recipe-maintainers:
+    - crosslyethan
