@@ -1,0 +1,420 @@
+From 39e53a5180fb02a8c56600d55549bd771de48549 Mon Sep 17 00:00:00 2001
+From: Kolen Cheung <10970208+ickc@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 14:54:27 +0000
+Subject: [PATCH 5/5] Update tests for python 3.12, numpy 2, iris >=3.10 and
+ pytest 9
+
+- New messages: abstract classes and pathlib (python 3.12), argparse
+  choices (unquoted), numpy 2 scalar reprs, MeshXY repr.
+- Mock.called_once() is an error on python 3.12: use assert_called_once().
+- Mocked regridders carry an esmf_regrid Method, not a string.
+- parametrize needs a collection (pytest 9).
+- iris no longer emits the datum FutureWarning: drop the test that asks
+  for its filter to be removed, and the filter.
+- Ignore import-time deprecations raised by iris.tests and by
+  esmf_regrid.experimental.unstructured_scheme.
+---
+ lib/ugants/tests/abc/test_Application.py        | 13 +++++++------
+ lib/ugants/tests/analysis/fill/test_FillABC.py  |  5 ++++-
+ .../generic/test_UnstructuredFilterABC.py       |  8 ++++----
+ lib/ugants/tests/io/load/test_ugrid.py          | 17 +----------------
+ lib/ugants/tests/io/save/test_mesh.py           | 10 ++++++++--
+ lib/ugants/tests/io/save/test_ugrid.py          | 10 ++++++++--
+ lib/ugants/tests/io/test_xios.py                | 10 +++++-----
+ lib/ugants/tests/mask/test_mask.py              |  2 +-
+ .../applications/test_MeshToGridRegrid.py       |  5 +++--
+ .../test_cube_subset_latitude_bounds.py         |  3 ++-
+ .../tests/regrid/command_line/test_Regrid.py    |  5 +++--
+ .../command_line/test_Regrid_Mesh_To_Mesh.py    |  2 +-
+ lib/ugants/tests/test_stock.py                  |  6 ++++--
+ pyproject.toml                                  |  9 ++++++---
+ 14 files changed, 57 insertions(+), 48 deletions(-)
+
+diff --git a/lib/ugants/tests/abc/test_Application.py b/lib/ugants/tests/abc/test_Application.py
+index 65cc6d5..444d26b 100644
+--- a/lib/ugants/tests/abc/test_Application.py
++++ b/lib/ugants/tests/abc/test_Application.py
+@@ -121,7 +121,7 @@ $"""  # noqa: E501
+         actual_stderr = buffer.getvalue()
+         expected_stderr = re.compile(
+             "error: argument --scheme: invalid choice: 'nearest' "
+-            r"\(choose from 'conservative', 'bilinear'\)"
++            r"\(choose from '?conservative'?, '?bilinear'?\)"
+         )
+         assert expected_stderr.search(actual_stderr)
+ 
+@@ -229,23 +229,24 @@ class TestAbstractMethods:
+     def test_no_init_or_run_fails(self):
+         with pytest.raises(
+             TypeError,
+-            match="Can't instantiate abstract class NoAbstractMethods with abstract "
+-            "methods __init__, run",
++            match="Can't instantiate abstract class NoAbstractMethods without an "
++            "implementation for abstract methods '__init__', 'run'",
+         ):
+             NoAbstractMethods()
+ 
+     def test_no_init_fails(self):
+         with pytest.raises(
+             TypeError,
+-            match="Can't instantiate abstract class NoInit with abstract "
+-            "method __init__",
++            match="Can't instantiate abstract class NoInit without an implementation "
++            "for abstract method '__init__'",
+         ):
+             NoInit()
+ 
+     def test_no_run_fails(self):
+         with pytest.raises(
+             TypeError,
+-            match="Can't instantiate abstract class NoRun with abstract method run",
++            match="Can't instantiate abstract class NoRun without an implementation "
++            "for abstract method 'run'",
+         ):
+             NoRun()
+ 
+diff --git a/lib/ugants/tests/analysis/fill/test_FillABC.py b/lib/ugants/tests/analysis/fill/test_FillABC.py
+index 936c9d9..b51a4bc 100644
+--- a/lib/ugants/tests/analysis/fill/test_FillABC.py
++++ b/lib/ugants/tests/analysis/fill/test_FillABC.py
+@@ -4,6 +4,7 @@
+ # See LICENSE.txt in the root of the repository for full licensing details.
+ """Tests for the :class:`ugants.analysis.fill.FillABC` class."""
+ 
++import re
+ from unittest import mock
+ 
+ import numpy as np
+@@ -71,7 +72,9 @@ class TestValidateTargetMask:
+         """Test that a ValueError is raised if a value other than 0 or 1 is in target mask."""  # noqa: E501
+         sample_target_mask.data[0] = 2
+         with pytest.raises(
+-            ValueError, match="Unexpected values in target mask, got {0, 2}."
++            ValueError, match=re.escape(
++                "Unexpected values in target mask, got {np.int64(0), np.int64(2)}."
++            ),
+         ):
+             DummyConcreteFill(sample_data, sample_target_mask)
+ 
+diff --git a/lib/ugants/tests/filter/generic/test_UnstructuredFilterABC.py b/lib/ugants/tests/filter/generic/test_UnstructuredFilterABC.py
+index 0a5cdc2..53dc559 100644
+--- a/lib/ugants/tests/filter/generic/test_UnstructuredFilterABC.py
++++ b/lib/ugants/tests/filter/generic/test_UnstructuredFilterABC.py
+@@ -208,7 +208,7 @@ class TestFilterBadCallArgs:
+ 
+         expected = (
+             'ValueError(\'Input cube mesh "None" does not match '
+-            r"""the original filter mesh, "<Mesh: \'example_mesh\'>".')"""
++            r"""the original filter mesh, "<MeshXY: \'example_mesh\'>".')"""
+         )
+         assert repr(error.value) == expected
+ 
+@@ -238,8 +238,8 @@ class TestFilterBadCallArgs:
+             filter_instance(other_mesh_cube)
+ 
+         expected = (
+-            r"""ValueError('Input cube mesh "<Mesh: \'other\'>" does not match """
+-            r"""the original filter mesh, "<Mesh: \'example_mesh\'>".')"""
++            r"""ValueError('Input cube mesh "<MeshXY: \'other\'>" does not match """
++            r"""the original filter mesh, "<MeshXY: \'example_mesh\'>".')"""
+         )
+         assert repr(error.value) == expected
+ 
+@@ -316,7 +316,7 @@ class TestFilterBadInnerResults:
+ 
+         expected = (
+             'ValueError("Inner-filter call returned a cube of a different mesh to the '
+-            """input : <Mesh: 'other'> != <Mesh: 'example_mesh'>.")"""
++            """input : <MeshXY: 'other'> != <MeshXY: 'example_mesh'>.")"""
+         )
+         assert repr(error.value) == expected
+ 
+diff --git a/lib/ugants/tests/io/load/test_ugrid.py b/lib/ugants/tests/io/load/test_ugrid.py
+index d2364fa..2bacc5a 100644
+--- a/lib/ugants/tests/io/load/test_ugrid.py
++++ b/lib/ugants/tests/io/load/test_ugrid.py
+@@ -6,7 +6,7 @@ from tempfile import NamedTemporaryFile
+ 
+ import iris.exceptions
+ import pytest
+-from iris import Constraint, load_cube
++from iris import Constraint
+ from iris.coords import DimCoord
+ from iris.cube import CubeList
+ 
+@@ -15,21 +15,6 @@ from ugants.io.load import ugrid
+ from ugants.tests import get_data_path
+ 
+ 
+-def tests_no_datum_warning():
+-    """Tests that an iris datum warning is raised when data is loaded.
+-
+-    Test for future behaviour: https://github.com/MetOffice/UG-ANTS/issues/39
+-    When this test fails, remove the iris datum warning filter.
+-    """
+-    datum_warning = "Ignoring a datum in netCDF load for consistency with existing behaviour. In a future version of Iris, this datum will be applied. To apply the datum when loading, use the iris.FUTURE.datum_support flag."  # noqa: E501
+-    with pytest.warns(FutureWarning, match=datum_warning) as warnings_given:
+-        load_cube(get_data_path("non_ugrid_data.nc"))
+-        if not warnings_given:
+-            pytest.fail(
+-                "Remove iris datum warning filter https://github.com/MetOffice/UG-ANTS/issues/39"
+-            )
+-
+-
+ def test_ugrid_sample_load():
+     ugrid_sample = ugrid(get_data_path("data_C4.nc"))
+     assert isinstance(ugrid_sample, CubeList)
+diff --git a/lib/ugants/tests/io/save/test_mesh.py b/lib/ugants/tests/io/save/test_mesh.py
+index ec1c51e..9c6c958 100644
+--- a/lib/ugants/tests/io/save/test_mesh.py
++++ b/lib/ugants/tests/io/save/test_mesh.py
+@@ -420,14 +420,20 @@ class TestFilepaths:
+         filepath2 = temporary_filepaths_function(suffix="*.nc")
+         assert filepath1 != filepath2
+         multiple_paths = [filepath1, filepath2]
+-        message = "expected str, bytes or os.PathLike object, not list"
++        message = (
++            "argument should be a str or an os.PathLike object where __fspath__ "
++            "returns a str, not 'list'"
++        )
+         with pytest.raises(TypeError, match=message):
+             save_mesh(testmesh, multiple_paths)
+ 
+     def test_unpathlike__fails(self):
+         # Effectively, the same error as list-of-paths.
+         testmesh = sample_mesh()
+-        message = "expected str, bytes or os.PathLike object, not NoneType"
++        message = (
++            "argument should be a str or an os.PathLike object where __fspath__ "
++            "returns a str, not 'NoneType'"
++        )
+         with pytest.raises(TypeError, match=message):
+             save_mesh(testmesh, None)
+ 
+diff --git a/lib/ugants/tests/io/save/test_ugrid.py b/lib/ugants/tests/io/save/test_ugrid.py
+index a7b6521..8941d24 100644
+--- a/lib/ugants/tests/io/save/test_ugrid.py
++++ b/lib/ugants/tests/io/save/test_ugrid.py
+@@ -617,7 +617,10 @@ class TestFilepaths:
+         multiple_paths = [filepath1, filepath2]
+         with pytest.raises(TypeError) as error:
+             save_ugrid(testcube, multiple_paths)
+-        message = "expected str, bytes or os.PathLike object, not list"
++        message = (
++            "argument should be a str or an os.PathLike object where __fspath__ "
++            "returns a str, not 'list'"
++        )
+         assert str(error.value) == message
+ 
+     def test_unpathlike__fails(self, temporary_filepaths_function):
+@@ -625,7 +628,10 @@ class TestFilepaths:
+         testcube = sample_mesh_cube()
+         with pytest.raises(TypeError) as error:
+             save_ugrid(testcube, None)
+-        message = "expected str, bytes or os.PathLike object, not NoneType"
++        message = (
++            "argument should be a str or an os.PathLike object where __fspath__ "
++            "returns a str, not 'NoneType'"
++        )
+         assert str(error.value) == message
+ 
+ 
+diff --git a/lib/ugants/tests/io/test_xios.py b/lib/ugants/tests/io/test_xios.py
+index a449e82..079d5a9 100644
+--- a/lib/ugants/tests/io/test_xios.py
++++ b/lib/ugants/tests/io/test_xios.py
+@@ -148,7 +148,7 @@ class TestConvertToXIOS:
+             "ugants.io.xios_command_line.ConvertToXIOS.apply_long_name_workaround"
+         ) as mock_long_name_workaround:
+             converter.run()
+-        assert mock_long_name_workaround.called_once()
++        mock_long_name_workaround.assert_called_once()
+ 
+     def test_run_calls_online_operation_workaround(self, cast_to_single):
+         cube = ugants.tests.stock.mesh_cube()
+@@ -157,7 +157,7 @@ class TestConvertToXIOS:
+             "ugants.io.xios_command_line.ConvertToXIOS.apply_online_operation_workaround"
+         ) as mock_online_operation_workaround:
+             converter.run()
+-        assert mock_online_operation_workaround.called_once()
++        mock_online_operation_workaround.assert_called_once()
+ 
+     def test_run_calls_apply_dimension_order_workaround(self, cast_to_single):
+         cube = ugants.tests.stock.mesh_cube()
+@@ -166,7 +166,7 @@ class TestConvertToXIOS:
+             "ugants.io.xios_command_line.ConvertToXIOS.apply_dimension_order_workaround"
+         ) as mock_online_operation_workaround:
+             converter.run()
+-        assert mock_online_operation_workaround.called_once()
++        mock_online_operation_workaround.assert_called_once()
+ 
+     def test_dimension_order_workaround_on_disk(
+         self, cast_to_single, temporary_filepaths_function
+@@ -256,7 +256,7 @@ class TestPrecision:
+         double_data_fill_value = dataset["double_data"]._FillValue
+         single_data_fill_value = dataset["single_data"]._FillValue
+ 
+-        assert double_data_fill_value == np.nan_to_num(np.NINF)
++        assert double_data_fill_value == np.nan_to_num(-np.inf)
+         assert single_data_fill_value == -np.float32(32768 * 32768)
+         assert not hasattr(dataset["integer_data"], "_FillValue")
+ 
+@@ -324,7 +324,7 @@ def test_get_fill_values():
+     )
+     cubes = iris.cube.CubeList([float64_cube, float32_cube, int64_cube, int32_cube])
+     expected_fill_values = [
+-        np.nan_to_num(np.NINF),
++        np.nan_to_num(-np.inf),
+         -np.float32(32768 * 32768),
+         None,
+         None,
+diff --git a/lib/ugants/tests/mask/test_mask.py b/lib/ugants/tests/mask/test_mask.py
+index bbd6cd1..ee3d431 100644
+--- a/lib/ugants/tests/mask/test_mask.py
++++ b/lib/ugants/tests/mask/test_mask.py
+@@ -83,7 +83,7 @@ class TestCLI:
+         actual_stderr = buffer.getvalue()
+         expected_stderr = re.compile(
+             "error: argument --mask-type: invalid choice: "
+-            r"'invalid_mask' \(choose from 'land', 'sea'\)"
++            r"'invalid_mask' \(choose from '?land'?, '?sea'?\)"
+         )
+         assert expected_stderr.search(actual_stderr)
+ 
+diff --git a/lib/ugants/tests/regrid/applications/test_MeshToGridRegrid.py b/lib/ugants/tests/regrid/applications/test_MeshToGridRegrid.py
+index 3b95c7f..94c79a4 100644
+--- a/lib/ugants/tests/regrid/applications/test_MeshToGridRegrid.py
++++ b/lib/ugants/tests/regrid/applications/test_MeshToGridRegrid.py
+@@ -12,6 +12,7 @@ from unittest import mock
+ 
+ import iris.cube
+ import pytest
++from esmf_regrid import check_method
+ from esmf_regrid.experimental.unstructured_scheme import (
+     MeshToGridESMFRegridder,
+ )
+@@ -106,7 +107,7 @@ class TestCLI:
+         actual_stderr = buffer.getvalue()
+         expected_stderr = re.compile(
+             "error: argument --horizontal-regrid-scheme: invalid choice: "
+-            r"'invalid_scheme' \(choose from 'conservative', 'bilinear', 'nearest'\)"
++            r"'invalid_scheme' \(choose from '?conservative'?, '?bilinear'?, '?nearest'?\)"
+         )
+         assert expected_stderr.search(actual_stderr)
+ 
+@@ -237,7 +238,7 @@ class TestWeightsCaching:
+             # due to empty mock values.
+             mock_regridder = mock.MagicMock(spec=MeshToGridESMFRegridder)
+             mock_regridder.mdtol = 0.0
+-            mock_regridder.method = "conservative"
++            mock_regridder.method = check_method("conservative")
+             mock_regridder.input_weights = input_weights
+ 
+             app = MeshToGridRegrid(
+diff --git a/lib/ugants/tests/regrid/band_utils/test_cube_subset_latitude_bounds.py b/lib/ugants/tests/regrid/band_utils/test_cube_subset_latitude_bounds.py
+index 573860c..17d6c8b 100644
+--- a/lib/ugants/tests/regrid/band_utils/test_cube_subset_latitude_bounds.py
++++ b/lib/ugants/tests/regrid/band_utils/test_cube_subset_latitude_bounds.py
+@@ -84,7 +84,8 @@ class TestLatitudeSubsetBounds:
+         with pytest.raises(
+             ValueError,
+             match=re.escape(
+-                "Coord bounds (-45.0, 45.0) do not enclose mesh bounds (0.0, 90.0)."
++                "Coord bounds (np.float64(-45.0), np.float64(45.0)) do not enclose "
++                "mesh bounds (np.float64(0.0), np.float64(90.0))."
+             ),
+         ):
+             cube_subset_latitude_bounds(mesh, coord, fraction=0.0)
+diff --git a/lib/ugants/tests/regrid/command_line/test_Regrid.py b/lib/ugants/tests/regrid/command_line/test_Regrid.py
+index 74868dd..1236b6a 100644
+--- a/lib/ugants/tests/regrid/command_line/test_Regrid.py
++++ b/lib/ugants/tests/regrid/command_line/test_Regrid.py
+@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, call
+ import iris
+ import numpy as np
+ import pytest
++from esmf_regrid import check_method
+ from iris.cube import CubeList
+ from iris.exceptions import ConstraintMismatchError
+ 
+@@ -102,7 +103,7 @@ class TestCLI:
+         actual_stderr = buffer.getvalue()
+         expected_stderr = re.compile(
+             "error: argument --horizontal-regrid-scheme: invalid choice: "
+-            r"'invalid_scheme' \(choose from 'conservative', 'bilinear', 'nearest'\)"
++            r"'invalid_scheme' \(choose from '?conservative'?, '?bilinear'?, '?nearest'?\)"
+         )
+         assert expected_stderr.search(actual_stderr)
+ 
+@@ -276,7 +277,7 @@ class TestWeightsCaching:
+             # due to empty mock values.
+             mock_regridder = MagicMock(spec=GridToMeshESMFRegridder)
+             mock_regridder.mdtol = 0.0
+-            mock_regridder.method = "nearest"
++            mock_regridder.method = check_method("nearest")
+             mock_regridder.input_weights = input_gridded_to_mesh_weights_path
+ 
+             app = Regrid(
+diff --git a/lib/ugants/tests/regrid/command_line/test_Regrid_Mesh_To_Mesh.py b/lib/ugants/tests/regrid/command_line/test_Regrid_Mesh_To_Mesh.py
+index 1bca3f5..c907c83 100644
+--- a/lib/ugants/tests/regrid/command_line/test_Regrid_Mesh_To_Mesh.py
++++ b/lib/ugants/tests/regrid/command_line/test_Regrid_Mesh_To_Mesh.py
+@@ -101,7 +101,7 @@ class TestRegridMeshToMeshCLI:
+         actual_stderr = buffer.getvalue()
+         expected_stderr = re.compile(
+             "error: argument --horizontal-regrid-scheme: invalid choice: "
+-            r"'invalid_scheme' \(choose from 'conservative', 'bilinear', 'nearest'\)"
++            r"'invalid_scheme' \(choose from '?conservative'?, '?bilinear'?, '?nearest'?\)"
+         )
+         assert expected_stderr.search(actual_stderr)
+ 
+diff --git a/lib/ugants/tests/test_stock.py b/lib/ugants/tests/test_stock.py
+index b5f766b..c0070c4 100644
+--- a/lib/ugants/tests/test_stock.py
++++ b/lib/ugants/tests/test_stock.py
+@@ -53,7 +53,8 @@ class TestDummyRegularMesh3x2:
+     )
+ 
+     @pytest.mark.parametrize(
+-        ("face_index", "expected_nodes"), enumerate(expected_face_node_connectivity)
++        ("face_index", "expected_nodes"),
++        list(enumerate(expected_face_node_connectivity)),
+     )
+     def test_face_node_connectivity(self, face_index, expected_nodes):
+         actual_connected_nodes = set(self.face_node_indices[face_index])
+@@ -112,7 +113,8 @@ class TestDummyRegularMesh2x3:
+     )
+ 
+     @pytest.mark.parametrize(
+-        ("face_index", "expected_nodes"), enumerate(expected_face_node_connectivity)
++        ("face_index", "expected_nodes"),
++        list(enumerate(expected_face_node_connectivity)),
+     )
+     def test_face_node_connectivity(self, face_index, expected_nodes):
+         actual_connected_nodes = set(self.face_node_indices[face_index])
+diff --git a/pyproject.toml b/pyproject.toml
+index 4da28d9..6e12260 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -105,8 +105,6 @@ filterwarnings = [
+     'ignore:No package metadata was found for UG-ANTS. UG-ANTS version set to .*. Consider installing UG-ANTS into your environment. See the installation instructions in the documentation for more details.:UserWarning',
+     # Deprecation warning from esmpy - fixed in later versions. https://github.com/MetOffice/UG-ANTS/issues/46
+     'ignore:Implicit None on return values is deprecated and will raise KeyErrors.:DeprecationWarning:esmpy',
+-    # TODO: https://github.com/MetOffice/UG-ANTS/issues/39 for understanding and handling this iris 3 warning:
+-    'ignore:Ignoring a datum in netCDF load for consistency with existing behaviour:FutureWarning',
+     # Ignore the provisional warning given by ugants within unittests.
+     'ignore:The results output by UG-ANTS are provisional and subject to change.::ugants',
+     # Other warnings - iris:
+@@ -117,6 +115,11 @@ filterwarnings = [
+     "ignore:Coordinate 'latitude' is not bounded, guessing contiguous bounds.::iris",
+     # If cubes have different history in a cubelist they are added as a data attribute rather than global.
+     "ignore:'history' is being added as CF data variable attribute, but 'history' should only be a CF global attribute.::iris",
+-    'ignore:numpy.ndarray size changed, may indicate binary incompatibility. Expected 16 from C header, got 96 from PyObject:RuntimeWarning'
++    'ignore:numpy.ndarray size changed, may indicate binary incompatibility. Expected 16 from C header, got 96 from PyObject:RuntimeWarning',
++    # Import-time deprecations in dependencies: iris.tests (unittest helpers) and the
++    # esmf_regrid regridder classes, which have no non-experimental equivalent
++    # that esmf_regrid.experimental.io can save and load.
++    'ignore::iris._deprecation.IrisDeprecation:iris.tests',
++    'ignore:esmf_regrid.experimental.unstructured_scheme has been deprecated:DeprecationWarning',
+ 
+ ]
