@@ -1,0 +1,78 @@
+schema_version: 1
+
+context:
+  # Upstream has no releases or tags yet, so this is the date of the commit.
+  version: "0.0.0.20261217"
+  commit: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+
+package:
+  name: antt
+  version: ${{ version }}
+
+source:
+  url: https://github.com/anthropics/rattle/archive/${{ commit }}.tar.gz
+  sha256: 4e5d430bc3da0ac290af65d97899923e08cb2941e95258d198666c8b752446f0
+
+build:
+  number: 0
+  skip:
+    - win
+  script:
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    content:
+      - cd antt
+      - cargo auditable install --locked --no-track --bins --root ${{ PREFIX }} --path crates/antt
+      - cargo auditable install --locked --no-track --bins --root ${{ PREFIX }} --path crates/antt-core
+      - cargo-bundle-licenses --format yaml --output ./THIRDPARTY.yml
+      - mkdir -p $PREFIX/share/antt
+      # Some of the library's files are links to other folders of the source.
+      - cp -RL lib $PREFIX/share/antt/lib
+
+requirements:
+  build:
+    - ${{ stdlib('c') }}
+    - ${{ compiler('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+    - cargo-auditable
+
+tests:
+  - package_contents:
+      bin:
+        - antt
+        - antt-core
+      files:
+        - share/antt/lib/antt-project.json
+        - share/antt/lib/native/antt-project.json
+        - share/antt/lib/**/*
+        # The test below.
+        - etc/conda/test-files/**/*
+      strict: true
+  - script:
+      - bash run_test.sh
+    files:
+      recipe:
+        - run_test.sh
+
+about:
+  homepage: https://github.com/anthropics/rattle/tree/main/antt
+  repository: https://github.com/anthropics/rattle
+  documentation: https://github.com/anthropics/rattle/blob/main/antt/docs/primer.md
+  summary: Proof assistant with a parallel, cached type checker
+  description: |
+    AnTT is the proof assistant that the Rattle programming language uses for
+    its contracts and proofs. This package has the checker `antt`, which also
+    serves editors with `antt lsp`, the independent checker `antt-core`, and
+    the standard library in `share/antt/lib`.
+  license: Apache-2.0
+  license_file:
+    - antt/LICENSE
+    - antt/NOTICE.md
+    - antt/THIRDPARTY.yml
+    # Code that is ported from other projects.
+    - antt/third_party/**/LICEN[CS]E*
+
+extra:
+  recipe-maintainers:
+    - ManuelLerchner
