@@ -1,0 +1,90 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json
+schema_version: 1
+
+context:
+  version: "0.2.0"
+
+package:
+  name: guardlint
+  version: ${{ version }}
+
+source:
+  url: https://github.com/robbietuk/guardlint/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: b8e1ee15373e99babac7495590604f4878db8903a01bdb9c5351fcda8bb3e33e
+
+build:
+  number: 0
+  # The program doesn't link to Python, so one build serves every version of it.
+  skip: not is_python_min
+  python:
+    version_independent: true
+  script:
+    env:
+      MATURIN_PEP517_ARGS: --locked
+    content:
+      # guardlint looks up imports in the environment that CONDA_PREFIX names. This stops
+      # `pixi global` from setting it to guardlint's own environment.
+      # https://pixi.sh/dev/global_tools/introduction/#opt-out-of-conda_prefix
+      - if: win
+        then:
+          - mkdir "%PREFIX%\etc\pixi\guardlint"
+          - type nul > "%PREFIX%\etc\pixi\guardlint\global-ignore-conda-prefix"
+        else:
+          - mkdir -p "${PREFIX}/etc/pixi/guardlint"
+          - touch "${PREFIX}/etc/pixi/guardlint/global-ignore-conda-prefix"
+      - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+      - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+    - if: build_platform != target_platform
+      then:
+        - python ${{ python_min }}.*
+        - cross-python_${{ target_platform }}
+        - maturin >=1.9,<2
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - maturin >=1.9,<2
+  run:
+    - python >=${{ python_min }}
+
+tests:
+  - python:
+      imports: guardlint
+      pip_check: true
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+  - script:
+      - guardlint --version
+      - guardlint --help
+      - python -m guardlint --version
+  - package_contents:
+      strict: true
+      files:
+        - etc/pixi/guardlint/global-ignore-conda-prefix
+        - python-scripts/guardlint${{ ".exe" if win }}
+      site_packages:
+        - guardlint/**
+        - guardlint-${{ version }}.dist-info/**
+
+about:
+  homepage: https://github.com/robbietuk/guardlint
+  summary: A fast, pluggable guardrail linter for Python, written in Rust
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    # Has the texts that THIRDPARTY.yml says are not found, and those for Rust's standard library.
+    - THIRD-PARTY-LICENSES.txt
+    - THIRDPARTY.yml
+  documentation: https://github.com/robbietuk/guardlint/blob/v${{ version }}/docs/configuration.md
+  repository: https://github.com/robbietuk/guardlint
+
+extra:
+  recipe-maintainers:
+    - robbietuk
