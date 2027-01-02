@@ -1,0 +1,89 @@
+schema_version: 1
+
+context:
+  version: "0.1.0"
+
+package:
+  name: tommos
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/t/tommos/tommos-${{ version }}.tar.gz
+  sha256: 32a46608e0a4356e72ee11ebb028107bba0958231ea7299c60fd6d782fb83207
+
+build:
+  number: 0
+  skip:
+    - win
+  script: ${{ PYTHON }} -m pip install . -vv
+  python:
+    version_independent: true
+    entry_points:
+      - tommos = tommos.cli:main
+
+requirements:
+  build:
+    - if: linux
+      then:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - make
+  host:
+    - python ${{ python_min }}.*
+    - scikit-build-core >=0.12
+    - if: linux
+      then: mkl-devel >=2026.0,<2027
+    - pip
+  run:
+    - python >=${{ python_min }}
+    - jax
+    - mammos-entity
+    - matplotlib-base
+    - meshio
+    - meshpy
+    - if: linux
+      then: mkl >=2026.0,<2027
+    - neper
+    - numpy
+    - psutil
+    - pyamg
+    - scipy
+    - if: linux
+      then: sparse_dot_mkl >=0.9.10
+
+tests:
+  - python:
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+      imports:
+        - tommos
+      # conda-forge's mkl, required on Linux only, has no pip metadata
+      pip_check: ${{ osx }}
+  - requirements:
+      run:
+        - pip
+        - python
+    script:
+      - tommos --help
+      - tommos mesh --geom box --extent 2,2,2 --out-name cube
+      - if: linux
+        then: tommos loop --mesh cube.npz --h-dir 0,0,1 --B-start 1 --B-end 0.9 --dB 0.05
+      - if: osx
+        then: tommos loop --mesh cube.npz --h-dir 0,0,1 --B-start 1 --B-end 0.9 --dB 0.05 --cpu-spmv-backend scipy --no-cpp-mkl
+      - ls hyst_out/*.vtu
+      - tommos mesh --geom poly --n 4 --extent 20,20,20 --h 5 --out-name poly
+      - ls poly.npz
+
+about:
+  summary: High-performance finite-element micromagnetic simulations on CPUs and GPUs using JAX and C++.
+  license: MIT
+  license_file: LICENSE
+  homepage: https://github.com/MaMMoS-project/tommos/
+  repository: https://github.com/MaMMoS-project/tommos/
+
+extra:
+  recipe-maintainers:
+    - fangohr
+    - lang-m
