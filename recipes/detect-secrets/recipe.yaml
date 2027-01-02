@@ -1,11 +1,10 @@
 schema_version: 1
 
 context:
-  name: detect-secrets
   version: "1.5.0"
 
 package:
-  name: ${{ name }}
+  name: detect-secrets
   version: ${{ version }}
 
 source:
@@ -29,8 +28,13 @@ requirements:
     - setuptools
   run:
     - python >=${{ python_min }}
+    # the default scan lists tracked files with git and crashes without it
+    - git
     - pyyaml
     - requests
+  run_constraints:
+    # fork with the same import name and entry points
+    - bc-detect-secrets <0a0
 
 tests:
   - python:
@@ -60,21 +64,20 @@ tests:
         - responses
         - unidiff
         - pyahocorasick
-        - git
     script:
-      # the pre-commit hook tests run git commands, so they need a repository
+      # many tests scan tracked files, so they need a repository
       - git init -q
-      # Deselected: tests that need a git checkout of the repo (scanning tracked
-      # files, the repo's own .secrets.baseline), nose style setup() classes that
-      # pytest 8 no longer runs, and the gibberish filter (gibberish-detector is
-      # not on conda-forge and is an optional extra).
+      - git add .
+      # Deselected: tests that need upstream's own commit history or
+      # .secrets.baseline, nose style setup() classes that pytest 8 no longer
+      # runs, and the gibberish filter (gibberish-detector is not on conda-forge
+      # and is an optional extra).
       - >-
         pytest -v tests
         --ignore=tests/filters/gibberish_filter_test.py
-        -k "not test_make_decisions and not test_start_halfway
-        and not TestCreate and not test_load_and_output
-        and not TestGetFilesToScan and not TestScanDiff
-        and not test_saves_to_baseline and not TestAWSKeyDetector
+        -k "not test_load_and_output
+        and not (TestScanDiff and (test_success or test_filename_filters_are_invoked_first))
+        and not (TestAWSKeyDetector and test_verify)
         and not TestAnalyzeLine
         and not test_quit_if_baseline_is_changed_but_not_staged"
 
