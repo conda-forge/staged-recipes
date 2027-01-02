@@ -1,0 +1,64 @@
+Make the wheel-only copy of third-party shared libraries next to the extension optional.
+Defaults ON, so upstream's wheel build is unchanged.
+
+--- a/superdex_physics/libraries/mochi/cmake/settings.cmake
++++ b/superdex_physics/libraries/mochi/cmake/settings.cmake
+@@ -41,6 +41,7 @@
+ #-----------------------------------------------------------------------------
+ 
+ option(MOCHI_BUILD_SHARED "Build mochi subprojects as shared/dynamic libraries (else static)" ON)
++option(MOCHI_INSTALL_RUNTIME_DEPENDENCIES "Install the third-party shared libraries a binary links next to it (wheels); turn OFF when a package manager provides them" ON)
+ 
+ #-----------------------------------------------------------------------------
+ # What targets to build:
+--- a/superdex_physics/libraries/mochi/mochi_physics/pybind/CMakeLists.txt
++++ b/superdex_physics/libraries/mochi/mochi_physics/pybind/CMakeLists.txt
+@@ -87,12 +87,18 @@
+     mochi_set_pybind_rpath(mochi_physics)
+ endif ()
+ 
++if (MOCHI_INSTALL_RUNTIME_DEPENDENCIES)
++    set(_mochi_physics_pybind_dependency_set RUNTIME_DEPENDENCY_SET mochi_physics_pybind_deps)
++else ()
++    set(_mochi_physics_pybind_dependency_set)
++endif ()
+ install(TARGETS ${mochi_physics_pybind_install_targets}
+-    RUNTIME_DEPENDENCY_SET mochi_physics_pybind_deps
++    ${_mochi_physics_pybind_dependency_set}
+     RUNTIME DESTINATION . COMPONENT mochi_physics_pybind
+     LIBRARY DESTINATION . COMPONENT mochi_physics_pybind
+     # No ARCHIVE: .lib/.a files are link-time only, not needed in the wheel.
+ )
++if (MOCHI_INSTALL_RUNTIME_DEPENDENCIES)
+ install(RUNTIME_DEPENDENCY_SET mochi_physics_pybind_deps
+     DESTINATION .
+     COMPONENT mochi_physics_pybind
+@@ -102,3 +108,4 @@
+     PRE_EXCLUDE_REGEXES "api-ms-.*" "ext-ms-.*" "python3.*\\.dll" "libpython3.*\\.(so|dylib).*"
+     POST_EXCLUDE_REGEXES ".*system32.*" "^/lib/.*" "^/lib64/.*" "^/usr/lib/.*" "^/usr/lib64/.*" ".*/System/Library/.*"
+ )
++endif ()
+--- a/superdex_physics/libraries/mochi/cmake/utils.cmake
++++ b/superdex_physics/libraries/mochi/cmake/utils.cmake
+@@ -188,13 +188,20 @@
+     endif ()
+ 
+     set(_dependency_set "${target_name}_runtime_deps")
++    set(_dependency_set_args)
++    if (MOCHI_INSTALL_RUNTIME_DEPENDENCIES)
++        set(_dependency_set_args RUNTIME_DEPENDENCY_SET ${_dependency_set})
++    endif ()
+     install(TARGETS ${_install_targets}
+-        RUNTIME_DEPENDENCY_SET ${_dependency_set}
++        ${_dependency_set_args}
+         RUNTIME DESTINATION . COMPONENT ${arg_COMPONENT}
+         LIBRARY DESTINATION . COMPONENT ${arg_COMPONENT}
+         BUNDLE DESTINATION . COMPONENT ${arg_COMPONENT}
+         # No ARCHIVE: .lib/.a files are link-time only.
+     )
++    if (NOT MOCHI_INSTALL_RUNTIME_DEPENDENCIES)
++        return ()
++    endif ()
+     install(RUNTIME_DEPENDENCY_SET ${_dependency_set}
+         DESTINATION .
+         COMPONENT ${arg_COMPONENT}
