@@ -1,0 +1,183 @@
+schema_version: 1
+
+context:
+  version: "7258"
+  angle_commit: d9fc4a372074b1079c193c422fc4a180e79b6636
+  chromium_zlib_commit: 4028ebf8710ee39d2286cb0f847f9b95c59f84d8
+
+package:
+  name: angle
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/google/angle/archive/${{ angle_commit }}.tar.gz
+    sha256: f79fafb41e372942f167aa7fd5c2b121bb8dfd89fd2f64b70114b40745f1cd0e
+    patches:
+      # Use conda libraries, configure only EGL/GLES, and avoid library name collisions.
+      - patches/0001-gn-system-deps.patch
+      # Support the packaged VMA and GCC 15.
+      - patches/0002-vulkan.patch
+      # Fix D3D11 cache-key padding (upstream bbf320aa).
+      - if: win
+        then: patches/0003-backport-packed-attribute.patch
+      # Fix Metal depth upload sizing (upstream 95a32cb3).
+      - if: osx
+        then: patches/0004-backport-metal-depth-upload-size.patch
+      # Ignore 3D-only unpack parameters for 2D textures (upstream 0be1fe5a).
+      - patches/0005-backport-2d-texture-uploads.patch
+      # Fix Metal compressed upload pitch (upstream 03239705).
+      - if: osx
+        then: patches/0006-backport-metal-compressed-upload-pitch.patch
+  # Chromium GN build definitions at ANGLE's pinned DEPS revisions.
+  # Gitiles archives have unstable hashes; use byte-verified GitHub mirrors.
+  - url: https://github.com/gsource-mirror/chromium-src-build/archive/169fcf699b64d2d5e75a391beaec8a7ad6e41a7f.tar.gz
+    sha256: 806aaba1610350569168a5410e30383a105ba4aa1389505946fb75afe894f08d
+    target_directory: build
+    patches:
+      # Use the activated MSVC/SDK and conda Clang toolchains.
+      - if: win
+        then: patches/0007-gn-windows-toolchain.patch
+      - if: osx
+        then: patches/0008-gn-macos-flags.patch
+  - url: https://github.com/gsource-mirror/chromium-src-testing/archive/0d5210a4b1978e7e2c6b8623c719dff0a0994a8f.tar.gz
+    sha256: fc92994390e5545d93eff763773b4eafbc0a3cec0b628bcaddc29d3806e20a15
+    target_directory: testing
+  # Only Chromium's compression wrapper is needed; use conda-forge zlib itself.
+  - url: https://chromium.googlesource.com/chromium/src/third_party/zlib/+/${{ chromium_zlib_commit }}/google/compression_utils_portable.cc?format=TEXT
+    sha256: a5c162b225693563ea2f63bffef49f13a1093339622597a43006c5e0c0a0a690
+    file_name: compression_utils_portable.cc.base64
+  - url: https://chromium.googlesource.com/chromium/src/third_party/zlib/+/${{ chromium_zlib_commit }}/google/compression_utils_portable.h?format=TEXT
+    sha256: fb54bceacf43f063a6848a307e8776feb8536db1ec7e934dc6009c444dc7a6c4
+    file_name: compression_utils_portable.h.base64
+  - url: https://raw.githubusercontent.com/chromium/chromium/139.0.7258.0/LICENSE
+    sha256: 368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b
+    file_name: LICENSE.chromium
+
+build:
+  number: 0
+  script:
+    interpreter: brush
+    file: build.sh
+  variant:
+    ignore_keys:
+      - python
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - brush
+    - gn
+    - ninja
+    - if: linux
+      then: pkgconf
+    - python
+    - if: win
+      then: uutils-coreutils
+  host:
+    - zlib
+    - xxhash
+    - libvulkan-headers
+    - spirv-headers
+    - spirv-tools
+    - vulkan-volk
+    - vulkan-memory-allocator >=3.5.0,<4
+    - if: linux
+      then:
+        - libdrm
+        - libgl-devel
+        - libglx-devel
+        - xorg-libx11
+        - xorg-libxi
+        - xorg-libxext
+        - libgbm
+        - libxcb
+        - wayland
+  run:
+    - libvulkan-loader
+    - if: osx
+      then: moltenvk
+    - if: linux
+      then:
+        - libegl
+        - libgl
+  run_exports:
+    - ${{ pin_subpackage('angle', upper_bound='x') }}
+  ignore_run_exports:
+    from_package:
+      - libgbm  # only the GBM header is used by the Vulkan backend
+
+tests:
+  - package_contents:
+      lib:
+        - ${{ "libEGL_angle" if win else "EGL_angle" }}
+        - ${{ "libGLESv2_angle" if win else "GLESv2_angle" }}
+      include:
+        - angle/EGL/egl.h
+        - angle/GLES2/gl2.h
+      files:
+        - ${{ "Library/" if win }}share/unofficial-angle/unofficial-angle-config.cmake
+        - ${{ "Library/" if win }}lib/pkgconfig/angle.pc
+  - script:
+      interpreter: brush
+      content:
+        - |
+          cat > CMakeLists.txt <<'CMAKE'
+          cmake_minimum_required(VERSION 3.15)
+          project(test-angle C)
+          find_package(unofficial-angle CONFIG REQUIRED)
+          add_executable(test-angle test-angle.c)
+          target_link_libraries(test-angle PRIVATE unofficial::angle::libEGL unofficial::angle::libGLESv2)
+          CMAKE
+        - if: win
+          then: cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$LIBRARY_PREFIX"
+          else: cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$PREFIX"
+        - cmake --build build
+        - if: linux
+          then: pkg-config --print-errors --exists angle
+        - if: linux
+          then: export VK_DRIVER_FILES="$PREFIX/share/vulkan/icd.d/lvp_icd.x86_64.json"
+        - if: win
+          then: ./build/test-angle.exe
+          else: ./build/test-angle
+    requirements:
+      build:
+        - brush
+        - cmake
+        - ninja
+        - ${{ compiler('c') }}
+        - ${{ stdlib('c') }}
+        - if: linux
+          then: pkgconf
+      run:
+        - if: linux
+          then: mesa-lavapipe
+    files:
+      recipe:
+        - test-angle.c
+
+about:
+  homepage: https://angleproject.org
+  repository: https://chromium.googlesource.com/angle/angle
+  documentation: https://chromium.googlesource.com/angle/angle/+/refs/heads/chromium/${{ version }}/doc/
+  summary: A conformant OpenGL ES implementation for Windows, Mac, Linux, iOS and Android.
+  description: |
+    The goal of ANGLE is to allow users of multiple operating systems to seamlessly run WebGL and other OpenGL ES content by translating OpenGL ES API calls to one of the hardware-supported APIs available for that platform.
+    ANGLE currently provides translation from OpenGL ES 2.0, 3.0 and 3.1 to Vulkan, desktop OpenGL, OpenGL ES, Direct3D 9, and Direct3D 11.
+    Future plans include ES 3.2, translation to Metal and MacOS, Chrome OS, and Fuchsia support.
+  license_file:
+    - LICENSE
+    - LICENSE.chromium
+    - include/KHR/khrplatform.h
+    - src/libANGLE/overlay/LICENSE.txt
+    - if: win
+      then: src/third_party/khronos/GL/wglext.h
+    - LICENSE.vma
+    - LICENSE.volk
+    - src/third_party/libXNVCtrl/LICENSE
+  license: BSD-3-Clause AND Apache-2.0 AND MIT
+
+extra:
+  recipe-maintainers:
+    - eunos-1128

@@ -1,0 +1,36 @@
+diff --git a/src/libANGLE/renderer/vulkan/vk_cache_utils.cpp b/src/libANGLE/renderer/vulkan/vk_cache_utils.cpp
+index 974657a..8467ad5 100644
+--- a/src/libANGLE/renderer/vulkan/vk_cache_utils.cpp
++++ b/src/libANGLE/renderer/vulkan/vk_cache_utils.cpp
+@@ -7362,6 +7362,19 @@ T *UpdateDescriptorSetsBuilder::DescriptorInfoAllocator<T>::allocate(uint32_t co
+     return &mCurrentVector->front();
+ }
+ 
++// allocate() is only defined in this file, but the inline alloc*() helpers in vk_cache_utils.h call
++// it from other translation units, so the instantiations have to be emitted from here. GCC 15
++// inlines this file's constant-count uses and then emits no out-of-line copy at all, which leaves
++// libGLESv2 with undefined references; the explicit instantiations force the copies to exist.
++template VkDescriptorBufferInfo *UpdateDescriptorSetsBuilder::DescriptorInfoAllocator<
++    VkDescriptorBufferInfo>::allocate(uint32_t count);
++template VkDescriptorImageInfo *UpdateDescriptorSetsBuilder::DescriptorInfoAllocator<
++    VkDescriptorImageInfo>::allocate(uint32_t count);
++template VkBufferView *UpdateDescriptorSetsBuilder::DescriptorInfoAllocator<VkBufferView>::allocate(
++    uint32_t count);
++template VkWriteDescriptorSet *UpdateDescriptorSetsBuilder::DescriptorInfoAllocator<
++    VkWriteDescriptorSet>::allocate(uint32_t count);
++
+ uint32_t UpdateDescriptorSetsBuilder::WriteDescriptorSetAllocator::updateDescriptorSets(
+     VkDevice device) const
+ {
+diff --git a/src/libANGLE/renderer/vulkan/vk_mem_alloc_wrapper.cpp b/src/libANGLE/renderer/vulkan/vk_mem_alloc_wrapper.cpp
+index 04485a1..c7df52e 100644
+--- a/src/libANGLE/renderer/vulkan/vk_mem_alloc_wrapper.cpp
++++ b/src/libANGLE/renderer/vulkan/vk_mem_alloc_wrapper.cpp
+@@ -50,6 +50,7 @@ VkResult InitAllocator(VkPhysicalDevice physicalDevice,
+         funcs.vkBindBufferMemory2KHR                  = vkBindBufferMemory2;
+         funcs.vkBindImageMemory2KHR                   = vkBindImageMemory2;
+         funcs.vkGetPhysicalDeviceMemoryProperties2KHR = vkGetPhysicalDeviceMemoryProperties2;
++        funcs.vkGetPhysicalDeviceProperties2KHR = vkGetPhysicalDeviceProperties2;
+     }
+ 
+     VmaAllocatorCreateInfo allocatorInfo      = {};
