@@ -1,0 +1,130 @@
+schema_version: 1
+
+context:
+  version: "9.0.0"
+
+recipe:
+  name: easyfea-split
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/e/easyfea/easyfea-${{ version }}.tar.gz
+  sha256: 74c8f7a6ffffb6d760516462db6c581834fd8854d49792241c38b6a70a665080
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: easyfea-base
+    build:
+      noarch: python
+      script: ${{ PYTHON }} -m pip install . -vv
+    requirements:
+      host:
+        - python ${{ python_min }}.*
+        - setuptools
+        - pip
+      run:
+        - python >=${{ python_min }}
+        - numpy
+        # >=4.15.2: older builds lack the `gmsh` dist-info, pip check fails
+        - python-gmsh >=4.15.2
+        - scipy
+      run_constraints:
+        - petsc4py >=3.23
+    tests:
+      - python:
+          imports:
+            - easyfea
+          pip_check: true
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+
+  - package:
+      name: easyfea-viz
+    build:
+      noarch: generic
+    requirements:
+      run:
+        - ${{ pin_subpackage("easyfea-base", exact=True) }}
+        - matplotlib-base
+        - pyvista
+    tests:
+      - python:
+          imports:
+            - easyfea.viz.matplotlib
+            - easyfea.viz.pyvista
+          pip_check: true
+          python_version: ${{ python_min }}.*
+
+  - package:
+      name: easyfea-io
+    build:
+      noarch: generic
+    requirements:
+      run:
+        - ${{ pin_subpackage("easyfea-base", exact=True) }}
+        - imageio
+        - imageio-ffmpeg
+        - meshio
+        - pygltflib
+        - openusd
+    tests:
+      - python:
+          imports:
+            - easyfea.io
+            - imageio_ffmpeg
+            - meshio
+            - pygltflib
+            - pxr.Usd
+          pip_check: true
+          python_version: ${{ python_min }}.*
+
+  - package:
+      name: easyfea-mpi
+    build:
+      noarch: generic
+    requirements:
+      run:
+        - ${{ pin_subpackage("easyfea-base", exact=True) }}
+        - mpi4py
+        - petsc4py >=3.23
+    tests:
+      - python:
+          imports:
+            - easyfea
+            - mpi4py
+            - petsc4py
+          pip_check: true
+          python_version: ${{ python_min }}.*
+
+  - package:
+      name: easyfea
+    build:
+      noarch: generic
+    requirements:
+      run:
+        - ${{ pin_subpackage("easyfea-viz", exact=True) }}
+        - ${{ pin_subpackage("easyfea-io", exact=True) }}
+    tests:
+      - python:
+          imports:
+            - easyfea.viz.pyvista
+            - meshio
+          pip_check: true
+          python_version: ${{ python_min }}.*
+
+about:
+  summary: Finite element simulations in Python, from mesh to post-processing, with ready-to-use physics.
+  license: GPL-3.0-only
+  license_file: LICENSE.txt
+  homepage: https://github.com/matnoel/easyfea
+  repository: https://github.com/matnoel/easyfea
+  documentation: https://easyfea.readthedocs.io/en/stable/
+
+extra:
+  feedstock-name: easyfea
+  recipe-maintainers:
+    - matnoel
