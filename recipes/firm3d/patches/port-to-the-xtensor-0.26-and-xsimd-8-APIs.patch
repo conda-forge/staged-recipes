@@ -1,0 +1,343 @@
+From 903a90960d55bcf2b3e139f617ff099963625339 Mon Sep 17 00:00:00 2001
+From: Matthew Feickert <matthew.feickert@cern.ch>
+Date: Thu, 17 Dec 2026 21:43:44 -0700
+Subject: [PATCH] Port to the xtensor >=0.26 and xsimd >=8 APIs
+
+The vendored xtensor and xsimd submodules are from 2020, while conda-forge
+ships xtensor 0.27 and xsimd 13, which changed their APIs:
+
+* xtensor 0.26 moved its headers into subdirectories, e.g.
+  xtensor/xarray.hpp is now xtensor/containers/xarray.hpp.
+* xsimd 8 changed the second template parameter of xsimd::batch from the
+  vector width to the architecture, so use simd_t
+  (xsimd::simd_type<double>) instead of xsimd::batch<double, simd_size>.
+* xsimd 8 replaced the output-argument form of xsimd::sincos with one
+  that returns a std::pair.
+* xsimd 8 removed XSIMD_DEFAULT_ALIGNMENT, so use
+  xsimd::default_arch::alignment().
+---
+ src/firm3dpp/boozermagneticfield.h            |  2 +-
+ .../boozermagneticfield_interpolated.h        |  2 +-
+ src/firm3dpp/boozerradialinterpolant.cpp      | 35 ++++++++++---------
+ .../regular_grid_interpolant_3d_c.cpp         |  4 +--
+ .../regular_grid_interpolant_3d_impl.h        | 33 ++++++++++-------
+ .../regular_grid_interpolant_3d_py.cpp        |  2 +-
+ src/firm3dpp/shearalfvenwave.h                |  4 +--
+ src/firm3dpp/simdhelpers.h                    |  2 +-
+ src/firm3dpp/symplectic.h                     |  4 +--
+ 9 files changed, 49 insertions(+), 39 deletions(-)
+
+diff --git a/src/firm3dpp/boozermagneticfield.h b/src/firm3dpp/boozermagneticfield.h
+index 5c95d4c..2a7ef0f 100644
+--- a/src/firm3dpp/boozermagneticfield.h
++++ b/src/firm3dpp/boozermagneticfield.h
+@@ -1,5 +1,5 @@
+ #pragma once
+-#include <xtensor/xnoalias.hpp>
++#include <xtensor/core/xnoalias.hpp>
+ #include <stdexcept>
+ #include "xtensor-python/pytensor.hpp"
+ #include <string>
+diff --git a/src/firm3dpp/boozermagneticfield_interpolated.h b/src/firm3dpp/boozermagneticfield_interpolated.h
+index 3f208b1..bd00552 100644
+--- a/src/firm3dpp/boozermagneticfield_interpolated.h
++++ b/src/firm3dpp/boozermagneticfield_interpolated.h
+@@ -1,7 +1,7 @@
+ #pragma once
+ 
+ #include "boozermagneticfield.h"
+-#include "xtensor/xlayout.hpp"
++#include "xtensor/core/xlayout.hpp"
+ #include "regular_grid_interpolant_3d.h"
+ #include <string>
+ using std::string;
+diff --git a/src/firm3dpp/boozerradialinterpolant.cpp b/src/firm3dpp/boozerradialinterpolant.cpp
+index 39b50d6..90012f9 100644
+--- a/src/firm3dpp/boozerradialinterpolant.cpp
++++ b/src/firm3dpp/boozerradialinterpolant.cpp
+@@ -2,11 +2,12 @@
+ #include <math.h>
+ #include "xtensor-python/pyarray.hpp"
+ typedef xt::pyarray<double> Array;
+-#include <xtensor/xview.hpp>
++#include <xtensor/views/xview.hpp>
+ #include "simdhelpers.h"
+ #include <cstdio>
+ #include <iostream>
+ #include <string>
++#include <tuple>
+ #include <xsimd/xsimd.hpp>
+ 
+ namespace xs = xsimd;
+@@ -58,12 +59,12 @@ void compute_kmnc_kmns(Array& kmnc, Array& kmns, Array& rmnc, Array& drmncds, Ar
+ 
+ 
+         for (std::size_t im=0; im < num_modes; im+=simd_size) {
+-            xs::batch<double, simd_size> b_sin, b_cos, b_xm, b_xn;
++            simd_t b_sin, b_cos, b_xm, b_xn;
+ 
+             b_xm = xs::load_aligned(&xm_array[im]);
+             b_xn = xs::load_aligned(&xn_array[im]);
+ 
+-            sincos(xs::fms(b_xm, theta, b_xn*zeta), b_sin, b_cos);
++            std::tie(b_sin, b_cos) = xs::sincos(xs::fms(b_xm, theta, b_xn*zeta));
+             // sin_angles[im] = sin(xm_array[im]*theta-xn_array[im]*zeta);
+             // cos_angles[im] = cos(xm_array[im]*theta-xn_array[im]*zeta);
+ 
+@@ -117,7 +118,7 @@ void compute_kmnc_kmns(Array& kmnc, Array& kmns, Array& rmnc, Array& drmncds, Ar
+             simd_t b_coe(2.*M_PI*M_PI);
+ 
+             for (std::size_t im=0; im < num_modes; im+=simd_size) {
+-                xs::batch<double, simd_size> b_sin,b_cos, b_kmns, b_kmnc;
++                simd_t b_sin,b_cos, b_kmns, b_kmnc;
+ 
+                 b_sin = xs::load_aligned(&sin_angles[im]);
+                 b_cos = xs::load_aligned(&cos_angles[im]);
+@@ -172,12 +173,12 @@ void compute_kmns(Array& kmns, Array& rmnc, Array& drmncds, Array& zmns, Array&
+         simd_t zeta(n_zeta);
+ 
+         for (std::size_t im=0; im < num_modes; im+=simd_size) {
+-            xs::batch<double, simd_size> b_sin, b_cos, b_xm, b_xn;
++            simd_t b_sin, b_cos, b_xm, b_xn;
+ 
+             b_xm = xs::load_aligned(&xm_array[im]);
+             b_xn = xs::load_aligned(&xn_array[im]);
+ 
+-            sincos(xs::fms(b_xm, theta, b_xn*zeta), b_sin, b_cos);
++            std::tie(b_sin, b_cos) = xs::sincos(xs::fms(b_xm, theta, b_xn*zeta));
+ 
+             b_sin.store_aligned(&sin_angles[im]);
+             b_cos.store_aligned(&cos_angles[im]);
+@@ -230,7 +231,7 @@ void compute_kmns(Array& kmns, Array& rmnc, Array& drmncds, Array& zmns, Array&
+             simd_t b_coe(2.*M_PI*M_PI);
+ 
+             for (std::size_t im=0; im < num_modes; im+=simd_size) {
+-                xs::batch<double, simd_size> b_sin, b_kmns ;
++                simd_t b_sin, b_kmns ;
+ 
+                 b_sin = xs::load_aligned(&sin_angles[im]);
+                 b_kmns = xs::load_aligned(&kmns_array[isurf*num_modes+im]);
+@@ -302,14 +303,14 @@ void inverse_fourier_transform_odd(Array& K, Array& kmns, Array& xm, Array& xn,
+     if (num_points > 1) {
+         #pragma omp parallel for
+         for (int ip=0; ip < num_points; ip += simd_size){
+-            xs::batch<double, simd_size> b_kmns, b_thetas, b_zetas, b_K;
++            simd_t b_kmns, b_thetas, b_zetas, b_K;
+             b_thetas = xs::load_aligned(&thetas_array[ip]);
+             b_zetas = xs::load_aligned(&zetas_array[ip]);
+             b_K = xs::load_aligned(&K_array[ip]);
+ 
+             simd_t sin_nfpzetas, cos_nfpzetas;
+             simd_t sinterm, costerm;
+-            xs::sincos(-nfp*b_zetas, sin_nfpzetas, cos_nfpzetas);
++            std::tie(sin_nfpzetas, cos_nfpzetas) = xs::sincos(-nfp*b_zetas);
+ 
+             int num_ntor = ntor + 1;
+             int m = xm(0);
+@@ -321,7 +322,7 @@ void inverse_fourier_transform_odd(Array& K, Array& kmns, Array& xm, Array& xn,
+                 // recompute the angle from scratch every so often, to
+                 // avoid accumulating floating point error
+                 if(i % ANGLE_RECOMPUTE == 0)
+-                    xs::sincos(m*b_thetas-n*b_zetas, sinterm, costerm);
++                    std::tie(sinterm, costerm) = xs::sincos(m*b_thetas-n*b_zetas);
+ 
+                 b_K = xs::fma(b_kmns, sinterm, b_K);
+ 
+@@ -370,14 +371,14 @@ void inverse_fourier_transform_odd(Array& K, Array& kmns, Array& xm, Array& xn,
+         {
+             // #pragma omp for
+             for (std::size_t im=0; im < num_modes; im += simd_size) {
+-                xs::batch<double, simd_size> b_xm, b_xn, b_kmns;
++                simd_t b_xm, b_xn, b_kmns;
+                 b_xm = xs::load_aligned(&xm_array[im]);
+                 b_xn = xs::load_aligned(&xn_array[im]);
+                 b_kmns = xs::load_aligned(&kmns_array[im]);
+ 
+                 b_K = xs::fma(b_kmns, sin(xs::fms(b_xm, b_theta, b_xn*b_zeta)), b_K);
+             }
+-            res = xs::hadd(b_K);
++            res = xs::reduce_add(b_K);
+         }
+         K_array[0] += res;
+     }
+@@ -401,14 +402,14 @@ void inverse_fourier_transform_even(Array& K, Array& kmns, Array& xm, Array& xn,
+     if (num_points > 1){
+         #pragma omp parallel for
+         for (int ip=0; ip < num_points; ip += simd_size){
+-            xs::batch<double, simd_size> b_kmns, b_thetas, b_zetas, b_K;
++            simd_t b_kmns, b_thetas, b_zetas, b_K;
+             b_thetas = xs::load_aligned(&thetas_array[ip]);
+             b_zetas = xs::load_aligned(&zetas_array[ip]);
+             b_K = xs::load_aligned(&K_array[ip]);
+ 
+             simd_t sin_nfpzetas, cos_nfpzetas;
+             simd_t sinterm, costerm;
+-            xs::sincos(-nfp*b_zetas, sin_nfpzetas, cos_nfpzetas);
++            std::tie(sin_nfpzetas, cos_nfpzetas) = xs::sincos(-nfp*b_zetas);
+ 
+             int num_ntor = ntor + 1;
+             int m = xm(0);
+@@ -420,7 +421,7 @@ void inverse_fourier_transform_even(Array& K, Array& kmns, Array& xm, Array& xn,
+                 // recompute the angle from scratch every so often, to
+                 // avoid accumulating floating point error
+                 if(i % ANGLE_RECOMPUTE == 0)
+-                    xs::sincos(m*b_thetas-n*b_zetas, sinterm, costerm);
++                    std::tie(sinterm, costerm) = xs::sincos(m*b_thetas-n*b_zetas);
+ 
+                 b_K = xs::fma(b_kmns, costerm, b_K);
+ 
+@@ -466,13 +467,13 @@ void inverse_fourier_transform_even(Array& K, Array& kmns, Array& xm, Array& xn,
+         {
+             // #pragma omp for
+             for (std::size_t im=0; im < num_modes; im += simd_size) {
+-                xs::batch<double, simd_size> b_xm, b_xn, b_kmns;
++                simd_t b_xm, b_xn, b_kmns;
+                 b_xm = xs::load_aligned(&xm_array[im]);
+                 b_xn = xs::load_aligned(&xn_array[im]);
+                 b_kmns = xs::load_aligned(&kmns_array[im]);
+                 b_K = xs::fma(b_kmns, cos(xs::fms(b_xm, b_theta, b_xn*b_zeta)), b_K);
+             }
+-            res = xs::hadd(b_K);
++            res = xs::reduce_add(b_K);
+         }
+ 
+         K_array[0] += res;
+diff --git a/src/firm3dpp/regular_grid_interpolant_3d_c.cpp b/src/firm3dpp/regular_grid_interpolant_3d_c.cpp
+index e9b0ab2..35f12d0 100644
+--- a/src/firm3dpp/regular_grid_interpolant_3d_c.cpp
++++ b/src/firm3dpp/regular_grid_interpolant_3d_c.cpp
+@@ -1,6 +1,6 @@
+ #include "regular_grid_interpolant_3d_impl.h"
+-#include "xtensor/xarray.hpp"
+-#include "xtensor/xtensor.hpp"
++#include "xtensor/containers/xarray.hpp"
++#include "xtensor/containers/xtensor.hpp"
+ typedef xt::xarray<double> Array;
+ 
+ template class RegularGridInterpolant3D<Array>;
+diff --git a/src/firm3dpp/regular_grid_interpolant_3d_impl.h b/src/firm3dpp/regular_grid_interpolant_3d_impl.h
+index 04fe956..eaaf1ca 100644
+--- a/src/firm3dpp/regular_grid_interpolant_3d_impl.h
++++ b/src/firm3dpp/regular_grid_interpolant_3d_impl.h
+@@ -1,6 +1,6 @@
+ #include "regular_grid_interpolant_3d.h"
+-#include <xtensor/xarray.hpp>
+-#include "xtensor/xlayout.hpp"
++#include <xtensor/containers/xarray.hpp>
++#include "xtensor/core/xlayout.hpp"
+ #define _USE_MATH_DEFINES
+ #include <math.h>
+ #include <boost/format.hpp>
+@@ -151,16 +151,21 @@ void RegularGridInterpolant3D<Array>::evaluate_local(double x, double y, double
+     }
+ 
+     double* vals_local = got->second.data();
+-    if(xsimd::simd_type<double>::size >= 3){
+-        simd_t xyz;
+-        xyz[0] = x;
+-        xyz[1] = y;
+-        xyz[2] = z;
++    if constexpr (xsimd::simd_type<double>::size >= 3){
++        // xsimd >=8 batches have no per-lane operator[], so build the input
++        // from an aligned buffer and read the results back through one.
++        // The buffers are at least 3 long so that this discarded branch
++        // still compiles when a batch is narrower (e.g. 2 lanes with SSE2).
++        constexpr int nlanes = std::max(simdcount, 3);
++        alignas(xs::default_arch::alignment()) double xyz_arr[nlanes] = {x, y, z};
++        simd_t xyz = xs::load_aligned(xyz_arr);
+         for (int k = 0; k < degree+1; ++k) {
+             simd_t temp = this->rule.basis_fun(k, xyz);
+-            pkxs[k] = temp[0];
+-            pkys[k] = temp[1];
+-            pkzs[k] = temp[2];
++            alignas(xs::default_arch::alignment()) double temp_arr[nlanes];
++            temp.store_aligned(temp_arr);
++            pkxs[k] = temp_arr[0];
++            pkys[k] = temp_arr[1];
++            pkzs[k] = temp_arr[2];
+         }
+     } else {
+         for (int k = 0; k < degree+1; ++k) {
+@@ -193,8 +198,10 @@ void RegularGridInterpolant3D<Array>::evaluate_local(double x, double y, double
+             double pix = pkxs[i];
+             sumi = xsimd::fma(sumj, simd_t(pix), sumi);
+         }
++        alignas(xs::default_arch::alignment()) double sumi_arr[simdcount];
++        sumi.store_aligned(sumi_arr);
+         for (int ll = 0; ll < std::min(simdcount, value_size-l); ++ll) {
+-            res[l+ll] = sumi[ll];
++            res[l+ll] = sumi_arr[ll];
+         }
+     }
+ }
+@@ -226,8 +233,10 @@ void RegularGridInterpolant3D<Array>::evaluate_local(double x, int cell_idx, dou
+             sumi = xsimd::fma(xsimd::load_aligned(val_ptr), simd_t(pkx), sumi);
+             val_ptr += padded_value_size * (degree+1) * (degree+1);
+         }
++        alignas(xs::default_arch::alignment()) double sumi_arr[simdcount];
++        sumi.store_aligned(sumi_arr);
+         for (int ll = 0; ll < std::min(simdcount, value_size-l); ++ll) {
+-            res[l+ll] = sumi[ll];
++            res[l+ll] = sumi_arr[ll];
+         }
+     }
+ }
+diff --git a/src/firm3dpp/regular_grid_interpolant_3d_py.cpp b/src/firm3dpp/regular_grid_interpolant_3d_py.cpp
+index dae7743..24c96b8 100644
+--- a/src/firm3dpp/regular_grid_interpolant_3d_py.cpp
++++ b/src/firm3dpp/regular_grid_interpolant_3d_py.cpp
+@@ -1,5 +1,5 @@
+ #include "regular_grid_interpolant_3d_impl.h"
+-#include "xtensor/xlayout.hpp"
++#include "xtensor/core/xlayout.hpp"
+ #include "xtensor-python/pyarray.hpp"     // Numpy bindings
+ #include "xtensor-python/pytensor.hpp"     // Numpy bindings
+ typedef xt::pytensor<double, 2, xt::layout_type::row_major> Array;
+diff --git a/src/firm3dpp/shearalfvenwave.h b/src/firm3dpp/shearalfvenwave.h
+index 2e0fae8..af94bf6 100644
+--- a/src/firm3dpp/shearalfvenwave.h
++++ b/src/firm3dpp/shearalfvenwave.h
+@@ -1,5 +1,5 @@
+ #pragma once
+-#include <xtensor/xnoalias.hpp>
++#include <xtensor/core/xnoalias.hpp>
+ #include <stdexcept>
+ #include "xtensor-python/pytensor.hpp"
+ #include "boozermagneticfield.h"
+@@ -12,7 +12,7 @@ using std::shared_ptr;
+ #include <numeric>      // For std::iota in Phihat
+ #include <stdexcept>    // For std::invalid_argument Phihat
+ #include <set>          // For std::set in Phihat
+-#include <xtensor/xview.hpp> // To access parts of the xtensor
++#include <xtensor/views/xview.hpp> // To access parts of the xtensor
+                              // (for ShearAlfvenWave and ShearAlfvenHarmonic)
+ 
+ /**
+diff --git a/src/firm3dpp/simdhelpers.h b/src/firm3dpp/simdhelpers.h
+index 406d62a..60c1641 100644
+--- a/src/firm3dpp/simdhelpers.h
++++ b/src/firm3dpp/simdhelpers.h
+@@ -39,7 +39,7 @@ class aligned_padded_allocator : public xs::aligned_allocator<T, Align> {
+ };
+ 
+ 
+-using AlignedPaddedVec = std::vector<double, aligned_padded_allocator<double, XSIMD_DEFAULT_ALIGNMENT>>;
++using AlignedPaddedVec = std::vector<double, aligned_padded_allocator<double, xs::default_arch::alignment()>>;
+ using simd_t = xs::simd_type<double>;
+ 
+ #if __AVX512F__
+diff --git a/src/firm3dpp/symplectic.h b/src/firm3dpp/symplectic.h
+index a68eb6e..2d9cd84 100644
+--- a/src/firm3dpp/symplectic.h
++++ b/src/firm3dpp/symplectic.h
+@@ -4,8 +4,8 @@
+ #include <array>
+ #include <vector>
+ #include <tuple>
+-#include <xtensor/xarray.hpp>
+-#include <xtensor/xio.hpp>
++#include <xtensor/containers/xarray.hpp>
++#include <xtensor/io/xio.hpp>
+ #include <gsl/gsl_vector.h>
+ #include "boozermagneticfield.h"
+ #include "tracing_helpers.h"
