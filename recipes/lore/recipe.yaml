@@ -1,0 +1,209 @@
+schema_version: 1
+
+# Compile the CLI, server and C library once in lore-build.
+context:
+  version: "0.16.0"
+  build_number: 0
+  lore_url: https://github.com/EpicGames/lore/archive/refs/tags/v${{ version }}.tar.gz
+  lore_sha256: 4191c8a47b41c4af75daed8024bceb6c85f4f1a7dfbc3ba84ba31c4b486236ab
+
+recipe:
+  name: lore-split
+  version: ${{ version }}
+
+source:
+  url: ${{ lore_url }}
+  sha256: ${{ lore_sha256 }}
+  patches:
+    - if: win
+      then:
+        # Epic ships SWFS as a precompiled Windows library. Replace this patch with
+        # the upstream build option once a Lore release supports disabling SWFS.
+        # https://github.com/EpicGames/lore/issues/340
+        - patches/0001-make-swfs-optional.patch
+        # cargo-about rejects stdout redirection under PowerShell. Drop once
+        # the release includes EpicGames/lore@89c6d4e8e8.
+        - patches/0002-cargo-about-output.patch
+
+build:
+  number: ${{ build_number }}
+  # Upstream supports macOS on Apple Silicon only.
+  skip: target_platform == "osx-64"
+
+outputs:
+  - staging:
+      name: lore-build
+    build:
+      script:
+        env:
+          # Staging has no PKG_VERSION. Use the tag for Cargo and the license notices.
+          LORE_VERSION: ${{ version }}
+        content:
+          - if: win
+            then: '"%BUILD_PREFIX%\Library\usr\bin\bash.exe" "%RECIPE_DIR%\build-lore.sh"'
+            else: bash "$RECIPE_DIR/build-lore.sh"
+    requirements:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - ${{ compiler('rust') }}
+        - cargo-auditable
+        # Epic's notices generator also accounts for vendored native code such as rpmalloc.
+        - cargo-about
+        # notices/merge-manual-additions.py imports tomllib, added in Python 3.11.
+        - python >=3.11
+        # Run the same build and Epic's Bash notices generator on Windows.
+        - if: win
+          then:
+            - m2-bash
+            - m2-coreutils
+            - m2-gawk
+            - m2-sed
+      # C++ only checks the generated header. On Windows C and C++ share a compiler.
+      ignore_run_exports:
+        from_package:
+          - if: unix
+            then: ${{ compiler('cxx') }}
+
+  - package:
+      name: lore-cli
+    inherit: lore-build
+    build:
+      files:
+        - if: win
+          then: Library/bin/lore.exe
+          else:
+            - bin/lore
+            - share/**
+    # Each output needs the sysroot available for rattler-build's linkage checks.
+    requirements:
+      build:
+        - ${{ stdlib('c') }}
+    tests:
+      - package_contents:
+          strict: true
+          bin:
+            - lore
+          files:
+            - if: unix
+              then:
+                - share/bash-completion/completions/lore
+                - share/zsh/site-functions/_lore
+                - share/fish/vendor_completions.d/lore.fish
+      - script:
+          - if: win
+            then:
+              - set "LORE_GLOBAL_PATH=%CD%\lore-home"
+              - set "LORE_USE_SERVICE=0"
+              - lore --version | findstr /L /C:"lore ${{ version }}+"
+            else:
+              - export LORE_GLOBAL_PATH="$PWD/lore-home" LORE_USE_SERVICE=0
+              - lore --version | grep -F "${{ version }}+"
+              - lore completions bash | cmp - "$PREFIX/share/bash-completion/completions/lore"
+          - lore --help
+          - mkdir example
+          - cd example
+          - lore repository create --offline --identity test@example.invalid
+          - echo "Hello, Lore" > example.txt
+          - lore stage example.txt
+          - lore commit "First revision"
+    about:
+      summary: Command-line client for Lore version control
+      license_file:
+        - LICENSE
+        - lore.THIRD-PARTY-NOTICES.txt
+
+  - package:
+      name: loreserver
+    inherit: lore-build
+    build:
+      files:
+        - if: win
+          then: Library/bin/loreserver.exe
+          else: bin/loreserver
+    requirements:
+      build:
+        - ${{ stdlib('c') }}
+    tests:
+      - package_contents:
+          strict: true
+          bin:
+            - loreserver
+      - script:
+          - if: win
+            then:
+              # findstr /X expects CRLF, but clap writes LF on Windows.
+              - loreserver --version > version.txt
+              - grep -Fx "loreserver ${{ version }}" version.txt
+            else: test "$(loreserver --version)" = "loreserver ${{ version }}"
+          - loreserver --help
+        requirements:
+          run:
+            - if: win
+              then: m2-grep
+    about:
+      summary: Server for Lore version control
+      license_file:
+        - LICENSE
+        - loreserver.THIRD-PARTY-NOTICES.txt
+
+  - package:
+      name: liblore
+    inherit: lore-build
+    build:
+      files:
+        - if: win
+          then:
+            - Library/bin/lore.dll
+            - Library/lib/lore.lib
+            - Library/include/lore.h
+          else:
+            - lib/liblore.*
+            - include/lore.h
+    requirements:
+      build:
+        - ${{ stdlib('c') }}
+      run_exports:
+        # The pre-1.0 C API changes struct layouts between releases.
+        - ${{ pin_subpackage('liblore', upper_bound='x.x.x') }}
+    tests:
+      - package_contents:
+          strict: true
+          lib:
+            - lore
+          include:
+            - lore.h
+      - script:
+          - if: win
+            then:
+              - cl /nologo /std:c11 /I"%PREFIX%\Library\include" tests\test-lore.c /link /LIBPATH:"%PREFIX%\Library\lib" lore.lib
+              - test-lore.exe ${{ version }}
+            else:
+              - '"$CC" -I"$PREFIX/include" -L"$PREFIX/lib" -Wl,-rpath,"$PREFIX/lib" tests/test-lore.c -llore -o test-lore'
+              - ./test-lore ${{ version }}
+        files:
+          recipe:
+            - tests/test-lore.c
+        requirements:
+          run:
+            - ${{ compiler('c') }}
+            - ${{ stdlib('c') }}
+    about:
+      summary: Shared library and C header for Lore version control
+      license_file:
+        - LICENSE
+        - liblore.THIRD-PARTY-NOTICES.txt
+
+about:
+  homepage: https://lore.org
+  summary: Version control for source code and large binary assets
+  license: MIT
+  license_file: LICENSE
+  repository: https://github.com/EpicGames/lore
+  documentation: https://epicgames.github.io/lore/
+
+extra:
+  feedstock-name: lore
+  recipe-maintainers:
+    - ndeybach
