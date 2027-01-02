@@ -1,0 +1,57 @@
+context:
+  version: "0.3.0"
+
+package:
+  name: lattiflow
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/l/lattiflow/lattiflow-${{ version }}.tar.gz
+  sha256: 83d266e8ac5d39d9a55b4b475c0f369a7c67894efd7f883372ca1b80f3cea775
+
+build:
+  number: 0
+  skip:
+    - not (linux and x86_64)
+  # LATTIFLOW_NATIVE_CPU=OFF: no -march=native, the package must run on any x86-64 processor
+  script: python -m pip install . -vv --no-deps --no-build-isolation -Ccmake.define.LATTIFLOW_NATIVE_CPU=OFF -Ccmake.define.LATTIFLOW_FETCH_KOKKOS=OFF
+
+requirements:
+  build:
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - make
+  host:
+    - python
+    - pip
+    - scikit-build-core
+    - nanobind
+    - kokkos
+  run:
+    - python
+    - numpy
+    - ${{ pin_compatible('kokkos', upper_bound='x.x') }}
+
+tests:
+  - python:
+      imports:
+        - lattiflow
+      pip_check: true
+  - script:
+      - python -c "import lattiflow; s = lattiflow.Simulation(size=(4e-3, 1e-3), length=1e-3, cells=16, velocity=0.01, viscosity=1e-6, density=1000.0, periodic=(True, False)); s.set_body_force(pressure_gradient=(80.0, 0.0)); s.run(steps=100); assert s.velocity().max() > 0"
+
+about:
+  homepage: https://duc-nguyen1410.github.io/LattiFlow/
+  summary: Lattice Boltzmann framework for GPUs and CPUs (Kokkos) with C++ and Python interfaces
+  description: |
+    Lattiflow is a lattice Boltzmann framework built on Kokkos, with a C++ and a
+    Python interface. This package is the CPU (OpenMP) build.
+  license: MIT
+  license_file: LICENSE
+  documentation: https://duc-nguyen1410.github.io/LattiFlow/
+  repository: https://github.com/duc-nguyen1410/LattiFlow
+
+extra:
+  recipe-maintainers:
+    - duc-nguyen1410
