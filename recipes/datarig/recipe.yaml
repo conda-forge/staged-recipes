@@ -1,0 +1,64 @@
+context:
+  version: "0.68.0"
+
+package:
+  name: datarig
+  version: ${{ version }}
+
+source:
+  url: https://github.com/DokaDev/datarig/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 5becc7b381b154437f8a342a9b5c0b1b9d2afcbc9ae02e9677b38f32af15d307
+
+build:
+  number: 0
+  skip:
+    - win
+  script:
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    content:
+      - export LIBCLANG_PATH="$BUILD_PREFIX/lib"
+      # There is no clang package here: bindgen (pg_query) gets gcc's own headers and the sysroot by name.
+      - if: linux
+        then: export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$CONDA_BUILD_SYSROOT -isystem $($CC -print-file-name=include)"
+      - cargo auditable install --locked --no-track --bins --root "$PREFIX" --path crates/tui
+      - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+      # THIRDPARTY.yml has no text for crates that ship no licence file (pg_query, russh, ...), nor for the C
+      # code compiled in. The project's own notices, made with cargo-about, have them all.
+      - sh scripts/third-party-notices.sh THIRD-PARTY-NOTICES.html
+
+requirements:
+  build:
+    - ${{ stdlib('c') }}
+    - ${{ compiler('c') }}
+    - ${{ compiler('rust') }}
+    - libclang
+    - cargo-auditable
+    - cargo-bundle-licenses
+    - cargo-about
+
+tests:
+  - script:
+      - datarig --version
+      - datarig --help
+  - package_contents:
+      bin:
+        - datarig
+      strict: true
+
+about:
+  homepage: https://dokadev.github.io/datarig/
+  summary: A terminal database client and SQL editor
+  license: MIT OR Apache-2.0
+  license_file:
+    - LICENSE-MIT
+    - LICENSE-APACHE
+    - THIRDPARTY.yml
+    - THIRD-PARTY-NOTICES.html
+    - vendor/licenses/
+  documentation: https://dokadev.github.io/datarig/
+  repository: https://github.com/DokaDev/datarig
+
+extra:
+  recipe-maintainers:
+    - DokaDev
