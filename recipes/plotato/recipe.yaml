@@ -1,0 +1,158 @@
+schema_version: 1
+
+context:
+  name: plotato
+  version: "0.9.0"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  - url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
+    sha256: 1508c0ce819ef5ebf4b9f60cf8be72011e9c2908e982cb7df4f7e01c2eafdfe8
+  # Upstream license files for compiled Rust crates whose crates.io tarballs omit
+  # license text (causing cargo-bundle-licenses to emit NOT FOUND in THIRDPARTY.yml).
+  # krilla 0.8.2 (MIT OR Apache-2.0)
+  - url: https://raw.githubusercontent.com/LaurenzV/krilla/3ffdf0588cf98050aad6edba51ca70162e1fb5b5/LICENSE_MIT
+    sha256: 9d1eb142840c7acfd5511b4dd298cece3f0053f5809228906445cd8a3365592f
+    file_name: LICENSE-krilla-MIT
+  # profiling 1.0.18 (MIT OR Apache-2.0)
+  - url: https://raw.githubusercontent.com/aclysma/profiling/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT
+    sha256: c8167fdeeed46d3f244d3f85c5bf998ce889343691c32be2c61a8bc4b5c08333
+    file_name: LICENSE-profiling-MIT
+  # spirv 0.4.0+sdk-1.4.341.0 (Apache-2.0, compiled on Linux/Windows)
+  - url: https://raw.githubusercontent.com/gfx-rs/rspirv/8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4/LICENSE
+    sha256: cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+    file_name: LICENSE-spirv
+  # objc2 / block2 / objc2-* crates (MIT / Zlib OR Apache-2.0 OR MIT, compiled on macOS)
+  - url: https://raw.githubusercontent.com/madsmtm/objc2/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md
+    sha256: 7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54
+    file_name: LICENSE-objc2.md
+  - url: https://raw.githubusercontent.com/madsmtm/objc2/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt
+    sha256: f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070
+    file_name: LICENSE-objc2-MIT.txt
+
+build:
+  number: 0
+  skip:
+    - is_freethreading
+    - python_impl != "cpython"
+    - is_abi3 and not is_python_min
+  python:
+    version_independent: ${{ is_abi3 }}
+    entry_points:
+      - plotato-mcp = plotato.codemode:main
+  script:
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation --disable-pip-version-check
+    # Run cargo-bundle-licenses inside crates/plotato-py so cargo metadata resolves
+    # only the plotato-py dependency graph (excluding optional desktop crate plotato-window).
+    - if: unix
+      then: (cd crates/plotato-py && cargo-bundle-licenses --format yaml --output "${SRC_DIR}/THIRDPARTY.yml")
+      else: pushd crates\plotato-py && cargo-bundle-licenses --format yaml --output "%SRC_DIR%\THIRDPARTY.yml" && popd
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin >=1.7,<2.0
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+  host:
+    - if: is_abi3
+      then: python-abi3
+    - python
+    - pip
+    - maturin >=1.7,<2.0
+  run:
+    - python
+    - numpy >=1.24
+
+tests:
+  - python:
+      imports:
+        - plotato
+        - plotato._plotato
+      pip_check: true
+      python_version:
+        - if: is_abi3
+          then: ${{ python_min }}.*
+        - "*"
+  - script:
+      - plotato-mcp --help
+      - plotato-mcp --version
+  - requirements:
+      run:
+        - if: linux
+          then: font-ttf-dejavu-sans-mono
+    script:
+      interpreter: python
+      content: |
+        from pathlib import Path
+        import sys
+        import numpy as np
+        import plotato as plt
+        import plotato._plotato as native
+
+        assert plt.version() == "${{ version }}", f"unexpected version: {plt.version()}"
+
+        fonts_dir = Path(sys.prefix) / "fonts"
+        if fonts_dir.is_dir():
+            native.register_font_dir(str(fonts_dir))
+
+        x = np.linspace(0.0, 2.0 * np.pi, 64)
+        fig, ax = plt.subplots()
+        ax.plot(x, np.sin(x), label="sin")
+        ax.format(xlabel="Angle ($x$)", ylabel="Amplitude ($y$)")
+
+        svg = fig.to_svg()
+        assert len(svg) > 100 and "<svg" in svg
+
+        pdf = fig.to_pdf()
+        assert len(pdf) > 100 and pdf.startswith(b"%PDF-")
+
+        png = fig.to_png(dpi=96, backend="cpu")
+        assert len(png) > 100 and png.startswith(b"\x89PNG\r\n\x1a\n")
+  - if: is_abi3 and build_platform == target_platform
+    then:
+      requirements:
+        run:
+          - abi3audit
+      script:
+        interpreter: python
+        content: |
+          import subprocess
+          import plotato._plotato as native
+
+          subprocess.run(
+              ["abi3audit", "-s", "-v", "--assume-minimum-abi3", "3.10", native.__file__],
+              check=True,
+          )
+
+about:
+  homepage: https://github.com/cvanelteren/plotato
+  repository: https://github.com/cvanelteren/plotato
+  documentation: https://plotato.readthedocs.io
+  summary: Pure-Rust scientific plotting engine with drop-in UltraPlot API
+  description: |
+    Plotato is a pure-Rust scientific plotting engine with an UltraPlot-compatible
+    Python API. It renders publication-grade figures across native SVG, PDF, Typst,
+    HTML/WASM, CPU raster, and optional GPU (wgpu) backends without requiring a
+    display server.
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - LICENSE-krilla-MIT
+    - LICENSE-profiling-MIT
+    - LICENSE-spirv
+    - LICENSE-objc2.md
+    - LICENSE-objc2-MIT.txt
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - cvanelteren
