@@ -1,0 +1,70 @@
+context:
+  version: "0.6.0"
+
+package:
+  name: openpgl
+  version: ${{ version }}
+
+source:
+  url: https://github.com/OpenPathGuidingLibrary/openpgl/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: 4192a4096ee3e3d31878cd013f8de23418c8037c576537551f946c4811931c5e
+  # Skip the documentation symlink on Windows, where creating it requires privileges.
+  file_name: openpgl.source
+
+build:
+  number: 0
+  skip: not (win or linux)
+  script:
+    - tar -xf openpgl.source --strip-components=1 --exclude=*/doc/changelog.md
+    - if: win
+      then: cmake -S . -B build -G Ninja %CMAKE_ARGS% -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX="%LIBRARY_PREFIX%" -DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON || exit /b 1
+      else: cmake -S . -B build -G Ninja ${CMAKE_ARGS} -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON
+    - cmake --build build --parallel ${{ CPU_COUNT }}
+    - cmake --install build
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib('c') }}
+    - cmake <4
+    - ninja
+    - if: linux
+      then: tar
+  host:
+    - tbb-devel
+  run_exports:
+    - ${{ pin_subpackage('openpgl', upper_bound='x.x') }}
+
+tests:
+  - package_contents:
+      include:
+        - openpgl/openpgl.h
+      lib:
+        - openpgl
+  - files:
+      recipe:
+        - test
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib('c') }}
+        - cmake
+        - ninja
+    script:
+      - cmake -S test -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - cmake --build build
+      - ctest --test-dir build --output-on-failure --no-tests=error
+
+about:
+  homepage: https://www.openpgl.org/
+  repository: https://github.com/OpenPathGuidingLibrary/openpgl
+  license: Apache-2.0
+  license_file:
+    - LICENSE.txt
+    - third-party-programs*.txt
+  summary: Intel Open Path Guiding Library for Monte Carlo rendering
+
+extra:
+  recipe-maintainers:
+    - baszalmstra

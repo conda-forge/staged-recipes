@@ -1,0 +1,24 @@
+OpenImageIO 3.2 uses nanobind, so pybind11 cannot look up its TypeDesc
+registration. Exchange the canonical type name across the binding boundary.
+
+--- a/src/liboslquery/py_osl.cpp
++++ b/src/liboslquery/py_osl.cpp
+@@ -25,7 +25,17 @@
+                                [](const Parameter& p) {
+                                    return PY_STR(p.name.string());
+                                })
+-        .def_readwrite("type", &Parameter::type)
++        .def_property(
++            "type",
++            [](const Parameter& p) {
++                return py::module::import("OpenImageIO").attr("TypeDesc")(p.type.c_str());
++            },
++            [](Parameter& p, const py::object& type) {
++                auto typedesc = py::module::import("OpenImageIO").attr("TypeDesc");
++                if (!py::isinstance(type, typedesc))
++                    throw py::type_error("Expected OpenImageIO.TypeDesc");
++                p.type = TypeDesc(py::str(type).cast<std::string>());
++            })
+         .def_readwrite("isoutput", &Parameter::isoutput)
+         .def_readwrite("varlenarray", &Parameter::varlenarray)
+         .def_readwrite("isstruct", &Parameter::isstruct)
