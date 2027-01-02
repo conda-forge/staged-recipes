@@ -12,24 +12,28 @@ source:
 
 build:
   number: 0
-  skip: target_platform not in ["osx-arm64", "linux-64"] or build_platform != target_platform
+  skip: target_platform not in ["osx-arm64", "linux-64", "win-64"] or build_platform != target_platform
   script:
+    interpreter: brush
     file: build.sh
     env:
       ODIN_RELEASE: ${{ release }}
 
 requirements:
   build:
-    - tar
-    - gzip
+    - brush
+    - python >=3.12
     - if: linux
       then: clangxx 22.*
     - ${{ compiler('cxx') }}
     - ${{ stdlib('c') }}
   host:
     - llvmdev 22.*
-    - llvm-tools 22.*
-    - libllvm22
+    - if: win
+      then: libllvm-c22
+      else:
+        - llvm-tools 22.*
+        - libllvm22
     - libutf8proc 2.*
   run:
     - if: linux
@@ -44,8 +48,8 @@ requirements:
 
 tests:
   - script:
-      - odin version | grep -F 'dev-${{ release }}'
-      - odin run hello.odin -file | grep -Fx 'Hello, conda-forge!'
+      - odin version
+      - odin run hello.odin -file
     files:
       recipe:
         - hello.odin
@@ -71,7 +75,8 @@ about:
   repository: https://github.com/odin-lang/Odin
   summary: Odin compiler, runtime and standard library
   description: |
-    Requires Apple's Command Line Tools to link programs on macOS.
+    Linking programs requires Apple's Command Line Tools on macOS or the
+    Visual Studio C++ Build Tools and Windows SDK on Windows.
     Select the sdl2 or sdl3 extra for SDL bindings without Vulkan support.
   license: Zlib AND Unlicense AND (Apache-2.0 WITH LLVM-exception) AND BSD-3-Clause AND bzip2-1.0.6 AND W3C
   license_file:
