@@ -1,0 +1,75 @@
+schema_version: 1
+
+context:
+  version: "0.2.1"
+
+package:
+  name: pauli-prop
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/p/pauli-prop/pauli_prop-${{ version }}.tar.gz
+  sha256: 61a9821de24c0e0f3223d92f1c2e0fc30fa4f4bbf372c1805c8087295c991e1d
+
+build:
+  number: 0
+  script:
+    - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  skip: not (match(python, python_min ~ ".*") and is_abi3)
+  python:
+    version_independent: true
+
+requirements:
+  build:
+    - if: build_platform != target_platform
+      then:
+        - python
+        - cross-python_${{ target_platform }}
+        - maturin >=1.0,<2
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+  host:
+    - pip
+    - python
+    - python-abi3
+    - maturin >=1.0,<2
+  run:
+    - python
+    - qiskit >=2.1.2,<3
+    - numpy >=1.26
+    - qiskit-aer >=0.17.1
+
+tests:
+  - python:
+      imports:
+        - pauli_prop
+        - pauli_prop._accelerate
+      pip_check: true
+      python_version:
+        - ${{ python_min ~ ".*" }}
+        - "*"
+  - requirements:
+      run:
+        - abi3audit
+    script:
+      - if: unix
+        then: abi3audit $SP_DIR/pauli_prop/_accelerate.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+        else: abi3audit %SP_DIR%/pauli_prop/_accelerate.pyd -s -v --assume-minimum-abi3 ${{ python_min }}
+
+about:
+  summary: Library for performing Pauli propagation.
+  license: Apache-2.0
+  license_file:
+    - LICENSE.txt
+    - THIRDPARTY.yml
+  homepage: https://github.com/Qiskit/pauli-prop
+  repository: https://github.com/Qiskit/pauli-prop
+  documentation: https://quantum.cloud.ibm.com/docs/addons/pauli-prop
+
+extra:
+  recipe-maintainers:
+    - BastianZim
+    - wshanks
