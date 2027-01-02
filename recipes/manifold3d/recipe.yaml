@@ -1,0 +1,73 @@
+schema_version: 1
+
+context:
+  name: manifold3d
+  version: "4.0.0"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/manifold3d-${{ version }}.tar.gz
+  sha256: 376129bc33ab3dcbde27ab01b123981765014c1a6681f5a1f5975b308a168ecc
+
+build:
+  number: 0
+  script:
+    # rattler-build sets CMAKE_GENERATOR to "Unix Makefiles", which scikit-build-core
+    # keeps, but the Linux image has no make. Use the ninja from the build env.
+    - if: unix
+      then: export CMAKE_GENERATOR=Ninja
+    # Use conda-forge's TBB and nanobind instead of fetching them at build time.
+    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation -Ccmake.define.MANIFOLD_USE_BUILTIN_TBB=OFF -Ccmake.define.MANIFOLD_USE_BUILTIN_NANOBIND=OFF
+
+requirements:
+  build:
+    - ${{ compiler("cxx") }}
+    - ${{ stdlib("c") }}
+    - cmake >=3.18
+    - ninja >=1.11
+  host:
+    - python
+    - pip
+    - scikit-build-core
+    - nanobind >=2.2.0,<4.0.0
+    - numpy
+    - tbb-devel
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - manifold3d
+      pip_check: true
+  - files:
+      source:
+        - bindings/python/tests/
+        - bindings/python/examples/
+    requirements:
+      run:
+        - pytest
+        - trimesh
+    script:
+      - pytest bindings/python/tests
+      - python bindings/python/examples/run_all.py
+
+about:
+  homepage: https://github.com/elalish/manifold
+  summary: Library for geometric robustness
+  description: |
+    Manifold is a geometry library for robust Boolean operations on triangle
+    meshes. This package provides its Python bindings.
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - LICENSE-third-party.txt
+  repository: https://github.com/elalish/manifold
+  documentation: https://manifoldcad.org/docs/
+
+extra:
+  recipe-maintainers:
+    - jeongseok-meta
