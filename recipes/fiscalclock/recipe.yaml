@@ -1,0 +1,96 @@
+schema_version: 1
+
+context:
+  name: fiscalclock
+  version: "0.5.0"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
+  sha256: c0386bcf4452ec59a5b809d8942edcafe7988a0e27d6d4771f43f599e75339c9
+
+build:
+  number: 0
+  # One abi3 build serves every supported Python.
+  skip: is_abi3 and not is_python_min
+  python:
+    version_independent: ${{ is_abi3 }}
+    entry_points:
+      - fiscalclock-mcp = fiscalclock._mcp:main
+  script:
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_PROFILE_RELEASE_LTO: fat
+    content:
+      - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+      - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+
+requirements:
+  build:
+    - if: build_platform != host_platform
+      then:
+        - python
+        - cross-python_${{ host_platform }}
+        - maturin >=1.9,<2
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+  host:
+    - if: is_abi3
+      then: python-abi3
+    - python
+    - maturin >=1.9,<2
+    - pip
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - fiscalclock
+        - fiscalclock.compat.fiscalyear
+      pip_check: true
+      python_version:
+        - if: is_abi3
+          then: ${{ python_min }}.*
+        - "*"
+  - files:
+      recipe:
+        - run_test.py
+    script:
+      - python run_test.py
+    requirements:
+      run:
+        - python
+  - if: is_abi3
+    then:
+      requirements:
+        run:
+          - abi3audit
+      script:
+        - if: unix
+          then: abi3audit $SP_DIR/fiscalclock/_fiscalclock.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+          else: abi3audit %SP_DIR%\fiscalclock\_fiscalclock.pyd -s -v --assume-minimum-abi3 ${{ python_min }}
+
+about:
+  homepage: https://fiscalclock.karthik.nz
+  repository: https://github.com/Karthik-beta/fiscalclock
+  documentation: https://fiscalclock.karthik.nz
+  summary: 'Fiscal calendar engine: compute any fiscal calendar from a JSON definition'
+  description: |
+    fiscalclock computes fiscal years, quarters, periods and weeks from a
+    JSON calendar definition. The same Rust core is published to crates.io,
+    PyPI and npm with identical results.
+  license: MIT OR Apache-2.0
+  license_file:
+    - LICENSE-MIT
+    - LICENSE-APACHE
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - Karthik-beta
