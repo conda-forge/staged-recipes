@@ -1,0 +1,74 @@
+schema_version: 1
+
+context:
+  version: "0.15.3"
+
+package:
+  name: cohere-melody
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/c/cohere-melody/cohere_melody-${{ version }}.tar.gz
+  sha256: 9cc13cca042243cbf76dbe7dc9345b0a7c6c25ad3a796caada0cdda56d425823
+
+build:
+  number: 0
+  script:
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_PROFILE_RELEASE_LTO: fat
+    content:
+      # python_ffi is the feature the extension is built with (see
+      # [tool.maturin] in pyproject.toml); without it the PyO3 crates are
+      # missing from the license bundle.
+      - cargo-bundle-licenses --features python_ffi --format yaml --output THIRDPARTY.yml
+      - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+
+requirements:
+  build:
+    - if: build_platform != host_platform
+      then:
+        - python
+        - cross-python_${{ host_platform }}
+        - maturin >=1.9,<2.0
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+  host:
+    - python
+    - pip
+    - maturin >=1.9,<2.0
+  run:
+    - python
+
+tests:
+  - python:
+      imports:
+        - cohere_melody
+      pip_check: true
+  - files:
+      source:
+        - tests/python/
+    requirements:
+      run:
+        - pytest
+    script:
+      - pytest -v tests/python
+
+about:
+  homepage: https://github.com/cohere-ai/melody
+  repository: https://github.com/cohere-ai/melody
+  summary: Templating rendering and generation parsing for Cohere models
+  description: |
+    Melody renders prompts from Cohere's chat templates and parses model
+    generations into content, reasoning, tool calls and citations. This
+    package provides the Python bindings to the Rust implementation.
+  license: MIT
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+
+extra:
+  recipe-maintainers:
+    - MridulS
