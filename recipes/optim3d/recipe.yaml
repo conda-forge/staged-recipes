@@ -1,0 +1,117 @@
+context:
+  version: "1.1.1"
+  facet_version: "0.1.0"
+
+recipe:
+  name: optim3d
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/o/optim3d/optim3d-${{ version }}.tar.gz
+  sha256: 9aef3c915d6d7ba419df6393033745d190eca0d2d266f3aef56bbbe0c21e4bda
+
+build:
+  number: 0
+
+outputs:
+  - package:
+      name: optim3d-facet
+      version: ${{ facet_version }}
+    build:
+      script:
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: symbols
+        content:
+          - cd engine
+          - if: unix
+            then: cargo auditable install --locked --no-track --bins --root "$PREFIX" --path .
+            else: cargo auditable install --locked --no-track --bins --root "%LIBRARY_PREFIX%" --path .
+          # Three crates omit the license files from their repository roots.
+          - if: unix
+            then: cargo-bundle-licenses --format yaml --previous "$RECIPE_DIR/crate-licenses.yml" --output THIRDPARTY.yml
+            else: cargo-bundle-licenses --format yaml --previous "%RECIPE_DIR%/crate-licenses.yml" --output THIRDPARTY.yml
+    requirements:
+      build:
+        - ${{ stdlib('c') }}
+        - ${{ compiler('c') }}
+        - ${{ compiler('rust') }}
+        - cargo-auditable
+        - cargo-bundle-licenses
+    tests:
+      - package_contents:
+          bin:
+            - optim3d-facet
+      - script:
+          - >-
+            python -c "import subprocess;
+            p = subprocess.run(['optim3d-facet'], capture_output=True);
+            assert p.returncode and b'Usage: optim3d-facet' in p.stderr"
+        requirements:
+          run:
+            - python
+    about:
+      summary: Facet reconstructs 3D buildings from footprints and airborne LiDAR
+      license_file:
+        - LICENSE
+        - engine/THIRDPARTY.yml
+
+  - package:
+      name: optim3d
+      version: ${{ version }}
+    build:
+      noarch: python
+      script: python -m pip install . -vv --no-deps --no-build-isolation
+      python:
+        entry_points:
+          - optim3d = optim3d.cli:cli
+    requirements:
+      host:
+        - python ${{ python_min }}.*
+        - pip
+        - setuptools >=77
+      run:
+        - python >=${{ python_min }}
+        - click >=8.1.8
+        - geopandas-base >=1.0.1
+        - pyogrio
+        - numpy >=1.23
+        - shapely >=2
+        - pyproj >=3.4
+        - rich >=13
+        - psutil >=5.9
+        - laspy >=2.5
+        - filelock >=3.12
+        - libpdal-core >=2.6,<3
+        - entwine >=3.1,<4
+        - ${{ pin_subpackage('optim3d-facet', upper_bound='x.x') }}
+    tests:
+      - python:
+          imports:
+            - optim3d
+          pip_check: true
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+      - script:
+          - optim3d --version
+          - optim3d doctor
+          - python -m pytest -q tests/test_pipeline.py tests/test_rust.py
+        requirements:
+          run:
+            - python ${{ python_min }}.*
+            - pytest
+        files:
+          source:
+            - tests/
+
+about:
+  homepage: https://github.com/Yarroudh/Optim3D
+  summary: Reconstruct 3D building models in CityJSON from footprints and classified LiDAR
+  license: BSD-3-Clause
+  license_file: LICENSE
+  documentation: https://github.com/Yarroudh/Optim3D/blob/main/INSTALL.md
+  repository: https://github.com/Yarroudh/Optim3D
+
+extra:
+  recipe-maintainers:
+    - Yarroudh
