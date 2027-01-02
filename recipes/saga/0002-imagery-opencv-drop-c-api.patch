@@ -1,0 +1,392 @@
+diff --git a/saga-gis/src/tools/imagery/imagery_opencv/opencv.cpp b/saga-gis/src/tools/imagery/imagery_opencv/opencv.cpp
+index 7261505..4595eeb 100644
+--- a/saga-gis/src/tools/imagery/imagery_opencv/opencv.cpp
++++ b/saga-gis/src/tools/imagery/imagery_opencv/opencv.cpp
+@@ -48,7 +48,6 @@
+ //---------------------------------------------------------
+ #include "opencv.h"
+ 
+-#include <opencv2/core/core_c.h>
+ 
+ 
+ ///////////////////////////////////////////////////////////
+@@ -167,12 +166,7 @@ bool	Get_CVMatrix(cv::Mat &Matrix, int nx, int ny, TSG_Data_Type Type)
+ {
+ 	if( nx > 0 && ny > 0 )
+ 	{
+-		CvSize	Size;
+-
+-		Size.width	= nx;
+-		Size.height	= ny;
+-
+-		Matrix.create(Size, Get_CVMatrix_Type(Type));
++		Matrix.create(cv::Size(nx, ny), Get_CVMatrix_Type(Type));
+ 
+ 		return( true );
+ 	}
+@@ -194,151 +188,6 @@ bool	Get_CVMatrix(cv::Mat &Matrix, CSG_Grid *pGrid, TSG_Data_Type Type)
+ }
+ 
+ 
+-///////////////////////////////////////////////////////////
+-//                                                       //
+-//                                                       //
+-//                                                       //
+-///////////////////////////////////////////////////////////
+-
+-//---------------------------------------------------------
+-int			Get_CVImage_Type	(TSG_Data_Type Type)
+-{
+-	switch( Type )
+-	{
+-	case SG_DATATYPE_Bit   :
+-	case SG_DATATYPE_Byte  : return( IPL_DEPTH_8U  );	// Unsigned 8-bit integer
+-
+-	case SG_DATATYPE_Char  : return( IPL_DEPTH_8S  );	// Signed 8-bit integer
+-
+-	case SG_DATATYPE_Word  : return( IPL_DEPTH_16U );	// Unsigned 16-bit integer
+-
+-	case SG_DATATYPE_Short : return( IPL_DEPTH_16S );	// Signed 16-bit integer
+-
+-	case SG_DATATYPE_Color :
+-	case SG_DATATYPE_DWord :
+-	case SG_DATATYPE_ULong :
+-	case SG_DATATYPE_Long  :
+-	case SG_DATATYPE_Int   : return( IPL_DEPTH_32S );	// Signed 32-bit integer
+-
+-	default:
+-	case SG_DATATYPE_Float : return( IPL_DEPTH_32F );	// Single-precision floating point
+-
+-	case SG_DATATYPE_Double: return( IPL_DEPTH_64F );	// Double-precision floating point
+-	}
+-}
+-
+-
+-///////////////////////////////////////////////////////////
+-//                                                       //
+-///////////////////////////////////////////////////////////
+-
+-//---------------------------------------------------------
+-bool	Copy_Grid_To_CVImage(CSG_Grid *pGrid, IplImage *pImage, bool bCheckSize)
+-{
+-	if( pImage && pGrid && (!bCheckSize || (pGrid->Get_NX() == pImage->width && pGrid->Get_NY() == pImage->height)) )
+-	{
+-		int		nx	= pGrid->Get_NX() < pImage->width  ? pGrid->Get_NX() : pImage->width;
+-		int		ny	= pGrid->Get_NY() < pImage->height ? pGrid->Get_NY() : pImage->height;
+-
+-		#pragma omp parallel for
+-		for(int y=0; y<ny; y++)
+-		{
+-			CvMat	Row;
+-
+-			cvGetRow(pImage, &Row, y);
+-
+-			for(int x=0; x<nx; x++)
+-			{
+-				switch( (unsigned int)(pImage->depth) )
+-				{
+-				case IPL_DEPTH_8U:	Row.data.ptr[x]	= pGrid->asByte  (x, y);	break;
+-				case IPL_DEPTH_8S:	Row.data.ptr[x]	= pGrid->asChar  (x, y);	break;
+-				case IPL_DEPTH_16U:	Row.data.s  [x]	= pGrid->asShort (x, y);	break;
+-				case IPL_DEPTH_16S:	Row.data.s  [x]	= pGrid->asShort (x, y);	break;
+-				case IPL_DEPTH_32S:	Row.data.i  [x]	= pGrid->asInt   (x, y);	break;
+-				case IPL_DEPTH_32F:	Row.data.fl [x]	= pGrid->asFloat (x, y);	break;
+-				case IPL_DEPTH_64F:	Row.data.db [x]	= pGrid->asDouble(x, y);	break;
+-				}
+-			}
+-		}
+-
+-		return( true );
+-	}
+-
+-	return( false );
+-}
+-
+-//---------------------------------------------------------
+-bool	Copy_CVImage_To_Grid(CSG_Grid *pGrid, IplImage *pImage, bool bCheckSize)
+-{
+-	if( pImage && pGrid && (!bCheckSize || (pGrid->Get_NX() == pImage->width && pGrid->Get_NY() == pImage->height)) )
+-	{
+-		int		nx	= pGrid->Get_NX() < pImage->width  ? pGrid->Get_NX() : pImage->width;
+-		int		ny	= pGrid->Get_NY() < pImage->height ? pGrid->Get_NY() : pImage->height;
+-
+-		#pragma omp parallel for
+-		for(int y=0; y<ny; y++)
+-		{
+-			CvMat	Row;
+-
+-			cvGetRow(pImage, &Row, y);
+-
+-			for(int x=0; x<nx; x++)
+-			{
+-				switch( (unsigned int)(pImage->depth) )
+-				{
+-				case IPL_DEPTH_8U :	pGrid->Set_Value(x, y, Row.data.ptr[x]);	break;
+-				case IPL_DEPTH_8S :	pGrid->Set_Value(x, y, ((char *)Row.data.ptr)[x]);	break;
+-				case IPL_DEPTH_16U:	pGrid->Set_Value(x, y, ((WORD *)Row.data.s  )[x]);	break;
+-				case IPL_DEPTH_16S:	pGrid->Set_Value(x, y, Row.data.s  [x]);	break;
+-				case IPL_DEPTH_32S:	pGrid->Set_Value(x, y, Row.data.i  [x]);	break;
+-				case IPL_DEPTH_32F:	pGrid->Set_Value(x, y, Row.data.fl [x]);	break;
+-				case IPL_DEPTH_64F:	pGrid->Set_Value(x, y, Row.data.db [x]);	break;
+-				}
+-			}
+-		}
+-
+-		return( true );
+-	}
+-
+-	return( false );
+-}
+-
+-
+-///////////////////////////////////////////////////////////
+-//                                                       //
+-///////////////////////////////////////////////////////////
+-
+-//---------------------------------------------------------
+-IplImage *	Get_CVImage(int nx, int ny, TSG_Data_Type Type)
+-{
+-	if( nx > 0 && ny > 0 )
+-	{
+-		CvSize	Size;
+-
+-		Size.width	= nx;
+-		Size.height	= ny;
+-
+-		return( cvCreateImage(Size, Get_CVImage_Type(Type), 1) );
+-	}
+-
+-	return( NULL );
+-}
+-
+-//---------------------------------------------------------
+-IplImage *	Get_CVImage(CSG_Grid *pGrid, TSG_Data_Type Type)
+-{
+-	IplImage	*pImage	= NULL;
+-
+-	if( pGrid && pGrid->is_Valid() && (pImage = Get_CVImage(pGrid->Get_NX(), pGrid->Get_NY(), Type == SG_DATATYPE_Undefined ? pGrid->Get_Type() : Type)) != NULL )
+-	{
+-		Copy_Grid_To_CVImage(pGrid, pImage);
+-	}
+-
+-	return( pImage );
+-}
+-
+-
+ ///////////////////////////////////////////////////////////
+ //                                                       //
+ //                                                       //
+diff --git a/saga-gis/src/tools/imagery/imagery_opencv/opencv.h b/saga-gis/src/tools/imagery/imagery_opencv/opencv.h
+index d4fb8ee..da6c4fc 100644
+--- a/saga-gis/src/tools/imagery/imagery_opencv/opencv.h
++++ b/saga-gis/src/tools/imagery/imagery_opencv/opencv.h
+@@ -60,8 +60,6 @@
+ #include <saga_api/saga_api.h>
+ 
+ #include <opencv2/core.hpp>
+-#include <opencv2/core/types_c.h>
+-#include <opencv2/core/core_c.h>
+ 
+ 
+ ///////////////////////////////////////////////////////////
+@@ -79,16 +77,6 @@ bool		Copy_CVMatrix_To_Grid	(CSG_Grid *pGrid, cv::Mat &Matrix, bool bCheckSize =
+ bool		Get_CVMatrix			(cv::Mat &Matrix, int nx, int ny , TSG_Data_Type Type);
+ bool		Get_CVMatrix			(cv::Mat &Matrix, CSG_Grid *pGrid, TSG_Data_Type Type = SG_DATATYPE_Undefined);
+ 
+-//---------------------------------------------------------
+-int			Get_CVImage_Type		(TSG_Data_Type Type);
+-
+-bool		Copy_Grid_To_CVImage	(CSG_Grid *pGrid, IplImage *pImage, bool bCheckSize = true);
+-bool		Copy_CVImage_To_Grid	(CSG_Grid *pGrid, IplImage *pImage, bool bCheckSize = true);
+-
+-IplImage *	Get_CVImage				(int nx, int ny , TSG_Data_Type Type);
+-IplImage *	Get_CVImage				(CSG_Grid *pGrid, TSG_Data_Type Type = SG_DATATYPE_Undefined);
+-
+-
+ ///////////////////////////////////////////////////////////
+ //                                                       //
+ //                                                       //
+diff --git a/saga-gis/src/tools/imagery/imagery_opencv/opencv_morphology.cpp b/saga-gis/src/tools/imagery/imagery_opencv/opencv_morphology.cpp
+index b91abb5..d26b5df 100644
+--- a/saga-gis/src/tools/imagery/imagery_opencv/opencv_morphology.cpp
++++ b/saga-gis/src/tools/imagery/imagery_opencv/opencv_morphology.cpp
+@@ -49,7 +49,6 @@
+ #include "opencv_morphology.h"
+ 
+ #include <opencv2/imgproc.hpp>
+-#include <opencv2/imgproc/imgproc_c.h>
+ 
+ 
+ ///////////////////////////////////////////////////////////
+@@ -143,73 +142,36 @@ bool COpenCV_Morphology::On_Execute(void)
+ 	switch( Shape )
+ 	{
+ 	default:
+-	case 0:	Shape	= CV_SHAPE_ELLIPSE;	break;
+-	case 1:	Shape	= CV_SHAPE_RECT   ;	break;
+-	case 2:	Shape	= CV_SHAPE_CROSS  ;	break;
++	case 0:	Shape	= cv::MORPH_ELLIPSE;	break;
++	case 1:	Shape	= cv::MORPH_RECT   ;	break;
++	case 2:	Shape	= cv::MORPH_CROSS  ;	break;
+ 	}
+ 
+ 	//-----------------------------------------------------
+-	IplImage	*cv_pInput	= Get_CVImage(pInput);
+-	IplImage	*cv_pOutput	= Get_CVImage(Get_NX(), Get_NY(), pInput->Get_Type());
+-	IplImage	*cv_pTmp	= NULL;
++	cv::Mat	Input, Output;
+ 
+-	//-----------------------------------------------------
+-	IplConvKernel	*cv_pElement	= cvCreateStructuringElementEx(Radius * 2 + 1, Radius * 2 + 1, Radius, Radius, Shape, 0);
+-
+-	switch( Type )
++	if( !Get_CVMatrix(Input, pInput) )
+ 	{
+-	case 0:	// dilation
+-		cvDilate		(cv_pInput, cv_pOutput, cv_pElement, Iterations);
+-		break;
+-
+-	case 1:	// erosion
+-		cvErode			(cv_pInput, cv_pOutput, cv_pElement, Iterations);
+-		break;
+-
+-	case 2:	// opening
+-		cvMorphologyEx	(cv_pInput, cv_pOutput, cv_pTmp,
+-			cv_pElement, CV_MOP_OPEN    , Iterations
+-		);
+-		break;
+-
+-	case 3:	// closing
+-		cvMorphologyEx	(cv_pInput, cv_pOutput, cv_pTmp,
+-			cv_pElement, CV_MOP_CLOSE   , Iterations
+-		);
+-		break;
+-
+-	case 4:	// morpological gradient
+-		cvMorphologyEx	(cv_pInput, cv_pOutput, cv_pTmp	= Get_CVImage(Get_NX(), Get_NY(), pInput->Get_Type()),
+-			cv_pElement, CV_MOP_GRADIENT, Iterations
+-		);
+-		break;
+-
+-	case 5:	// top hat
+-		cvMorphologyEx	(cv_pInput, cv_pOutput, cv_pTmp	= Get_CVImage(Get_NX(), Get_NY(), pInput->Get_Type()),
+-			cv_pElement, CV_MOP_TOPHAT  , Iterations
+-		);
+-		break;
+-
+-	case 6:	// black hat
+-		cvMorphologyEx	(cv_pInput, cv_pOutput, cv_pTmp	= Get_CVImage(Get_NX(), Get_NY(), pInput->Get_Type()),
+-			cv_pElement, CV_MOP_BLACKHAT, Iterations
+-		);
+-		break;
++		return( false );
+ 	}
+ 
+-	cvReleaseStructuringElement(&cv_pElement);
+-
+-	//-----------------------------------------------------
+-	Copy_CVImage_To_Grid(pOutput, cv_pOutput);
+-
+-    cvReleaseImage(&cv_pInput);
+-    cvReleaseImage(&cv_pOutput);
++	cv::Mat	Element	= cv::getStructuringElement(Shape, cv::Size(Radius * 2 + 1, Radius * 2 + 1), cv::Point(Radius, Radius));
+ 
+-	if( cv_pTmp )
++	switch( Type )
+ 	{
+-		cvReleaseImage(&cv_pTmp);
++	default:
++	case 0: cv::dilate      (Input, Output, Element, cv::Point(-1, -1), Iterations); break; // dilation
++	case 1: cv::erode       (Input, Output, Element, cv::Point(-1, -1), Iterations); break; // erosion
++	case 2: cv::morphologyEx(Input, Output, cv::MORPH_OPEN    , Element, cv::Point(-1, -1), Iterations); break; // opening
++	case 3: cv::morphologyEx(Input, Output, cv::MORPH_CLOSE   , Element, cv::Point(-1, -1), Iterations); break; // closing
++	case 4: cv::morphologyEx(Input, Output, cv::MORPH_GRADIENT, Element, cv::Point(-1, -1), Iterations); break; // morpological gradient
++	case 5: cv::morphologyEx(Input, Output, cv::MORPH_TOPHAT  , Element, cv::Point(-1, -1), Iterations); break; // top hat
++	case 6: cv::morphologyEx(Input, Output, cv::MORPH_BLACKHAT, Element, cv::Point(-1, -1), Iterations); break; // black hat
+ 	}
+ 
++	//-----------------------------------------------------
++	Copy_CVMatrix_To_Grid(pOutput, Output);
++
+ 	pOutput->Fmt_Name("%s [%s]", pInput->Get_Name(), Get_Name().c_str());
+ 
+ 	return( true );
+diff --git a/saga-gis/src/tools/imagery/imagery_opencv/opencv_svd.cpp b/saga-gis/src/tools/imagery/imagery_opencv/opencv_svd.cpp
+index 5c07f0f..5c7342d 100644
+--- a/saga-gis/src/tools/imagery/imagery_opencv/opencv_svd.cpp
++++ b/saga-gis/src/tools/imagery/imagery_opencv/opencv_svd.cpp
+@@ -100,62 +100,37 @@ bool COpenCV_SVD::On_Execute(void)
+ 	CSG_Grid	*pOutput = Parameters("OUTPUT")->asGrid();
+ 
+ 	int	n    = MIN(Get_NY(), Get_NX());
+-	int	m    = MAX(Get_NY(), Get_NX());
+ 
+ 	int	sMin = Parameters("RANGE.MIN")->asInt() * n;
+ 	int	sMax = Parameters("RANGE.MAX")->asInt() * n;
+ 
+ 	//-----------------------------------------------------
+-	IplImage	*cv_pInput	= Get_CVImage(pInput, SG_DATATYPE_Double);
++	cv::Mat	Input;
+ 
+-	//-----------------------------------------------------
+-	IplImage	*cv_pOutput	= Get_CVImage(m, n, SG_DATATYPE_Double);
++	if( !Get_CVMatrix(Input, pInput, SG_DATATYPE_Double) )
++	{
++		return( false );
++	}
+ 
+-	CvMat		*cv_pW		= cvCreateMat(n, cv_pInput->height, CV_64FC1);
+-	CvMat		*cv_pU		= cvCreateMat(n, cv_pInput->height, CV_64FC1);
+-	CvMat		*cv_pV		= cvCreateMat(n, cv_pInput->width , CV_64FC1);
++	// Input = U * diag(W) * Vt, with U: ny x n, W: n, Vt: n x nx
++	cv::Mat	W, U, Vt;
+ 
+-	//-----------------------------------------------------
+-	cvSVD(cv_pInput, cv_pW, cv_pU, cv_pV, CV_SVD_MODIFY_A+CV_SVD_V_T);
+-
+-	CSG_Matrix	u(cv_pU->rows, cv_pU->cols, cv_pU->data.db);
+-	CSG_Matrix	v(cv_pV->rows, cv_pV->cols, cv_pV->data.db);
+-	CSG_Matrix	w(cv_pW->rows, cv_pW->cols, cv_pW->data.db);
+-	CSG_Matrix	svd(Get_NY(), Get_NX());
++	cv::SVD::compute(Input, W, U, Vt, cv::SVD::MODIFY_A);
+ 
++	// keep only the singular values in the selected range
+ 	for(int i=0; i<n; i++)
+ 	{
+ 		if( i < sMin || i > sMax )
+ 		{
+-			w[i][i]	= 0.;
++			W.at<double>(i)	= 0.;
+ 		}
+ 	}
+ 
+-	svd	= u * w;
+-	svd	*= v.Get_Transpose();
++	cv::Mat	SVD	= U * cv::Mat::diag(W) * Vt;
+ 
+-	for(int y=0; y<Get_NY(); y++) for(int x=0; x<Get_NX(); x++)
+-	{
+-		pOutput->Set_Value(x, y, svd[y][x]);
+-	//	pOutput->Set_Value(x, y, u  [y][x]);
+-	//	pOutput->Set_Value(x, y, v  [y][x]);
+-	//	pOutput->Set_Value(x, y, w  [y][x]);
+-	}
++	Copy_CVMatrix_To_Grid(pOutput, SVD);
+ 
+ 	//-----------------------------------------------------
+-
+-//	cvSVBkSb(cv_pW, cv_pU, cv_pV, NULL, cv_pOutput, CV_SVD_U_T+CV_SVD_V_T);
+-
+-	cvReleaseMat(&cv_pW);
+-	cvReleaseMat(&cv_pU);
+-	cvReleaseMat(&cv_pV);
+-
+-	//-----------------------------------------------------
+-//	Copy_CVImage_To_Grid(pOutput, cv_pOutput);
+-
+-    cvReleaseImage(&cv_pInput);
+-    cvReleaseImage(&cv_pOutput);
+-
+ 	pOutput->Fmt_Name("%s [%s]", pInput->Get_Name(), Get_Name().c_str());
+ 
+ 	return( true );
