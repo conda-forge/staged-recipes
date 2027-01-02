@@ -128,17 +128,6 @@ fi
 VSCODIUM_DIR="${SRC_DIR_POSIX}/vscodium"
 VSCODE_DIR="${VSCODIUM_DIR}/vscode"
 
-vscode_version="${PKG_VERSION%????}"
-VSCODE_COMMIT="$( jq -r --arg tag "${vscode_version}" 'select(.tag == $tag) | .commit // empty' "${VSCODIUM_DIR}/upstream/stable.json" )"
-if [[ -z "${VSCODE_COMMIT}" ]]; then
-  echo "No VS Code commit for tag ${vscode_version} in upstream/stable.json" >&2
-  exit 1
-fi
-
-## Mirror the upstream get_repo.sh layout: vscode lives inside the VSCodium repo,
-## which the overlay and helper scripts rely on (e.g. ../utils.sh).
-mv "${SRC_DIR_POSIX}/vscode" "${VSCODE_DIR}"
-
 grep -q "target=\"${ELECTRON_VERSION}\"" "${VSCODE_DIR}/.npmrc"
 grep -q "target=\"${BUILD_NODE_VERSION}\"" "${VSCODE_DIR}/build/.npmrc"
 grep -q "target=\"${REMOTE_NODE_VERSION}\"" "${VSCODE_DIR}/remote/.npmrc"
@@ -155,12 +144,6 @@ fi
 ## conda patches are placed there.
 mkdir -p "${VSCODIUM_DIR}/patches/user"
 find "${RECIPE_DIR_POSIX}/patches" -type f -name '*.patch' -exec cp -f {} "${VSCODIUM_DIR}/patches/user/" \;
-
-## Feed the bundled extensions from declared sources instead of GitHub releases.
-mkdir -p "${VSCODE_DIR}/.conda-vsix"
-cp "${SRC_DIR_POSIX}/vsix-js-debug/ms-vscode.js-debug.1.140.0.vsix" "${VSCODE_DIR}/.conda-vsix/ms-vscode.js-debug.vsix"
-cp "${SRC_DIR_POSIX}/vsix-js-debug-companion/ms-vscode.js-debug-companion.1.1.3.vsix" "${VSCODE_DIR}/.conda-vsix/ms-vscode.js-debug-companion.vsix"
-cp "${SRC_DIR_POSIX}/vsix-js-profile-table/ms-vscode.vscode-js-profile-table.1.0.11.vsix" "${VSCODE_DIR}/.conda-vsix/ms-vscode.vscode-js-profile-table.vsix"
 
 if [[ "${OS_NAME}" == "linux" ]]; then
   ## VS Code's postinstall rewrites CC/CXX to bare gcc/g++ for the build
@@ -218,14 +201,6 @@ mkdir -p "${electron_cache_dir}"
 cp "${electron_zip}" "${electron_cache_dir}/"
 cp "${VSCODE_DIR}/build/checksums/electron.txt" "${electron_cache_dir}/SHASUMS256.txt"
 
-export APP_NAME="VSCodium"
-export APP_NAME_LC="vscodium"
-export ASSETS_REPOSITORY="VSCodium/vscodium"
-export BINARY_NAME="codium"
-export GH_REPO_PATH="VSCodium/vscodium"
-export GLOBAL_DIRNAME="vscodium"
-export ORG_NAME="VSCodium"
-export TUNNEL_APP_NAME="codium-tunnel"
 export VSCODE_QUALITY="stable"
 export OS_NAME
 export VSCODE_ARCH="x64"
@@ -235,11 +210,9 @@ export SHOULD_BUILD_CLI="no"
 export SHOULD_BUILD_REH="no"
 export SHOULD_BUILD_REH_WEB="no"
 export RELEASE_VERSION="${PKG_VERSION}"
-export BUILD_SOURCEVERSION="${VSCODE_COMMIT}"
-export MAX_OLD_SPACE_SIZE="8192"
-export NODE_OPTIONS="--max-old-space-size=${MAX_OLD_SPACE_SIZE}"
-export ELECTRON_SKIP_BINARY_DOWNLOAD=1
-export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+
+## utils.sh provides the default brand names (APP_NAME, BINARY_NAME, TUNNEL_APP_NAME, ...).
+. "${VSCODIUM_DIR}/utils.sh"
 
 ## Native module failures are deterministic, so run npm ci once instead of
 ## repeating the build five times.
