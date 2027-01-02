@@ -27,6 +27,18 @@ source:
       sha256: 4d0a48398c444258dbcf2f5f83b49ca5bc53583130f354e0c299dad5b22b5271
       file_name: electron-v43.7.7-linux-x64.zip
       target_directory: electron-zip
+  - if: osx and x86_64
+    then:
+      url: https://github.com/electron/electron/releases/download/v43.7.7/electron-v43.7.7-darwin-x64.zip
+      sha256: cbed66567d55db4a2bffad0bb6ee9795ca0037ad241039f7473fe75680d10905
+      file_name: electron-v43.7.7-darwin-x64.zip
+      target_directory: electron-zip
+  - if: osx and arm64
+    then:
+      url: https://github.com/electron/electron/releases/download/v43.7.7/electron-v43.7.7-darwin-arm64.zip
+      sha256: 9327d8ba5bc9e279d1a2f7da90235301c65a2e80eb4ad3bc5610d28d483340f9
+      file_name: electron-v43.7.7-darwin-arm64.zip
+      target_directory: electron-zip
 
   - url: https://artifacts.electronjs.org/headers/dist/v43.7.7/node-v43.7.7-headers.tar.gz
     sha256: f697ced9453e4366258ed0ff3571122da37ba3ec9d349bd16d91856914e140f0
@@ -36,11 +48,9 @@ source:
     sha256: 0f76c31ce76a623a6a3a4038cb62eae281b2e33ad189dcf2d514ec32ae74d9b2
     target_directory: headers-node-22
 
-  - if: win
-    then:
-      url: https://nodejs.org/dist/v24.22.1/node-v24.22.1-headers.tar.gz
-      sha256: 322e0a27db9088093ab8347bdc8c7e0aaa21dc9ed548390bf06b394494c09267
-      target_directory: headers-node-24
+  - url: https://nodejs.org/dist/v24.22.1/node-v24.22.1-headers.tar.gz
+    sha256: 322e0a27db9088093ab8347bdc8c7e0aaa21dc9ed548390bf06b394494c09267
+    target_directory: headers-node-24
 
   - url: https://github.com/microsoft/vscode-js-debug/releases/download/v1.140.0/ms-vscode.js-debug.1.140.0.vsix
     sha256: d535f02a47031671f8c988bb7e79d6fec1a881883d9c9fa15ff81f28eae98500
@@ -60,8 +70,13 @@ source:
 build:
   number: 0
   skip:
-    - osx
-    - not ((linux or win) and x86_64)
+    - not (((linux or win) and x86_64) or osx)
+  dynamic_linking:
+    # Relinking modifies Electron binaries, which lack header padding and
+    # would invalidate their code signatures.
+    binary_relocation:
+      - if: not osx
+        then: "**"
 
 requirements:
   build:
@@ -77,6 +92,10 @@ requirements:
         - jq
         - make
         - pkgconf
+    - if: osx
+      then:
+        - coreutils
+        - jq
     - if: win
       then:
         - curl
@@ -126,7 +145,15 @@ tests:
         - if not exist "%LIBRARY_BIN%\codium.cmd" exit 1
         - codium --version
         - codium-tunnel --version
-  - if: unix
+  - if: osx
+    then:
+      script:
+        - test -x "${PREFIX}/share/vscodium/VSCodium.app/Contents/MacOS/VSCodium"
+        - test -x "${PREFIX}/share/vscodium/VSCodium.app/Contents/Resources/app/bin/codium"
+        - test -x "${PREFIX}/share/vscodium/VSCodium.app/Contents/Resources/app/bin/codium-tunnel"
+        - codium --version
+        - codium-tunnel --version
+  - if: linux
     then:
       script:
         - test -x "${PREFIX}/share/vscodium/codium"

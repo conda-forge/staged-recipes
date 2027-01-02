@@ -10,8 +10,20 @@ case "$( uname -s )" in
   MINGW* | MSYS* | CYGWIN* )
     OS_NAME="windows"
     ;;
+  Darwin )
+    OS_NAME="osx"
+    ;;
   * )
     OS_NAME="linux"
+    ;;
+esac
+
+case "${ARCH:-$( uname -m )}" in
+  arm64 | aarch64 )
+    VSCODE_ARCH="arm64"
+    ;;
+  * )
+    VSCODE_ARCH="x64"
     ;;
 esac
 
@@ -122,7 +134,16 @@ else
   LIBRARY_PREFIX_POSIX="${PREFIX}"
   LIBRARY_BIN_POSIX="${PREFIX}/bin"
 
-  export XDG_CACHE_HOME="${SRC_DIR_POSIX}/xdg-cache"
+  if [[ "${OS_NAME}" == "osx" ]]; then
+    export HOME="${SRC_DIR_POSIX}/home"
+    mkdir -p "${HOME}/Library/Caches"
+    ## Conda's compiler flags add an absolute rpath into the host prefix. The
+    ## Electron app is self-contained, and keeping that rpath would cause the
+    ## patched binaries to be prefix-rewritten after code signing.
+    unset LDFLAGS LDFLAGS_LD
+  else
+    export XDG_CACHE_HOME="${SRC_DIR_POSIX}/xdg-cache"
+  fi
 fi
 
 VSCODIUM_DIR="${SRC_DIR_POSIX}/vscodium"
@@ -176,20 +197,23 @@ seed_node_headers() {
 if [[ "${OS_NAME}" == "windows" ]]; then
   node_gyp_cache="${LOCALAPPDATA_POSIX}/node-gyp/Cache"
   electron_cache_root="${LOCALAPPDATA_POSIX}/electron/Cache"
-  electron_zip="${SRC_DIR_POSIX}/electron-zip/electron-v${ELECTRON_VERSION}-win32-x64.zip"
-
-  remote_node_headers="${SRC_DIR_POSIX}/headers-node-24/include/node"
-  if [[ ! -d "${remote_node_headers}" ]]; then
-    remote_node_headers="${BUILD_PREFIX_POSIX}/include/node"
-  fi
-  if [[ ! -d "${remote_node_headers}" ]]; then
-    remote_node_headers="${BUILD_PREFIX_POSIX}/Library/include/node"
-  fi
+  electron_zip="${SRC_DIR_POSIX}/electron-zip/electron-v${ELECTRON_VERSION}-win32-${VSCODE_ARCH}.zip"
+elif [[ "${OS_NAME}" == "osx" ]]; then
+  node_gyp_cache="${HOME}/Library/Caches/node-gyp"
+  electron_cache_root="${HOME}/Library/Caches/electron"
+  electron_zip="${SRC_DIR_POSIX}/electron-zip/electron-v${ELECTRON_VERSION}-darwin-${VSCODE_ARCH}.zip"
 else
   node_gyp_cache="${XDG_CACHE_HOME}/node-gyp"
   electron_cache_root="${XDG_CACHE_HOME}/electron"
-  electron_zip="${SRC_DIR_POSIX}/electron-zip/electron-v${ELECTRON_VERSION}-linux-x64.zip"
+  electron_zip="${SRC_DIR_POSIX}/electron-zip/electron-v${ELECTRON_VERSION}-linux-${VSCODE_ARCH}.zip"
+fi
+
+remote_node_headers="${SRC_DIR_POSIX}/headers-node-24/include/node"
+if [[ ! -d "${remote_node_headers}" ]]; then
   remote_node_headers="${BUILD_PREFIX_POSIX}/include/node"
+fi
+if [[ ! -d "${remote_node_headers}" ]]; then
+  remote_node_headers="${BUILD_PREFIX_POSIX}/Library/include/node"
 fi
 
 seed_node_headers "${SRC_DIR_POSIX}/headers-electron/include/node" "${node_gyp_cache}/${ELECTRON_VERSION}"
@@ -203,7 +227,7 @@ cp "${VSCODE_DIR}/build/checksums/electron.txt" "${electron_cache_dir}/SHASUMS25
 
 export VSCODE_QUALITY="stable"
 export OS_NAME
-export VSCODE_ARCH="x64"
+export VSCODE_ARCH
 export CI_BUILD="no"
 export SHOULD_BUILD="yes"
 export SHOULD_BUILD_CLI="no"
@@ -216,10 +240,17 @@ export RELEASE_VERSION="${PKG_VERSION}"
 
 ## Native module failures are deterministic, so run npm ci once instead of
 ## repeating the build five times.
-sed -i \
-  -e 's|^for i in {1\.\.5}; do # try 5 times$|for i in {1..1}; do # try once|' \
-  -e 's|^  if \[\[ \$i == 5 \]\]; then$|  if [[ $i == 1 ]]; then|' \
-  "${VSCODIUM_DIR}/prepare_vscode.sh"
+if is_gnu_sed; then
+  sed -i \
+    -e 's|^for i in {1\.\.5}; do # try 5 times$|for i in {1..1}; do # try once|' \
+    -e 's|^  if \[\[ \$i == 5 \]\]; then$|  if [[ $i == 1 ]]; then|' \
+    "${VSCODIUM_DIR}/prepare_vscode.sh"
+else
+  sed -i '' \
+    -e 's|^for i in {1\.\.5}; do # try 5 times$|for i in {1..1}; do # try once|' \
+    -e 's|^  if \[\[ \$i == 5 \]\]; then$|  if [[ $i == 1 ]]; then|' \
+    "${VSCODIUM_DIR}/prepare_vscode.sh"
+fi
 
 ( cd "${VSCODIUM_DIR}" && bash build.sh )
 
@@ -244,6 +275,11 @@ sed -i \
     export RUSTFLAGS="-Ctarget-feature=+crt-static -Clink-args=/guard:cf -Clink-args=/CETCOMPAT"
   else
     export OPENSSL_DIR="${PREFIX_POSIX}"
+    if [[ "${OS_NAME}" == "osx" ]]; then
+      ## The tunnel binary is installed inside the app bundle; point its rpath at
+      ## the conda environment's lib directory.
+      export RUSTFLAGS="-C link-arg=-Wl,-rpath,@executable_path/../../../../../../../lib"
+    fi
   fi
 
   cargo build --release --locked --bin=code
@@ -283,6 +319,25 @@ if [[ "${OS_NAME}" == "windows" ]]; then
   } > "${launcher}"
 
   cp "${share_dir}/bin/${tunnel_application_name}.exe" "${LIBRARY_BIN_POSIX}/${tunnel_application_name}.exe"
+elif [[ "${OS_NAME}" == "osx" ]]; then
+  release_dir="${VSCODIUM_DIR}/VSCode-darwin-${VSCODE_ARCH}"
+  app_bundle="${release_dir}/${name_short}.app"
+  app_bin="${app_bundle}/Contents/Resources/app/bin"
+
+  cp "${VSCODE_DIR}/cli/target/release/code" "${app_bin}/${tunnel_application_name}"
+  codesign --force --sign - "${app_bin}/${tunnel_application_name}"
+  ## Re-sign the bundle ad hoc after renaming and patching Electron so the app
+  ## runs on Apple Silicon, where unsigned binaries are rejected.
+  codesign --force --deep --sign - "${app_bundle}"
+
+  share_dir="${PREFIX_POSIX}/share/${APP_NAME_LC}"
+  mkdir -p "${PREFIX_POSIX}/share" "${PREFIX_POSIX}/bin"
+  rm -rf "${share_dir}"
+  mkdir -p "${share_dir}"
+  cp -a "${app_bundle}" "${share_dir}/"
+
+  ln -sf "../share/${APP_NAME_LC}/${name_short}.app/Contents/Resources/app/bin/${application_name}" "${PREFIX_POSIX}/bin/${application_name}"
+  ln -sf "../share/${APP_NAME_LC}/${name_short}.app/Contents/Resources/app/bin/${tunnel_application_name}" "${PREFIX_POSIX}/bin/${tunnel_application_name}"
 else
   cp "${VSCODE_DIR}/cli/target/release/code" "${VSCODIUM_DIR}/VSCode-linux-x64/bin/${TUNNEL_APP_NAME}"
 
