@@ -1,4 +1,4 @@
-package @binding@
+package sdl2
 
 @(private)
 conda_lib_dir :: `"` + ODIN_ROOT + `../../lib"`
